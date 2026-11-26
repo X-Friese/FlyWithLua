@@ -14,6 +14,7 @@ if not SUPPORTS_FLOATING_WINDOWS then
 end
 
 -- Anchor script directory at boot so get_notes_dir() never decays to root Scripts/
+local COCKPIT_NOTES_VERSION = "1.1.0"
 local SCRIPT_BASE_DIR = (CURRENT_SCRIPT_DIRECTORY and #CURRENT_SCRIPT_DIRECTORY > 0) and CURRENT_SCRIPT_DIRECTORY or "FlyWithLua/Scripts/CockpitNotes"
 
 -- ----------------------------------------------------------------------------
@@ -219,10 +220,7 @@ Welcome to your in-cockpit **FlyWithLua Markdown Editor**!
 ]]
 
 -- Rich Markdown content for the "About" dialog
-local about_markdown_text = [[# FlyWithLua Cockpit Notes
-<badge green>v1.0.2 Beta</badge> <pill blue>Phase 3 Suite</pill>
-
-An interactive in-cockpit Markdown scratchpad and flight notes system for X-Plane 12 flight operations.
+local about_markdown_text = "# FlyWithLua Cockpit Notes\n<badge green>v" .. COCKPIT_NOTES_VERSION .. "</badge> <pill blue>LuiGee / ImGee</pill>\n\n" .. [[An interactive in-cockpit Markdown scratchpad and flight notes system for X-Plane 12 flight operations.
 
 ---
 
@@ -1178,7 +1176,8 @@ local function md_editor_render_content()
             "**ImGee Theme Presets** (Click dropdown or roll mouse wheel):\n" ..
             "• **Charcoal**: Sleek modern slate/graphite flight deck palette (default).\n" ..
             "• **Rusty**: Warm aviation bronze & terracotta palette (ABC classic).\n" ..
-            "• **ImGui Dark / Classic / Light**: Stock Dear ImGui fallback schemes.\n\n" ..
+            "• **ImGui Dark / Classic**: Stock Dear ImGui fallback schemes.\n" ..
+            "• **Paper Light**: Clean, publication-grade light palette for daytime flight & manuals.\n\n" ..
             "*(Synchronized across active FlyWithLua windows)*"
         )
     end
@@ -1885,7 +1884,7 @@ function show_cockpit_notes()
     else
         float_wnd_set_position(editor_wnd, wnd_x, wnd_y)
     end
-    float_wnd_set_title(editor_wnd, "Cockpit Notes v1.0.2 [Beta]")
+    float_wnd_set_title(editor_wnd, "Cockpit Notes v" .. COCKPIT_NOTES_VERSION)
     float_wnd_set_imgui_builder(editor_wnd, "md_editor_on_build")
     float_wnd_set_onclose(editor_wnd, "md_editor_on_close")
 
