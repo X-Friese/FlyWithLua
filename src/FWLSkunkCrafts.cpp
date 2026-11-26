@@ -812,9 +812,48 @@ std::string ResolveFollowedChannelURL(const std::string& pluginDir, bool& outIsB
 
     const std::string channelCfg = JoinPath(pluginDir, "skunkcrafts/channel.cfg");
     if (PathExists(channelCfg)) {
-        std::string chName = CfgValueFromFile(channelCfg, "channel");
+        std::string chName = TrimWhitespace(CfgValueFromFile(channelCfg, "channel"));
         if (isPrimaryChannelName(chName)) {
             return mainURL;
+        }
+        // Per SCU 4.x contract, filenames under skunkcrafts/channels/ are internal
+        // (e.g. beta.cfg stays beta.cfg after a channel rename); the authoritative
+        // channel name is the channel| line inside each .cfg file.
+        const std::string chDir = JoinPath(pluginDir, "skunkcrafts/channels");
+        std::error_code ec;
+        if (std::filesystem::is_directory(chDir, ec) && !ec) {
+            std::string chNameLow = toLowerAscii(chName);
+            std::string ciFallbackURL;
+            for (const auto& entry : std::filesystem::directory_iterator(chDir, ec)) {
+                if (ec) {
+                    break;
+                }
+                if (!entry.is_regular_file(ec) || ec) {
+                    ec.clear();
+                    continue;
+                }
+                if (toLowerAscii(entry.path().extension().string()) != ".cfg") {
+                    continue;
+                }
+                std::string entryPath = entry.path().string();
+                std::string fileCh = TrimWhitespace(CfgValueFromFile(entryPath, "channel"));
+                if (fileCh.empty()) {
+                    continue;
+                }
+                if (fileCh == chName) {
+                    std::string chURL = CfgValueFromFile(entryPath, "module");
+                    if (!chURL.empty()) {
+                        outIsBeta = true;
+                        return chURL;
+                    }
+                } else if (ciFallbackURL.empty() && toLowerAscii(fileCh) == chNameLow) {
+                    ciFallbackURL = CfgValueFromFile(entryPath, "module");
+                }
+            }
+            if (!ciFallbackURL.empty()) {
+                outIsBeta = true;
+                return ciFallbackURL;
+            }
         }
         const std::string chFile = JoinPath(pluginDir, "skunkcrafts/channels/" + chName + ".cfg");
         if (PathExists(chFile)) {
