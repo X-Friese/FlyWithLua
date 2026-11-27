@@ -156,7 +156,7 @@ local function resize_window_to_zoom(target_zoom)
 end
 
 local about_luigee_markdown = [[# About FlyWithLua LuiGee
-<pill color=#f39c12>v1.5.1</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v2.5.1</pill>
+<pill color=#f39c12>v1.5.2</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v2.5.1</pill>
 
 **LuiGee** -- *The Lua Companion to ImGee* -- is the turnkey Dear ImGui avionics & flight-deck UI toolkit bundled with **FlyWithLua**.
 
@@ -274,7 +274,7 @@ function open_imgee_showcase_window()
         return
     end
     imgee_showcase_wnd = float_wnd_create(900, 660, 1, true)
-    float_wnd_set_title(imgee_showcase_wnd, "ImGee Interactive Showcase (v1.5.1)")
+    float_wnd_set_title(imgee_showcase_wnd, "ImGee Interactive Showcase (v1.5.2)")
     float_wnd_set_imgui_builder(imgee_showcase_wnd, "imgee_showcase_on_build")
     float_wnd_set_onclose(imgee_showcase_wnd, "imgee_showcase_on_close")
     if float_wnd_set_resizing_limits then
@@ -1024,7 +1024,7 @@ if qnh < 29.92 then set_altimeter_std() end
 > Relative Markdown image paths automatically resolve against the owning script's subfolder (`GetWindowBaseDir`) with zero configuration.
 
 > [!TIP]
-> Use the `[-]` / `[+]` toolbar steppers (or click the `[100%]` A/B toggle) on a `ZoomableViewport` to scale briefing documents smoothly.
+> Use the `[-]` / `[+]` toolbar steppers, click `[100%]`, or hold <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + Mouse Wheel inside a `ZoomableViewport` to scale briefing documents smoothly.
 
 > [!IMPORTANT]
 > Cross-check barometric altimeters (`29.92 inHg` / `1013 hPa`) passing transition altitude.
@@ -1113,7 +1113,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 end
                 imgui.Spacing()
                 imgui.MD.TextWrapped("### Smooth Animated & Mouse-Wheel Controls")
-                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel to step values smoothly)*")
+                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel -- Shift for fine, Ctrl/Cmd for coarse)*")
                 imgui.Spacing()
 
                 -- Row 1: Avionics Master & De-Ice System (Side-by-side)
@@ -1231,7 +1231,7 @@ if qnh < 29.92 then set_altimeter_std() end
 
                 if imgui.Knob and imgui.DimmerKnob and imgui.KnobWithReset then
                     imgui.MD.TextWrapped("### Avionics Rotary Knobs & Compact Sound Mixer")
-                    imgui.MD.TextWrapped("*(Roll mouse wheel or drag to adjust; double-click to reset or toggle OFF detente)*")
+                    imgui.MD.TextWrapped("*(Roll mouse wheel or drag to adjust; Shift for fine, Ctrl/Cmd for coarse; double-click to reset or toggle OFF detente)*")
                     imgui.Spacing()
 
                     -- Left column: Inline Cockpit Dimmer (with 2-step OFF detente) + KnobWithReset

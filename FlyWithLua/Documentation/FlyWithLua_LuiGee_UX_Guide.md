@@ -1,11 +1,11 @@
 # FlyWithLua LuiGee Modern UI & Flight-Deck UX Guide
 
-**FlyWithLua 2.8.24+ -- ImGee v1.5.1 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
+**FlyWithLua 2.8.24+ -- ImGee v1.5.2 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
 *Illustrated Developer & User Manual for Markdown, TimedTooltip, Tactile Widgets, Menu Strips, Typography, and In-Sim Document Viewers*
 
 > **November 2026**  
 > **Author:** Steven L. Goldberg (`@slgoldberg`) and the Rogers  
-> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.1 / ImgWindow v2.5.1)  
+> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.2 / ImgWindow v2.5.1)  
 > **Visual Gallery & Live Playground:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/)
 
 ![LuiGee in Action: Turnkey DocumentViewer with 1.0x header toolbars, section-jump pulldown, opacity and theme controls, floated schematics, and GFM callouts](<images/fig_doc_viewer.png =540 center>)
@@ -269,7 +269,7 @@ Standard `>` blockquotes (including nested `> >` levels and fenced code blocks i
 ```lua
 imgui.MD.TextWrapped([=[
 > [!TIP]
-> Use the `[-]` / `[+]` toolbar steppers or click `[100%]` to zoom briefing cards smoothly.
+> Hold <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + Mouse Wheel or use the `[-]` / `[+]` toolbar steppers to zoom briefing cards smoothly.
 
 > [!CAUTION]
 > Verify minimum safe altitude before descending below 4,000 ft MSL.
@@ -380,7 +380,7 @@ if m_chg then light_mode = new_mode end
 
 <img src="images/fig_sliders_reset.png" align="right" width="460" alt="Mouse-Wheel Sliders & Combos with Reset: Natural wheel stepping and flush 1-click A/B undo chasers"/>
 
-All scalar and preset controls support hover-and-scroll mouse-wheel adjustment and optional 1-click Reset/Undo memory (`imgui.SetResetButtonUndoEnabled(true)`). Every `*WithReset` control also returns the prior pre-reset value as an optional 3rd return value (`changed, new_val, last_val`):
+All scalar and preset controls support hover-and-scroll mouse-wheel adjustment (`Shift` for `0.25x` fine, `Ctrl`/`Cmd` for `4x` coarse) and optional 1-click Reset/Undo memory (`imgui.SetResetButtonUndoEnabled(true)`). Every `*WithReset` control also returns the prior pre-reset value as an optional 3rd return value (`changed, new_val, last_val`):
 - `changed, new_val [, last_val] = imgui.SliderWithReset(label, val, min, max, default_val, [format], [flags], [wheel_step], [reset_tooltip])`
 - `changed, new_val [, last_val] = imgui.SliderIntWithReset(label, val, min, max, default_val, [format], [flags], [wheel_step], [reset_tooltip])`
 - `changed, new_val = imgui.PercentSlider(label, val, [min], [max], [format], [flags], [wheel_step])`
@@ -416,7 +416,7 @@ if baro_chg then baro_idx = new_baro end
 <img src="images/fig_rotary_knobs.png" align="right" width="465" alt="Rotary Knobs & Dimmer Dials: 270-degree potentiometers with graduation ticks, two-step OFF detente, and 1-click reset"/>
 
 Compact 270-degree rotary potentiometers (`imgui_knobs.h`) designed for dense cockpit panels, lighting controls, and multi-channel audio mixers.
-- **Dual-Mode Input:** Hover and roll the mouse wheel or click-and-drag vertically/horizontally. Automatically consumes wheel input while hovered so parent windows do not scroll inadvertently.
+- **Dual-Mode Input:** Hover and roll the mouse wheel (`Shift` for fine, `Ctrl`/`Cmd` for coarse) or click-and-drag vertically/horizontally. Automatically consumes wheel input while hovered so parent windows do not scroll inadvertently.
 - **Auto-Proportional Sizing (`radius = 0`):** Leaving `radius` at `0` (or `nil`) sizes the dial automatically to `0.75 * GetFrameHeight()`, keeping knobs compact and scaling proportionally with window font zoom.
 - **Double-Click Reset:** Double-clicking a knob snaps directly back to its `default_val` (or toggles between `OFF` and `default_val` on dimmer knobs).
 
