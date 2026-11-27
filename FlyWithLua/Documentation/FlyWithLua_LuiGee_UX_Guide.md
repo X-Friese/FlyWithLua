@@ -269,7 +269,7 @@ Standard `>` blockquotes (including nested `> >` levels and fenced code blocks i
 ```lua
 imgui.MD.TextWrapped([=[
 > [!TIP]
-> Hold <kbd>Ctrl</kbd> (or <kbd>Cmd</kbd> on macOS) + Mouse Wheel to zoom briefing cards.
+> Use the `[-]` / `[+]` toolbar steppers or click `[100%]` to zoom briefing cards smoothly.
 
 > [!CAUTION]
 > Verify minimum safe altitude before descending below 4,000 ft MSL.

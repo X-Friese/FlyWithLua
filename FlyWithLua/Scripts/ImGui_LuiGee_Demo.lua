@@ -1024,7 +1024,7 @@ if qnh < 29.92 then set_altimeter_std() end
 > Relative Markdown image paths automatically resolve against the owning script's subfolder (`GetWindowBaseDir`) with zero configuration.
 
 > [!TIP]
-> Hold <kbd>Ctrl</kbd> (or <kbd>Cmd</kbd> on macOS) + Mouse Wheel inside a `ZoomableViewport` to scale briefing documents smoothly.
+> Use the `[-]` / `[+]` toolbar steppers (or click the `[100%]` A/B toggle) on a `ZoomableViewport` to scale briefing documents smoothly.
 
 > [!IMPORTANT]
 > Cross-check barometric altimeters (`29.92 inHg` / `1013 hPa`) passing transition altitude.
