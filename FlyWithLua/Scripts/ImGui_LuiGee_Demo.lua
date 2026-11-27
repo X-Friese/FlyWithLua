@@ -679,9 +679,9 @@ function luigee_demo_on_build(wnd, x, y)
                 imgui.Unindent(40)
                 imgui.Spacing()
 
-                imgui.MD.Text("<code dark>*italic*, _italic_, **bold**, __bold__</code>")
+                imgui.MD.Text("<code dark>*italic*, _italic_, **bold**, __bold__, ***bold and italic***</code>")
                 imgui.Indent(40)
-                imgui.MD.TextWrapped("Body paragraph with *italic text*, _underscore italic_, and **bold text**.")
+                imgui.MD.TextWrapped("Body paragraph with *italic text* (using single `_` or `*`), **bold text** (using double), and ***bold and italic*** (using triple).")
                 imgui.Unindent(40)
                 imgui.Spacing()
 
