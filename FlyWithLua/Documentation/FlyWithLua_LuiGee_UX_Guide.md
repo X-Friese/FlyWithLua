@@ -1,12 +1,12 @@
 # FlyWithLua LuiGee Modern UI & Flight-Deck UX Guide
 
-**FlyWithLua 2.8.24+ -- ImGee v1.4.2 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
+**FlyWithLua 2.8.24+ -- ImGee v1.5.1 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
 *Illustrated Developer & User Manual for Markdown, TimedTooltip, Tactile Widgets, Menu Strips, Typography, and In-Sim Document Viewers*
 
 > **November 2026**  
 > **Author:** Steven L. Goldberg (`@slgoldberg`) and the Rogers  
-> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.4.2 / ImgWindow v2.5.1)  
-> **Visual Gallery & Dashboard:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/)
+> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.1 / ImgWindow v2.5.1)  
+> **Visual Gallery & Live Playground:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/)
 
 ![LuiGee in Action: Turnkey DocumentViewer with 1.0x header toolbars, section-jump pulldown, opacity and theme controls, floated schematics, and GFM callouts](<images/fig_doc_viewer.png =540 center>)
 
@@ -156,7 +156,7 @@ FlyWithLua supports inline XML-style tags embedded directly inside Markdown text
 ### 1. Status Pills (`<pill color>TEXT</pill>`)
 Pills render rounded, solid-colored badges with auto-contrasting text -- ideal for system annunciators and warning flags.
 
-Supported color keywords: `green`, `red`, `blue`, `yellow`, `orange`, `purple`, `gray`, `error`, `warning`, `caution`, `info`, `success`.
+Supported color keywords: `green`, `red`, `blue`, `yellow`, `orange`, `purple`, `gray`, `danger` (aliases: `error`, `critical`), `warning` (aliases: `warn`, `caution`), `info`, `success` (alias: `ok`). Inline emphasis tags (`<u>`, `<s>`, `<b>`, `<i>`, `<bi>`) also accept optional foreground colors (e.g. `<u #F39C12>amber underline</u>`, `<s red>canceled</s>`).
 
 Pills and badges also natively support embedded icons via `icon=`, `img=`, or `image=`, as well as self-closing unary annunciators (`<pill icon=... />`).
 
@@ -249,7 +249,7 @@ imgui.MD.Text("Field Elevation: <metric ft>5,420</metric>")
 ```
 
 ### 6. Multi-Line Fenced Code Blocks (`lang`)
-Standard CommonMark triple backticks (or tildes `~~~`) render multi-line code blocks in shaded charcoal containers with rounded corners, an automatic language indicator chip, and a 1-click `[Copy]` clipboard button:
+Standard CommonMark triple backticks (or tildes `~~~`) render multi-line code blocks in shaded charcoal containers with rounded corners, an automatic language indicator chip, syntax highlighting for Lua, C/C++, and Python (`python`, `py`, `python3`), and a 1-click `[Copy]` clipboard button:
 
 ````markdown
 ```lua
@@ -333,7 +333,7 @@ imgui.TimedTooltip.MD.Text("### Pitot Tube Heating System\n\n" ..
 ```
 
 #### Click-to-Toggle Links, Read-Only Indicators & Proxy Tooltips
-- **Automatic Read-Only Indicator Toggling:** Any `TimedTooltip` attached directly after `ButtonLink`, `SmallButtonLink`, `TextLink` (when called without a URL), `Badge`, `Pill`, `BadgeNamed`, `PillNamed`, `Kbd`, `Icon`, `Spinner`, `RadialTimer`, or `CountdownTimer` automatically pins open on click and dismisses on a second click!
+- **Automatic Read-Only Indicator Toggling & Click-Only Tooltips (`hover_delay_cycles = -1`):** Any `TimedTooltip` attached directly after `ButtonLink`, `SmallButtonLink`, `TextLink` (when called without a URL), `Badge`, `Pill`, `BadgeNamed`, `PillNamed`, `Kbd`, `Icon`, `Spinner`, `RadialTimer`, or `CountdownTimer` automatically pins open on click and dismisses on a second click. To suppress hover auto-pop so a tooltip opens **only** on click, pass a per-call config table `{ hover_delay_cycles = -1 }` as the first argument to `TimedTooltip.Text`, `TextMD`, `TextLink`, `TextMDLink`, `TextUnformatted`, or `TextMDUnformatted` (e.g. `imgui.TimedTooltip.TextMD({ hover_delay_cycles = -1 }, "**Click-only note**")`; setting `max_display_cycles = -1` also disables auto-hide).
 - `imgui.TimedTooltip.TextLink(fmt, ...)` / `imgui.TimedTooltip.TextMDLink(fmt, ...)`: Attaches a hand cursor and click-to-toggle tooltip behavior to the preceding item.
 - `imgui.TimedTooltip.ToggleOnClick()`: Marks the preceding widget eligible for click-to-pin / click-to-dismiss tooltip toggling.
 - `imgui.TimedTooltip.TextProxy(item_id, is_hovered, fmt, ...)` / `TextMDProxy(...)`: Drives a stationary tooltip from a synthetic widget ID and explicit hover boolean (used for custom canvas regions or open-menu Lens UI items).
@@ -342,8 +342,8 @@ imgui.TimedTooltip.MD.Text("### Pitot Tube Heating System\n\n" ..
 #### Dwell, Dimension, Color & Font-Scale Controls
 Configure tooltip behavior globally or per session:
 - `imgui.TimedTooltip.Configure(options_table)`, `GetConfig() -> table`, and `ResetConfig()` -- Bulk configure or inspect `hover_delay_cycles`, `max_display_cycles`, `grace_period_cycles`, `default_wrap_width`, `padding`, `bullet_spacing`, `font_scale_policy`, and colors.
-- `imgui.TimedTooltip.SetHoverDelay(cycles)` (`SetDelay`) -- Frames cursor must hover before tooltip appears.
-- `imgui.TimedTooltip.SetMaxDisplay(cycles)` -- Base display timeout in frames.
+- `imgui.TimedTooltip.SetHoverDelay(cycles)` (`SetDelay`) -- Frames cursor must hover before tooltip appears (`< 0` disables hover auto-pop for click-only tooltips).
+- `imgui.TimedTooltip.SetMaxDisplay(cycles)` -- Base display timeout in frames (`< 0` disables auto-hide).
 - `imgui.TimedTooltip.SetGracePeriod(cycles)` -- Fast re-entry grace window when scanning across adjacent controls.
 - `imgui.TimedTooltip.SetWiggleLatch(enabled)` -- Keeps the tooltip alive when the pilot intentionally wiggles the cursor to keep reading.
 - `imgui.TimedTooltip.SetMaxWidth(pixels)` / `SetMinWidth(pixels)` / `SetDefaultWrapWidth(pixels)` -- Tooltip width bounds.
@@ -956,8 +956,9 @@ Additional `DocViewer` helpers & synced search state:
 
 ### 3. Built-In ImGee Interactive Showcase (`ShowImGeeDemoContent` & `ShowImGeeDemoWindow`)
 Just like stock Dear ImGui ships `imgui.ShowDemoWindow()`, LuiGee exposes ImGee's 8-tab interactive C++ showcase directly to Lua scripts:
-- `imgui.ShowImGeeDemoContent([str_id])` -- Embeds the full 8-tab showcase (Overview & Themes, Sliders/Toggles/Knobs, Menus/Pulldowns/Links, Tooltips/Badges/Spinners, Vector Icons, Markdown & GFM Tables, DocumentViewer & Find, and File Dialog) directly inside any FlyWithLua `float_wnd` builder callback. Recommended for X-Plane floating windows so the showcase fills the native window without nested clipping.
+- `imgui.ShowImGeeDemoContent([str_id])` -- Embeds the full 8-tab showcase (Overview & Themes, Sliders/Toggles/Knobs, Menus/Pulldowns/Links, Tooltips/Badges/Spinners, Vector Icons, File Dialog & Diagnostics, DocumentViewer & Find, and Markdown & GFM Tables) directly inside any FlyWithLua `float_wnd` builder callback. Recommended for X-Plane floating windows so the showcase fills the native window without nested clipping.
 - `still_open = imgui.ShowImGeeDemoWindow([is_open])` -- Opens the showcase in its own inner Dear ImGui window (mirroring `imgui.ShowDemoWindow`).
+- `imgui.SetImGeeDemoTab(tab_index_0_based)` (`0..7`) and `imgui.SetImGeeDemoTheme(theme_index)` (`0..4`) -- One-shot programmatic tab and theme preset selection applied on the next showcase frame without locking out manual clicks.
 
 ```lua
 -- Render the 8-tab ImGee showcase inside a FlyWithLua floating window:
@@ -1058,6 +1059,7 @@ FlyWithLua provides comprehensive alias coverage matching both standard Dear ImG
 | **Document Find** | `imgui.OpenDocumentSearch` | `imgui.DocViewer.OpenSearch` | `DocWindow.OpenSearch` | `imgui.StepDocumentSearchMatch` |
 | **Prefab Doc Window** | `imgui.DocWindow.Create` | `imgui.CreateDocWindow` | `DocWindow.Create` | `float_wnd_create_doc` |
 | **ImGee Showcase** | `imgui.ShowImGeeDemoContent` | `imgui.show_imgee_demo_content` | `imgui.ShowImGeeDemoWindow` | `imgui.show_imgee_demo_window` |
+| **Showcase Controls** | `imgui.SetImGeeDemoTab` | `imgui.set_imgee_demo_tab` | `imgui.SetImGeeDemoTheme` | `imgui.set_imgee_demo_theme` |
 | **Memory Image Register**| `imgui.RegisterMemoryImage` | `imgui.register_memory_image` | `imgui.RegisterNamedTexture` | `imgui.register_named_texture` |
 | **Memory Image Delete**| `imgui.UnregisterMemoryImage`| `imgui.DeleteMemoryImage` | -- | `imgui.delete_memory_image` |
 | **Memory Image Query** | `imgui.GetNamedTexture` | `imgui.HasMemoryImage` | -- | `imgui.has_memory_image` |

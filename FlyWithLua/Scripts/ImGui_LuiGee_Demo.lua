@@ -156,7 +156,7 @@ local function resize_window_to_zoom(target_zoom)
 end
 
 local about_luigee_markdown = [[# About FlyWithLua LuiGee
-<pill color=#f39c12>v1.4.2</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v2.5.1</pill>
+<pill color=#f39c12>v1.5.1</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v2.5.1</pill>
 
 **LuiGee** -- *The Lua Companion to ImGee* -- is the turnkey Dear ImGui avionics & flight-deck UI toolkit bundled with **FlyWithLua**.
 
@@ -274,7 +274,7 @@ function open_imgee_showcase_window()
         return
     end
     imgee_showcase_wnd = float_wnd_create(900, 660, 1, true)
-    float_wnd_set_title(imgee_showcase_wnd, "ImGee Interactive Showcase (v1.4.2)")
+    float_wnd_set_title(imgee_showcase_wnd, "ImGee Interactive Showcase (v1.5.1)")
     float_wnd_set_imgui_builder(imgee_showcase_wnd, "imgee_showcase_on_build")
     float_wnd_set_onclose(imgee_showcase_wnd, "imgee_showcase_on_close")
     if float_wnd_set_resizing_limits then
@@ -1429,7 +1429,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 if sb_chg then seatbelt_sign = new_sb end
                 imgui.SameLine(400)
                 imgui.TextLink("[Click to Toggle Preflight Note]")
-                imgui.TimedTooltip.TextMD("**Click-to-Toggle Tooltip:** Calling `imgui.TextLink(label)` with no URL preserves `LinkClickResult` toggle mode so clicking pins or dismisses this `TimedTooltip`!")
+                imgui.TimedTooltip.TextMD({ hover_delay_cycles = -1 }, "**Click-Only Preflight Note:** Passing `{ hover_delay_cycles = -1 }` (`ImGee v1.5.1`) suppresses hover auto-pop so this note opens **only** when clicked -- click again (or scroll away) to dismiss!")
             end
 
             imgui.EndTabItem()

@@ -881,44 +881,184 @@ static int LuaRegisterMarkdownTag(lua_State* L) {
 // 2. TimedTooltip Extension Lua Bindings
 // ----------------------------------------------------------------------------
 
+static ImGui::TimedTooltip::TooltipFontScalePolicy ParseLuaTooltipFontScalePolicy(lua_State* L, int idx) {
+    ImGui::TimedTooltip::TooltipFontScalePolicy policy = ImGui::TimedTooltip::TooltipFontScale_Damped;
+    if (lua_type(L, idx) == LUA_TSTRING) {
+        std::string s = lua_tostring(L, idx);
+        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (s == "fixed" || s == "fixedchrome" || s == "fixed_chrome") {
+            policy = ImGui::TimedTooltip::TooltipFontScale_FixedChrome;
+        } else if (s == "linear" || s == "linearinherit" || s == "linear_inherit") {
+            policy = ImGui::TimedTooltip::TooltipFontScale_LinearInherit;
+        } else {
+            policy = ImGui::TimedTooltip::TooltipFontScale_Damped;
+        }
+    } else if (lua_type(L, idx) == LUA_TNUMBER) {
+        int raw = static_cast<int>(lua_tointeger(L, idx));
+        if (raw >= 0 && raw <= 2) {
+            policy = static_cast<ImGui::TimedTooltip::TooltipFontScalePolicy>(raw);
+        }
+    }
+    return policy;
+}
+
+static void ApplyLuaTooltipConfigTable(lua_State* L, int idx, ImGui::TimedTooltip::TooltipConfig& cfg) {
+    int abs_idx = (idx < 0) ? (lua_gettop(L) + idx + 1) : idx;
+    if (!lua_istable(L, abs_idx)) return;
+
+    auto readIntOpt = [&](const char* k1, const char* k2, int& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+    };
+    auto readFloatOpt = [&](const char* k1, const char* k2, float& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<float>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+    };
+    auto readBoolOpt = [&](const char* k1, const char* k2, bool& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (lua_isboolean(L, -1)) dst = (lua_toboolean(L, -1) != 0);
+        lua_pop(L, 1);
+    };
+    auto readVec2Opt = [&](const char* k1, const char* k2, ImVec2& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (lua_type(L, -1) == LUA_TNUMBER) {
+            float v = static_cast<float>(lua_tonumber(L, -1));
+            dst = ImVec2(v, v);
+        } else if (lua_istable(L, -1)) {
+            lua_rawgeti(L, -1, 1); if (lua_isnumber(L, -1)) dst.x = static_cast<float>(lua_tonumber(L, -1)); lua_pop(L, 1);
+            lua_rawgeti(L, -1, 2); if (lua_isnumber(L, -1)) dst.y = static_cast<float>(lua_tonumber(L, -1)); lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+    };
+    auto readColorOpt = [&](const char* k1, const char* k2, ImVec4& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (!lua_isnil(L, -1)) {
+            ImVec4 parsed(0, 0, 0, 0);
+            if (ParseLuaColorVec4(L, lua_gettop(L), parsed)) dst = parsed;
+        }
+        lua_pop(L, 1);
+    };
+
+    readIntOpt("hover_delay_cycles", "hover_delay", cfg.hover_delay_cycles);
+    readIntOpt("max_display_cycles", "max_display", cfg.max_display_cycles);
+    readIntOpt("grace_period_cycles", "grace_period", cfg.grace_period_cycles);
+    readFloatOpt("size_skew_multiplier", "sizeSkewMultiplier", cfg.size_skew_multiplier);
+    readBoolOpt("enable_wiggle_latch", "wiggle_latch", cfg.enable_wiggle_latch);
+    readFloatOpt("default_wrap_width", "wrap_width", cfg.default_wrap_width);
+    readFloatOpt("min_wrap_width", "min_width", cfg.min_wrap_width);
+    readFloatOpt("max_wrap_width", "max_width", cfg.max_wrap_width);
+    readVec2Opt("padding", nullptr, cfg.padding);
+    readVec2Opt("item_spacing", "itemSpacing", cfg.item_spacing);
+    readVec2Opt("frame_padding", "framePadding", cfg.frame_padding);
+    readFloatOpt("indent_spacing", "indentSpacing", cfg.indent_spacing);
+    readFloatOpt("bullet_spacing", "bulletSpacing", cfg.bullet_spacing);
+    readFloatOpt("font_scale_multiplier", "fontScaleMultiplier", cfg.font_scale_multiplier);
+    readFloatOpt("font_scale", "fontScale", cfg.font_scale);
+    readColorOpt("bg_color", "bgColor", cfg.bg_color);
+    readColorOpt("border_color", "borderColor", cfg.border_color);
+    readColorOpt("text_color", "textColor", cfg.text_color);
+
+    lua_getfield(L, abs_idx, "font_scale_policy");
+    if (lua_isnil(L, -1)) { lua_pop(L, 1); lua_getfield(L, abs_idx, "fontScalePolicy"); }
+    if (!lua_isnil(L, -1)) {
+        cfg.font_scale_policy = ParseLuaTooltipFontScalePolicy(L, -1);
+    }
+    lua_pop(L, 1);
+}
+
 static int LuaTimedTooltipText(lua_State* L) {
-    std::string s = FormatLuaString(L);
-    bool shown = ImGui::TimedTooltip::Text("%s", s.c_str());
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        std::string s = FormatLuaStringFrom(L, 2);
+        shown = ImGui::TimedTooltip::Text(&cfg, "%s", s.c_str());
+    } else {
+        std::string s = FormatLuaString(L);
+        shown = ImGui::TimedTooltip::Text("%s", s.c_str());
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextMD(lua_State* L) {
-    std::string s = FormatLuaString(L);
-    bool shown = ImGui::TimedTooltip::TextMD(s);
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        std::string s = FormatLuaStringFrom(L, 2);
+        shown = ImGui::TimedTooltip::TextMD(&cfg, "%s", s.c_str());
+    } else {
+        std::string s = FormatLuaString(L);
+        shown = ImGui::TimedTooltip::TextMD(s);
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextUnformatted(lua_State* L) {
-    const char* s = luaL_checkstring(L, 1);
-    bool shown = ImGui::TimedTooltip::TextUnformatted(s ? s : "");
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        const char* s = luaL_checkstring(L, 2);
+        shown = ImGui::TimedTooltip::TextUnformatted(s ? s : "", &cfg);
+    } else {
+        const char* s = luaL_checkstring(L, 1);
+        shown = ImGui::TimedTooltip::TextUnformatted(s ? s : "");
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextMDUnformatted(lua_State* L) {
-    const char* s = luaL_checkstring(L, 1);
-    bool shown = ImGui::TimedTooltip::TextMDUnformatted(s ? s : "");
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        const char* s = luaL_checkstring(L, 2);
+        shown = ImGui::TimedTooltip::TextMDUnformatted(s ? s : "", &cfg);
+    } else {
+        const char* s = luaL_checkstring(L, 1);
+        shown = ImGui::TimedTooltip::TextMDUnformatted(s ? s : "");
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextLink(lua_State* L) {
-    std::string s = FormatLuaString(L);
-    bool shown = ImGui::TimedTooltip::TextLinkContrib("%s", s.c_str());
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        std::string s = FormatLuaStringFrom(L, 2);
+        shown = ImGui::TimedTooltip::TextLinkContrib(&cfg, "%s", s.c_str());
+    } else {
+        std::string s = FormatLuaString(L);
+        shown = ImGui::TimedTooltip::TextLinkContrib("%s", s.c_str());
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextMDLink(lua_State* L) {
-    std::string s = FormatLuaString(L);
-    bool shown = ImGui::TimedTooltip::TextMDLink("%s", s.c_str());
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        std::string s = FormatLuaStringFrom(L, 2);
+        shown = ImGui::TimedTooltip::TextMDLink(&cfg, "%s", s.c_str());
+    } else {
+        std::string s = FormatLuaString(L);
+        shown = ImGui::TimedTooltip::TextMDLink("%s", s.c_str());
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
@@ -1010,23 +1150,7 @@ static int LuaTimedTooltipSetColors(lua_State* L) {
 }
 
 static int LuaTimedTooltipSetFontScalePolicy(lua_State* L) {
-    ImGui::TimedTooltip::TooltipFontScalePolicy policy = ImGui::TimedTooltip::TooltipFontScale_Damped;
-    if (lua_type(L, 1) == LUA_TSTRING) {
-        std::string s = lua_tostring(L, 1);
-        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        if (s == "fixed" || s == "fixedchrome" || s == "fixed_chrome") {
-            policy = ImGui::TimedTooltip::TooltipFontScale_FixedChrome;
-        } else if (s == "linear" || s == "linearinherit" || s == "linear_inherit") {
-            policy = ImGui::TimedTooltip::TooltipFontScale_LinearInherit;
-        } else {
-            policy = ImGui::TimedTooltip::TooltipFontScale_Damped;
-        }
-    } else {
-        int raw = static_cast<int>(luaL_checkinteger(L, 1));
-        if (raw >= 0 && raw <= 2) {
-            policy = static_cast<ImGui::TimedTooltip::TooltipFontScalePolicy>(raw);
-        }
-    }
+    ImGui::TimedTooltip::TooltipFontScalePolicy policy = ParseLuaTooltipFontScalePolicy(L, 1);
     ImGui::TimedTooltip::SetDefaultFontScalePolicy(policy);
     GetFWLTooltipConfig().font_scale_policy = policy;
     return 0;
@@ -1065,7 +1189,14 @@ static ImGuiID ParseLuaTooltipHashID(lua_State* L, int idx) {
 
 static int LuaTimedTooltipBegin(lua_State* L) {
     ImGuiID id = ParseLuaTooltipHashID(L, 1);
-    bool open = ImGui::TimedTooltip::BeginStationaryTooltip(id, &GetFWLTooltipConfig());
+    bool open = false;
+    if (lua_gettop(L) >= 2 && lua_istable(L, 2)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 2, cfg);
+        open = ImGui::TimedTooltip::BeginStationaryTooltip(id, &cfg);
+    } else {
+        open = ImGui::TimedTooltip::BeginStationaryTooltip(id, &GetFWLTooltipConfig());
+    }
     lua_pushboolean(L, open);
     return 1;
 }
@@ -1073,7 +1204,14 @@ static int LuaTimedTooltipBegin(lua_State* L) {
 static int LuaTimedTooltipBeginProxy(lua_State* L) {
     ImGuiID id = ParseLuaTooltipHashID(L, 1);
     bool is_hovered = lua_toboolean(L, 2) != 0;
-    bool open = ImGui::TimedTooltip::BeginStationaryTooltipProxy(id, is_hovered, &GetFWLTooltipConfig());
+    bool open = false;
+    if (lua_gettop(L) >= 3 && lua_istable(L, 3)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 3, cfg);
+        open = ImGui::TimedTooltip::BeginStationaryTooltipProxy(id, is_hovered, &cfg);
+    } else {
+        open = ImGui::TimedTooltip::BeginStationaryTooltipProxy(id, is_hovered, &GetFWLTooltipConfig());
+    }
     lua_pushboolean(L, open);
     return 1;
 }
@@ -1096,74 +1234,8 @@ static int LuaTimedTooltipEnd(lua_State* L) {
 static int LuaTimedTooltipConfigure(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     auto& cfg = GetFWLTooltipConfig();
-
-    auto readIntOpt = [&](const char* k1, const char* k2, int& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<int>(lua_tointeger(L, -1));
-        lua_pop(L, 1);
-    };
-    auto readFloatOpt = [&](const char* k1, const char* k2, float& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<float>(lua_tonumber(L, -1));
-        lua_pop(L, 1);
-    };
-    auto readBoolOpt = [&](const char* k1, const char* k2, bool& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (lua_isboolean(L, -1)) dst = (lua_toboolean(L, -1) != 0);
-        lua_pop(L, 1);
-    };
-    auto readVec2Opt = [&](const char* k1, const char* k2, ImVec2& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (lua_type(L, -1) == LUA_TNUMBER) {
-            float v = static_cast<float>(lua_tonumber(L, -1));
-            dst = ImVec2(v, v);
-        } else if (lua_istable(L, -1)) {
-            lua_rawgeti(L, -1, 1); if (lua_isnumber(L, -1)) dst.x = static_cast<float>(lua_tonumber(L, -1)); lua_pop(L, 1);
-            lua_rawgeti(L, -1, 2); if (lua_isnumber(L, -1)) dst.y = static_cast<float>(lua_tonumber(L, -1)); lua_pop(L, 1);
-        }
-        lua_pop(L, 1);
-    };
-    auto readColorOpt = [&](const char* k1, const char* k2, ImVec4& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (!lua_isnil(L, -1)) {
-            ImVec4 parsed(0, 0, 0, 0);
-            if (ParseLuaColorVec4(L, lua_gettop(L), parsed)) dst = parsed;
-        }
-        lua_pop(L, 1);
-    };
-
-    readIntOpt("hover_delay_cycles", "hover_delay", cfg.hover_delay_cycles);
-    readIntOpt("max_display_cycles", "max_display", cfg.max_display_cycles);
-    readIntOpt("grace_period_cycles", "grace_period", cfg.grace_period_cycles);
-    readFloatOpt("size_skew_multiplier", "sizeSkewMultiplier", cfg.size_skew_multiplier);
-    readBoolOpt("enable_wiggle_latch", "wiggle_latch", cfg.enable_wiggle_latch);
-    readFloatOpt("default_wrap_width", "wrap_width", cfg.default_wrap_width);
-    readFloatOpt("min_wrap_width", "min_width", cfg.min_wrap_width);
-    readFloatOpt("max_wrap_width", "max_width", cfg.max_wrap_width);
-    readVec2Opt("padding", nullptr, cfg.padding);
-    readVec2Opt("item_spacing", "itemSpacing", cfg.item_spacing);
-    readVec2Opt("frame_padding", "framePadding", cfg.frame_padding);
-    readFloatOpt("indent_spacing", "indentSpacing", cfg.indent_spacing);
-    readFloatOpt("bullet_spacing", "bulletSpacing", cfg.bullet_spacing);
-    readFloatOpt("font_scale_multiplier", "fontScaleMultiplier", cfg.font_scale_multiplier);
-    readFloatOpt("font_scale", "fontScale", cfg.font_scale);
-    readColorOpt("bg_color", "bgColor", cfg.bg_color);
-    readColorOpt("border_color", "borderColor", cfg.border_color);
-    readColorOpt("text_color", "textColor", cfg.text_color);
-
-    lua_getfield(L, 1, "font_scale_policy");
-    if (lua_isnil(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "fontScalePolicy"); }
-    if (!lua_isnil(L, -1)) {
-        lua_pushcfunction(L, LuaTimedTooltipSetFontScalePolicy);
-        lua_pushvalue(L, -2);
-        lua_call(L, 1, 0);
-    }
-    lua_pop(L, 1);
+    ApplyLuaTooltipConfigTable(L, 1, cfg);
+    ImGui::TimedTooltip::SetDefaultFontScalePolicy(cfg.font_scale_policy);
     return 0;
 }
 
@@ -4333,6 +4405,18 @@ static int LuaShowImGeeDemoContent(lua_State* L) {
     ImGui::ShowImGeeDemoContent(str_id);
     return 0;
 }
+
+static int LuaSetImGeeDemoTab(lua_State* L) {
+    int tab_idx = static_cast<int>(luaL_checkinteger(L, 1));
+    ImGui::SetImGeeDemoTab(tab_idx);
+    return 0;
+}
+
+static int LuaSetImGeeDemoTheme(lua_State* L) {
+    int theme_idx = static_cast<int>(luaL_checkinteger(L, 1));
+    ImGui::SetImGeeDemoTheme(theme_idx);
+    return 0;
+}
 #endif // IMGEE_DEMO_H
 
 // Statically embedded 16x16 avionics radio beacon icon (emerald radar pulse rings):
@@ -5339,11 +5423,15 @@ void InitImGeeSupport(lua_State* L) {
 #endif
 
 #if defined(IMGEE_DEMO_H)
-    // 18. Opt-In ImGee Interactive Showcase (v1.4.0)
+    // 18. Opt-In ImGee Interactive Showcase (v1.4.0 / v1.5.0)
     lua_pushcfunction(L, LuaShowImGeeDemoWindow);             lua_setfield(L, -2, "ShowImGeeDemoWindow");
     lua_pushcfunction(L, LuaShowImGeeDemoWindow);             lua_setfield(L, -2, "show_imgee_demo_window");
     lua_pushcfunction(L, LuaShowImGeeDemoContent);            lua_setfield(L, -2, "ShowImGeeDemoContent");
     lua_pushcfunction(L, LuaShowImGeeDemoContent);            lua_setfield(L, -2, "show_imgee_demo_content");
+    lua_pushcfunction(L, LuaSetImGeeDemoTab);                 lua_setfield(L, -2, "SetImGeeDemoTab");
+    lua_pushcfunction(L, LuaSetImGeeDemoTab);                 lua_setfield(L, -2, "set_imgee_demo_tab");
+    lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "SetImGeeDemoTheme");
+    lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "set_imgee_demo_theme");
 #endif
 
     // 7. Global convenience aliases (matching imgee-global.h in C++)
