@@ -183,6 +183,7 @@ Everything in this demo is pure Lua! Open and inspect the source code of:
 
 For complete tutorials, API references, and architectural guides, see:
 * **User Guide:** [FlyWithLua_LuiGee_UX_Guide.pdf](file://Resources/plugins/FlyWithLua/Documentation/FlyWithLua_LuiGee_UX_Guide.pdf)
+* **ImGee Live Browser Playground (WASM):** [slgoldberg.github.io/ImGee/playground](https://slgoldberg.github.io/ImGee/playground/)
 * **ImGee Visual Dashboard:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/)
 * **ImGee C++ Architecture:** [slgoldberg/ImGee](https://github.com/slgoldberg/ImGee)
 
@@ -1113,7 +1114,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 end
                 imgui.Spacing()
                 imgui.MD.TextWrapped("### Smooth Animated & Mouse-Wheel Controls")
-                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel -- Shift for fine, Ctrl/Cmd for coarse)*")
+                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel -- Shift for 0.25x fine, Ctrl/Cmd for 4x coarse; Ctrl/Cmd+Click a slider/drag to type an exact value)*")
                 imgui.Spacing()
 
                 -- Row 1: Avionics Master & De-Ice System (Side-by-side)
@@ -1231,7 +1232,7 @@ if qnh < 29.92 then set_altimeter_std() end
 
                 if imgui.Knob and imgui.DimmerKnob and imgui.KnobWithReset then
                     imgui.MD.TextWrapped("### Avionics Rotary Knobs & Compact Sound Mixer")
-                    imgui.MD.TextWrapped("*(Roll mouse wheel or drag to adjust; Shift for fine, Ctrl/Cmd for coarse; double-click to reset or toggle OFF detente)*")
+                    imgui.MD.TextWrapped("*(Roll mouse wheel or drag to adjust; Shift for fine, Ctrl/Cmd for coarse; double-click to reset or toggle OFF detent)*")
                     imgui.Spacing()
 
                     -- Left column: Inline Cockpit Dimmer (with 2-step OFF detente) + KnobWithReset
@@ -1815,7 +1816,7 @@ Verify **LOC** frequency `108.90 MHz` and inbound course `281°` prior to the in
 Maintain RNAV cross-track tolerance within `0.3 NM` during initial course alignment. Cross `WAYPT` at or above `5,000 ft MSL`.
 
 > [!NOTE]
-> Click the **Section** pulldown, click the magnifying glass (or press `Ctrl+F` / `Cmd+F`) for live **Find in Doc**, or follow [Jump to Missed Approach](#3-missed-approach-holding) to test internal `#slug` anchor scrolling!
+> Use `Ctrl/Cmd+Wheel` to zoom, click the **Section** pulldown, press `Ctrl/Cmd+F` (or click the magnifying glass) for live **Find in Doc** (`Enter` / `Shift+Enter` for next/previous match), or follow [Jump to Missed Approach](#3-missed-approach-holding) to test internal `#slug` anchor scrolling!
 
 ## 2. Vertical Profile & Minima
 Intercept the electronic glideslope or VNAV advisory path at `3,200 ft MSL`. Set missed approach altitude in the MCP window once glideslope is captured.

@@ -6,7 +6,7 @@
 > **November 2026**  
 > **Author:** Steven L. Goldberg (`@slgoldberg`) and the Rogers  
 > **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.2 / ImgWindow v2.5.1)  
-> **Visual Gallery & Live Playground:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/)
+> **Visual Gallery & Live Browser Playground:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/) | [Live WASM Playground](https://slgoldberg.github.io/ImGee/playground/)
 
 ![LuiGee in Action: Turnkey DocumentViewer with 1.0x header toolbars, section-jump pulldown, opacity and theme controls, floated schematics, and GFM callouts](<images/fig_doc_viewer.png =540 center>)
 
@@ -380,7 +380,7 @@ if m_chg then light_mode = new_mode end
 
 <img src="images/fig_sliders_reset.png" align="right" width="460" alt="Mouse-Wheel Sliders & Combos with Reset: Natural wheel stepping and flush 1-click A/B undo chasers"/>
 
-All scalar and preset controls support hover-and-scroll mouse-wheel adjustment (`Shift` for `0.25x` fine, `Ctrl`/`Cmd` for `4x` coarse) and optional 1-click Reset/Undo memory (`imgui.SetResetButtonUndoEnabled(true)`). Every `*WithReset` control also returns the prior pre-reset value as an optional 3rd return value (`changed, new_val, last_val`):
+All scalar and preset controls support hover-and-scroll mouse-wheel adjustment (`Shift` for `0.25x` fine, `Ctrl`/`Cmd` for `4x` coarse, plus `Ctrl`/`Cmd+Click` on a slider or drag to type an exact value) and optional 1-click Reset/Undo memory (`imgui.SetResetButtonUndoEnabled(true)`). Every `*WithReset` control also returns the prior pre-reset value as an optional 3rd return value (`changed, new_val, last_val`):
 - `changed, new_val [, last_val] = imgui.SliderWithReset(label, val, min, max, default_val, [format], [flags], [wheel_step], [reset_tooltip])`
 - `changed, new_val [, last_val] = imgui.SliderIntWithReset(label, val, min, max, default_val, [format], [flags], [wheel_step], [reset_tooltip])`
 - `changed, new_val = imgui.PercentSlider(label, val, [min], [max], [format], [flags], [wheel_step])`
@@ -897,7 +897,7 @@ When your own FlyWithLua script or aircraft utility ships with a `.md` user manu
 ### 1. Prefab X-Plane Manual Window (`imgui.DocWindow` / `float_wnd_create_doc`)
 Wraps `ImgWindow/contrib/ImgDocWindow.h` directly for Lua scripts, giving you a complete, self-decorated glass X-Plane documentation window in a single call:
 - **Two-Row `1.0x` Header Chrome:** Responsive title, repeating `[-]` / `[+]` zoom steppers, mouse-wheel `Zoom` slider (`50% .. 250%`), 1-click A/B zoom reset/undo (`↺` / `↻`), `[Fit]` proportional window resize, dynamic cursor toggle, Pop-Out <-> In-Sim window button, and optional companion `[PDF]` button.
-- **Automatic Table-of-Contents, Find in Doc & Scroll Return:** Scans `#`, `##`, and `###` ATX headings into the Row 2 `SelectPulldown`, pairs it with a 1-click jump-to-top / return-to-reading-spot (`↺` / `↻`) button and a magnifying-glass **Find in Doc** button (`Ctrl+F` / `Cmd+F` live substring search with match counter, `Enter` / `Shift+Enter` or wheel stepping, case-sensitivity toggle, and behind-text match highlights), and intercepts internal `[Link](#section-slug)` clicks automatically.
+- **Automatic Table-of-Contents, Find in Doc & Scroll Return:** Scans `#`, `##`, and `###` ATX headings into the Row 2 `SelectPulldown`, supports `Ctrl`/`Cmd+Wheel` smooth zoom, pairs the TOC with a 1-click jump-to-top / return-to-reading-spot (`↺` / `↻`) button and a magnifying-glass **Find in Doc** button (`Ctrl`/`Cmd+F` live substring search with match counter, `Enter` / `Shift+Enter` or wheel stepping for next/previous match, case-sensitivity toggle, and behind-text match highlights), and intercepts internal `[Link](#section-slug)` clicks automatically.
 - **Glass HUD Opacity, 5 Themes & Live Disk Hot-Reload:** Row 2 includes `Opacity:` + `Transparent` HUD controls and a 5-preset `Theme:` switcher (`Charcoal`, `Rusty`, `Dark`, `Classic`, `Paper Light`), plus automatic `mtime` disk hot-reloading while you edit your `.md` manual on disk!
 - **Automatic Script-Subfolder Path Resolution:** Relative `.md` and `.pdf` paths resolve automatically against your calling `.lua` script's subfolder first (including its `images/` directory), then against `Resources/plugins/FlyWithLua/`.
 
