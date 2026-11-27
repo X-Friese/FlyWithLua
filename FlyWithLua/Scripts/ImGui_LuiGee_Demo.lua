@@ -1113,7 +1113,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 end
                 imgui.Spacing()
                 imgui.MD.TextWrapped("### Smooth Animated & Mouse-Wheel Controls")
-                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel -- Shift for fine, Ctrl for coarse)*")
+                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel to step values smoothly)*")
                 imgui.Spacing()
 
                 -- Row 1: Avionics Master & De-Ice System (Side-by-side)
@@ -1231,7 +1231,7 @@ if qnh < 29.92 then set_altimeter_std() end
 
                 if imgui.Knob and imgui.DimmerKnob and imgui.KnobWithReset then
                     imgui.MD.TextWrapped("### Avionics Rotary Knobs & Compact Sound Mixer")
-                    imgui.MD.TextWrapped("*(Roll mouse wheel or drag to adjust; Shift for fine, Ctrl for coarse; double-click to reset or toggle OFF detente)*")
+                    imgui.MD.TextWrapped("*(Roll mouse wheel or drag to adjust; double-click to reset or toggle OFF detente)*")
                     imgui.Spacing()
 
                     -- Left column: Inline Cockpit Dimmer (with 2-step OFF detente) + KnobWithReset
