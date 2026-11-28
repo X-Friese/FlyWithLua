@@ -46,8 +46,12 @@ void flywithlua::process_read_ini_file()
     dev_console_auto_open_on_error = (explicitAutoOpen >= 0) ? explicitAutoOpen : (developer_mode != 0 ? 1 : 0);
   }
 
-  // Max items per FlyWithLua Macros menu page before top-anchored overflow submenus (0 = flat/off)
+  // Max items per FlyWithLua Macros menu page before overflow submenus (-1 = Auto, 0 = flat/off)
   readOptionAsInt("MaxMacrosPerMenu", &max_macros_per_menu);
+
+  // Macro & ATC menu sort order (0 = Load Order, 1 = A-Z, 2 = Switches First A-Z)
+  readOptionAsInt("MacroSortOrder", &macro_sort_order);
+  readOptionAsInt("ATCMacroSortOrder", &atc_macro_sort_order);
 
   // Do we want to enable verbose logging mode?
   readOptionAsInt("VerboseMode", &verbose_logging_mode);

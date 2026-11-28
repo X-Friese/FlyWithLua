@@ -1117,6 +1117,8 @@ int found_bad_function_script = 0;
 int developer_mode = 0;
 int dev_console_auto_open_on_error = 0;
 int max_macros_per_menu = -1; // -1 = Auto (boxel height), 0 = Flat (Off), >=5 = fixed page size
+int macro_sort_order = 0;     // 0 = Load Order, 1 = A-Z (Name), 2 = Switches First (A-Z)
+int atc_macro_sort_order = 0; // 0 = Load Order, 1 = A-Z (Name)
 int verbose_logging_mode = 0;
 int imgui_debug_popup = 0;
 int imgui_mouse_cursors = 1;
@@ -2972,6 +2974,58 @@ static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC)
     }
 }
 
+static bool MacroNameLessCI(const std::string& a, const std::string& b)
+{
+    const std::size_t n = std::min(a.size(), b.size());
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a[i])));
+        unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b[i])));
+        if (ca != cb)
+        {
+            return ca < cb;
+        }
+    }
+    return a.size() < b.size();
+}
+
+static char MacroLeadingLetter(const std::string& name)
+{
+    for (unsigned char c : name)
+    {
+        if (std::isalpha(c))
+        {
+            return static_cast<char>(std::toupper(c));
+        }
+        if (std::isdigit(c))
+        {
+            return '#';
+        }
+    }
+    return '#';
+}
+
+static void SortMacroIndices(std::vector<int>& indices, bool isATC)
+{
+    const int mode = isATC ? atc_macro_sort_order : macro_sort_order;
+    if (mode == 1)
+    {
+        std::stable_sort(indices.begin(), indices.end(), [](int a, int b) {
+            return MacroNameLessCI(MacroTable[a].MacroName, MacroTable[b].MacroName);
+        });
+    }
+    else if (mode == 2 && !isATC)
+    {
+        std::stable_sort(indices.begin(), indices.end(), [](int a, int b) {
+            if (MacroTable[a].IsSwitch != MacroTable[b].IsSwitch)
+            {
+                return MacroTable[a].IsSwitch && !MacroTable[b].IsSwitch;
+            }
+            return MacroNameLessCI(MacroTable[a].MacroName, MacroTable[b].MacroName);
+        });
+    }
+}
+
 static void BuildMacrosSubmenuInside(bool isATC, int pageSize)
 {
     std::vector<int> indices;
@@ -2982,6 +3036,7 @@ static void BuildMacrosSubmenuInside(bool isATC, int pageSize)
             indices.push_back(i);
         }
     }
+    SortMacroIndices(indices, isATC);
 
     auto& menuList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
     const char* baseTitle = isATC ? "FlyWithLua ATC" : "FlyWithLua Macros";
@@ -3019,21 +3074,39 @@ static void BuildMacrosSubmenuInside(bool isATC, int pageSize)
     // Overflow inside FlyWithLua Macros:
     //   Browse / Search All Macros...
     //   -----------------------------
-    //   More Macros (13-24)  >
-    //   More Macros (25-35)  >
+    //   More Macros (M-Z)    >  (or More Macros (13-24) in Load Order / Switches First)
     //   -----------------------------
     //   [Macro 1 .. Macro 12]
     // Balance pages evenly so there are no awkward 1-item orphans like "(17-17)".
     const int numPages = (total + pageSize - 1) / pageSize;
     const int balancedSize = (total + numPages - 1) / numPages;
+    const bool useLetterLabels = ((isATC ? atc_macro_sort_order : macro_sort_order) == 1);
 
     for (int start = balancedSize; start < total; start += balancedSize)
     {
         int end = std::min(start + balancedSize, total);
         char label[64];
-        std::snprintf(label, sizeof(label), "%s (%d-%d)",
-                      isATC ? "More ATC" : "More Macros",
-                      start + 1, end);
+        if (useLetterLabels)
+        {
+            char firstCh = MacroLeadingLetter(MacroTable[indices[static_cast<std::size_t>(start)]].MacroName);
+            char lastCh  = MacroLeadingLetter(MacroTable[indices[static_cast<std::size_t>(end - 1)]].MacroName);
+            if (firstCh == lastCh)
+            {
+                std::snprintf(label, sizeof(label), "%s (%c)",
+                              isATC ? "More ATC" : "More Macros", firstCh);
+            }
+            else
+            {
+                std::snprintf(label, sizeof(label), "%s (%c-%c)",
+                              isATC ? "More ATC" : "More Macros", firstCh, lastCh);
+            }
+        }
+        else
+        {
+            std::snprintf(label, sizeof(label), "%s (%d-%d)",
+                          isATC ? "More ATC" : "More Macros",
+                          start + 1, end);
+        }
         int subIdx = XPLMAppendMenuItem(rootMenu, label, nullptr, 0);
         XPLMMenuID subMenu = XPLMCreateMenu(label, rootMenu, subIdx, MacroMenuHandler, nullptr);
         if (subMenu != nullptr)
@@ -3108,18 +3181,30 @@ std::vector<MacroSummary> GetMacroSummaries()
     {
         return out;
     }
-    out.reserve(static_cast<std::size_t>(MacroTableLastElement + 1));
+
+    std::vector<int> regularIndices;
+    std::vector<int> atcIndices;
     for (int i = 0; i <= MacroTableLastElement; ++i)
     {
-        MacroSummary s;
-        s.index = i;
-        s.name = MacroTable[i].MacroName;
-        s.isSwitch = MacroTable[i].IsSwitch;
-        s.isATC = MacroTable[i].IsATC;
-        s.isChecked = MacroTable[i].IsChecked;
-        s.hasCommandRef = (MacroTable[i].CommandRef != nullptr);
-        out.push_back(std::move(s));
+        if (MacroTable[i].IsATC) atcIndices.push_back(i);
+        else regularIndices.push_back(i);
     }
+    SortMacroIndices(regularIndices, false);
+    SortMacroIndices(atcIndices, true);
+
+    out.reserve(regularIndices.size() + atcIndices.size());
+    auto append = [&](int idx) {
+        MacroSummary s;
+        s.index = idx;
+        s.name = MacroTable[idx].MacroName;
+        s.isSwitch = MacroTable[idx].IsSwitch;
+        s.isATC = MacroTable[idx].IsATC;
+        s.isChecked = MacroTable[idx].IsChecked;
+        s.hasCommandRef = (MacroTable[idx].CommandRef != nullptr);
+        out.push_back(std::move(s));
+    };
+    for (int idx : regularIndices) append(idx);
+    for (int idx : atcIndices) append(idx);
     return out;
 }
 

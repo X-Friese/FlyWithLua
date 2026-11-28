@@ -175,59 +175,135 @@ protected:
         }
 
         // --------------------------------------------------------------------
-        // ROW 2: Category Filters & Live Legacy Menu Pagination Size
+        // ROW 2 (Compact 13px): Filters, Sort Order & Live Menu Page Size
         // --------------------------------------------------------------------
+        ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
+        if (smallFont) ImGui::PushFont(smallFont);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+
         if (atcCount > 0) {
             char atcLbl[48];
-            std::snprintf(atcLbl, sizeof(atcLbl), "Include ATC (%d)", atcCount);
+            std::snprintf(atcLbl, sizeof(atcLbl), "ATC (%d)", atcCount);
             ImGui::CheckboxLink(atcLbl, &mIncludeATC);
             ImGui::TimedTooltip::TextMD("Include macros registered via `add_ATC_macro()`.");
-            ImGui::SameLine();
+            ImGui::SameLine(0.0f, 8.0f);
         }
 
         ImGui::CheckboxLink("Switches only", &mSwitchesOnly);
         ImGui::TimedTooltip::TextMD("Show only toggleable ON/OFF switch macros.");
 
-        ImGui::SameLine();
+        ImGui::SameLine(0.0f, 8.0f);
         ImGui::TextDisabled("|");
-        ImGui::SameLine();
+        ImGui::SameLine(0.0f, 8.0f);
+
+        // Macros Sort Order pulldown (applies to both this Browser and FlyWithLua Macros menu)
+        static const char* const kMacroSortNames[] = {
+            "Load Order",
+            "A-Z (Name)",
+            "Switches First (A-Z)"
+        };
+        static const char* const kMacroSortTips[] = {
+            "**Load Order (Default):** Keep exact order scripts registered macros.",
+            "**A-Z (Name):** Sort alphabetically and label overflow pages by letter range (e.g. `More Macros (M-Z)`).",
+            "**Switches First (A-Z):** Group ON/OFF switch toggles at the top, followed by actions (both sorted A-Z)."
+        };
+        int sortMode = flywithlua::macro_sort_order;
+        if (sortMode < 0 || sortMode > 2) sortMode = 0;
 
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Menu page size:");
-        ImGui::SameLine();
-
-        int pageSize = flywithlua::max_macros_per_menu;
-        if (pageSize < -1) pageSize = -1;
-        if (pageSize > 40) pageSize = 40;
-
-        char fmtBuf[32];
-        if (pageSize < 0) {
-            std::snprintf(fmtBuf, sizeof(fmtBuf), "Auto (%d)", flywithlua::GetEffectiveMacrosPerMenu());
-        } else if (pageSize == 0) {
-            std::snprintf(fmtBuf, sizeof(fmtBuf), "Flat (Off)");
-        } else {
-            std::snprintf(fmtBuf, sizeof(fmtBuf), "%d / menu", pageSize);
-        }
-
-        ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::MouseWheelSlider("##MaxMacrosPerMenu", &pageSize, -1, 40, fmtBuf, 0, 1.0f)) {
-            if (pageSize > 0 && pageSize < 5) {
-                pageSize = (flywithlua::max_macros_per_menu <= 0) ? 5 : 0;
-            }
-            if (pageSize != flywithlua::max_macros_per_menu) {
-                flywithlua::max_macros_per_menu = pageSize;
-                flywithlua::scu::UpdatePrefInIniFile("MaxMacrosPerMenu", std::to_string(pageSize));
+        ImGui::TextUnformatted("Sort:");
+        ImGui::SameLine(0.0f, 4.0f);
+        if (ImGui::SelectPulldownMD("##MacroSortOrder", &sortMode, kMacroSortNames, 3, kMacroSortTips, 134.0f)) {
+            if (sortMode != flywithlua::macro_sort_order) {
+                flywithlua::macro_sort_order = sortMode;
+                flywithlua::scu::UpdatePrefInIniFile("MacroSortOrder", std::to_string(sortMode));
                 gPendingRebuildMenus = true;
             }
         }
         ImGui::TimedTooltip::TextMD(
-            "**Legacy `FlyWithLua Macros` Menu Pagination (`MaxMacrosPerMenu`)**\n\n"
-            "When your script count exceeds this limit, FlyWithLua groups extra items into balanced 1-level-deep "
-            "`More Macros (...)` submenus at the **top** of `FlyWithLua Macros` so nothing clips off the bottom of the screen.\n\n"
-            "* **Auto (-1):** Automatically sizes from your main monitor height in boxels and reflows on resize / UI-scale change\n"
-            "* **5-40:** Fixed items per menu page (updates immediately)\n"
-            "* **0 (Flat):** Disable pagination\n"
-            "* *Saved automatically in `fwl_prefs.ini`.*");
+            "**`FlyWithLua Macros` Sort Order (`MacroSortOrder`)**\n\n"
+            "Controls sorting in both this Macros Browser and the `Plugins -> FlyWithLua -> FlyWithLua Macros` menu. "
+            "In **A-Z** mode, overflow pages automatically display letter ranges (e.g. `More Macros (M-Z)`).\n\n"
+            "*Saved automatically in `fwl_prefs.ini`.*");
+
+        if (atcCount > 0) {
+            static const char* const kATCSortNames[] = {
+                "Load Order",
+                "A-Z (Name)"
+            };
+            static const char* const kATCSortTips[] = {
+                "**Load Order (Default):** Keep exact order scripts registered ATC macros.",
+                "**A-Z (Name):** Sort `FlyWithLua ATC` alphabetically with letter-range overflow labels."
+            };
+            int atcSort = flywithlua::atc_macro_sort_order;
+            if (atcSort < 0 || atcSort > 1) atcSort = 0;
+
+            ImGui::SameLine(0.0f, 8.0f);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("ATC:");
+            ImGui::SameLine(0.0f, 4.0f);
+            if (ImGui::SelectPulldownMD("##ATCMacroSortOrder", &atcSort, kATCSortNames, 2, kATCSortTips, 98.0f)) {
+                if (atcSort != flywithlua::atc_macro_sort_order) {
+                    flywithlua::atc_macro_sort_order = atcSort;
+                    flywithlua::scu::UpdatePrefInIniFile("ATCMacroSortOrder", std::to_string(atcSort));
+                    gPendingRebuildMenus = true;
+                }
+            }
+            ImGui::TimedTooltip::TextMD("**`FlyWithLua ATC` Sort Order (`ATCMacroSortOrder`)**\n\nIndependent sort order for the `FlyWithLua ATC` menu. Saved automatically.");
+        }
+
+        // Right-aligned Menu page size slider
+        {
+            int pageSize = flywithlua::max_macros_per_menu;
+            if (pageSize < -1) pageSize = -1;
+            if (pageSize > 40) pageSize = 40;
+
+            char fmtBuf[32];
+            if (pageSize < 0) {
+                std::snprintf(fmtBuf, sizeof(fmtBuf), "Auto (%d)", flywithlua::GetEffectiveMacrosPerMenu());
+            } else if (pageSize == 0) {
+                std::snprintf(fmtBuf, sizeof(fmtBuf), "Flat (Off)");
+            } else {
+                std::snprintf(fmtBuf, sizeof(fmtBuf), "%d / menu", pageSize);
+            }
+
+            const float sliderW = 94.0f;
+            const float pageLblW = ImGui::CalcTextSize("Page:").x;
+            const float pageBlockW = pageLblW + 4.0f + sliderW;
+            const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+            const float desiredRightX = ImGui::GetWindowContentRegionMax().x - pageBlockW;
+            if (desiredRightX > leftEndX + 14.0f) {
+                ImGui::SameLine(desiredRightX);
+            } else {
+                ImGui::SameLine(0.0f, 8.0f);
+            }
+
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Page:");
+            ImGui::SameLine(0.0f, 4.0f);
+            ImGui::SetNextItemWidth(sliderW);
+            if (ImGui::MouseWheelSlider("##MaxMacrosPerMenu", &pageSize, -1, 40, fmtBuf, 0, 1.0f)) {
+                if (pageSize > 0 && pageSize < 5) {
+                    pageSize = (flywithlua::max_macros_per_menu <= 0) ? 5 : 0;
+                }
+                if (pageSize != flywithlua::max_macros_per_menu) {
+                    flywithlua::max_macros_per_menu = pageSize;
+                    flywithlua::scu::UpdatePrefInIniFile("MaxMacrosPerMenu", std::to_string(pageSize));
+                    gPendingRebuildMenus = true;
+                }
+            }
+            ImGui::TimedTooltip::TextMD(
+                "**Legacy `FlyWithLua Macros` Menu Pagination (`MaxMacrosPerMenu`)**\n\n"
+                "When your script count exceeds this limit, FlyWithLua groups extra items into balanced 1-level-deep "
+                "`More Macros (...)` submenus at the **top** of `FlyWithLua Macros` so nothing clips off the bottom of the screen.\n\n"
+                "* **Auto (-1):** Automatically sizes from your main monitor height in boxels and reflows on resize / UI-scale change\n"
+                "* **5-40:** Fixed items per menu page (updates immediately)\n"
+                "* **0 (Flat):** Disable pagination\n"
+                "* *Saved automatically in `fwl_prefs.ini`.*");
+        }
+
+        ImGui::PopStyleVar();
+        if (smallFont) ImGui::PopFont();
 
         ImGui::Separator();
 
