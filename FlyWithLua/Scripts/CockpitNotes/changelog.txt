@@ -2,6 +2,18 @@
 FlyWithLua CockpitNotes - Changelog
 ================================================================================
 
+Version 1.1.1 (Latest Channel - Templates SelectPulldown Fix)
+--------------------------------------------------------------------------------
+- Fixed the "Aviation Templates..." SelectPulldown so mouse-wheel cycling steps
+  cleanly across all 8 templates (wrap = true, natural_list_order = true) with
+  ResizeNS open-menu cursor and Lens UI per-item tooltips instead of looping on
+  item 1 or clamping on wheel-up.
+- Added non-destructive buffer snapshot/restore: cycling away from item 0
+  ("Aviation Templates...") snapshots the current note so returning to item 0
+  restores your previous text without data loss; typing, clearing, or loading
+  a note resets the picker cleanly to item 0.
+- Updated the About dialog capabilities list to match.
+
 Version 1.1.0 (FlyWithLua 2.8.23+ & SkunkCrafts Updater 4.2.18+ Parity)
 --------------------------------------------------------------------------------
 - Upgraded to 5-theme ImGee SelectPulldown selector with mouse-wheel cycling,
