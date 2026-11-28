@@ -4387,7 +4387,32 @@ static int LuaToggleBuiltInLuiGeeGuide(lua_State*) {
 #if defined(IMGEE_DEMO_H)
 // --- Opt-In ImGee Interactive Showcase Window (ImGee v1.4.0) ---
 
+struct ScopedShowcaseRobotoFont {
+    bool pushed = false;
+    ScopedShowcaseRobotoFont() {
+        if (!ImGui::GetCurrentContext()) return;
+        ImFont* cur = ImGui::GetFont();
+        ImFont* def = flywithlua::GetDefaultFont();
+        ImFont* proggyClean = flywithlua::GetFontByName("ProggyClean");
+        ImFont* proggyForever = flywithlua::GetFontByName("ProggyForever");
+        if (!cur || cur == def || cur == proggyClean || cur == proggyForever) {
+            ImFont* roboto = flywithlua::GetFontByName("Roboto-Regular-16");
+            if (!roboto) roboto = flywithlua::GetFontByName("Roboto-Regular");
+            if (roboto) {
+                ImGui::PushFont(roboto);
+                pushed = true;
+            }
+        }
+    }
+    ~ScopedShowcaseRobotoFont() {
+        if (pushed) {
+            ImGui::PopFont();
+        }
+    }
+};
+
 static int LuaShowImGeeDemoWindow(lua_State* L) {
+    ScopedShowcaseRobotoFont fontGuard;
     if (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) {
         bool open = (lua_toboolean(L, 1) != 0);
         ImGui::ShowImGeeDemoWindow(&open);
@@ -4399,6 +4424,7 @@ static int LuaShowImGeeDemoWindow(lua_State* L) {
 }
 
 static int LuaShowImGeeDemoContent(lua_State* L) {
+    ScopedShowcaseRobotoFont fontGuard;
     const char* str_id = (lua_gettop(L) >= 1 && lua_type(L, 1) == LUA_TSTRING)
                              ? lua_tostring(L, 1)
                              : "##ImGeeDemo";
@@ -4418,6 +4444,19 @@ static int LuaSetImGeeDemoTheme(lua_State* L) {
     return 0;
 }
 #endif // IMGEE_DEMO_H
+
+// --- Live Hardware Modifier Key Query (ImgWindow::GetModifierKeys / XP 12.4.4+) ---
+// Returns: flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+static int LuaGetModifierKeys(lua_State* L) {
+    bool isLive = false;
+    XPLMKeyFlags flags = ImgWindow::GetModifierKeys(&isLive);
+    lua_pushinteger(L, static_cast<lua_Integer>(flags));
+    lua_pushboolean(L, (flags & xplm_ShiftFlag) != 0);
+    lua_pushboolean(L, (flags & xplm_ControlFlag) != 0);
+    lua_pushboolean(L, (flags & xplm_OptionAltFlag) != 0);
+    lua_pushboolean(L, isLive);
+    return 5;
+}
 
 // Statically embedded 16x16 avionics radio beacon icon (emerald radar pulse rings):
 static const unsigned char s_AvionicsBeaconPng[] = {
@@ -5433,6 +5472,10 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "SetImGeeDemoTheme");
     lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "set_imgee_demo_theme");
 #endif
+
+    // 19. Live Hardware Modifier Keys (XPLMGetModifierKeys / OS fallback)
+    lua_pushcfunction(L, LuaGetModifierKeys);                 lua_setfield(L, -2, "GetModifierKeys");
+    lua_pushcfunction(L, LuaGetModifierKeys);                 lua_setfield(L, -2, "get_modifier_keys");
 
     // 7. Global convenience aliases (matching imgee-global.h in C++)
     lua_getfield(L, -1, "TimedTooltip");
