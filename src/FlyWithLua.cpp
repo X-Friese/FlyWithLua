@@ -302,6 +302,7 @@
 #include "FlyWithLuaImGui.h"
 #include "FWLSkunkCrafts.h"
 #include "FWLDevConsole.h"
+#include "FWLMacroBrowser.h"
 
 
 // include OpenAL
@@ -456,15 +457,19 @@ struct MacroTableStructure
 {
     bool           IsSwitch{};
     bool           IsATC{};
+    bool           IsChecked{};
     std::string    MacroName;
     std::string    ActivateCommand;
     std::string    DeactivateCommand;
     int            XPLM_Index{};
+    XPLMMenuID     MenuId{};
     XPLMCommandRef CommandRef{};
 };
 
-static MacroTableStructure MacroTable[MAXMACROS];
-static int                 MacroTableLastElement     = -1;
+static MacroTableStructure       MacroTable[MAXMACROS];
+static int                       MacroTableLastElement = -1;
+static std::vector<XPLMMenuID>   s_MacroOverflowSubmenus;
+static std::vector<XPLMMenuID>   s_ATCOverflowSubmenus;
 
 enum SwitchTypes
 {
@@ -578,12 +583,14 @@ void EraseDataRefTable()
 
     for (auto& macro : MacroTable)
     {
-        macro.IsSwitch = false;
-        macro.IsATC    = false;
+        macro.IsSwitch  = false;
+        macro.IsATC     = false;
+        macro.IsChecked = false;
         macro.MacroName.clear();
         macro.ActivateCommand.clear();
         macro.DeactivateCommand.clear();
-        macro.XPLM_Index = 0;
+        macro.XPLM_Index = -1;
+        macro.MenuId     = nullptr;
         macro.CommandRef = nullptr;
     }
 
@@ -972,6 +979,7 @@ bool ReadPrefFile();
 XPLMCommandRef MyReloadScriptsCommand = nullptr;
 XPLMCommandRef MyToggleLuiGeeGuideCommand = nullptr;
 XPLMCommandRef MyToggleDevConsoleCommand = nullptr;
+XPLMCommandRef MyToggleMacroBrowserCommand = nullptr;
 
 int MyReloadScriptsCommandHandler(XPLMCommandRef inCommand,
                                   XPLMCommandPhase inPhase,
@@ -982,6 +990,9 @@ int MyToggleLuiGeeGuideCommandHandler(XPLMCommandRef inCommand,
 int MyToggleDevConsoleCommandHandler(XPLMCommandRef inCommand,
                                      XPLMCommandPhase inPhase,
                                      void* inRefcon);
+int MyToggleMacroBrowserCommandHandler(XPLMCommandRef inCommand,
+                                       XPLMCommandPhase inPhase,
+                                       void* inRefcon);
 
 void initPluginDirectory(); // snagar
 
@@ -1105,6 +1116,7 @@ int found_bad_function_script = 0;
 
 int developer_mode = 0;
 int dev_console_auto_open_on_error = 0;
+int max_macros_per_menu = 15;
 int verbose_logging_mode = 0;
 int imgui_debug_popup = 0;
 int imgui_mouse_cursors = 1;
@@ -2874,48 +2886,178 @@ static XPLMCommandRef ResolveMacroCommandRef(const std::string& activateExpr)
     return nullptr;
 }
 
+static void DestroyOverflowSubmenus(bool isATC)
+{
+    auto& list = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
+    for (XPLMMenuID sub : list)
+    {
+        if (sub != nullptr)
+        {
+            XPLMDestroyMenu(sub);
+        }
+    }
+    list.clear();
+}
+
+static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC)
+{
+    MacroTable[idx].MenuId = targetMenu;
+    if (!MacroTable[idx].IsSwitch && MacroTable[idx].CommandRef != nullptr)
+    {
+        MacroTable[idx].XPLM_Index = XPLMAppendMenuItemWithCommand(
+            targetMenu,
+            MacroTable[idx].MacroName.c_str(),
+            MacroTable[idx].CommandRef);
+    }
+    else
+    {
+        // Encode index + 1 so nullptr (0) is unambiguously reserved for submenu headers
+        MacroTable[idx].XPLM_Index = XPLMAppendMenuItem(
+            targetMenu,
+            MacroTable[idx].MacroName.c_str(),
+            reinterpret_cast<void*>(static_cast<uintptr_t>(idx + 1)),
+            isATC ? 1 : 0);
+        if (MacroTable[idx].IsSwitch)
+        {
+            XPLMCheckMenuItem(
+                targetMenu,
+                MacroTable[idx].XPLM_Index,
+                MacroTable[idx].IsChecked ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+        }
+    }
+}
+
 static void RebuildMacroSubmenu(XPLMMenuID menuId, bool isATC)
 {
     if (!menuId)
         return;
 
-    std::vector<XPLMMenuCheck> savedChecks(static_cast<std::size_t>(MacroTableLastElement + 1), xplm_Menu_NoCheck);
+    DestroyOverflowSubmenus(isATC);
+    XPLMClearAllMenuItems(menuId);
+
+    std::vector<int> indices;
     for (int i = 0; i <= MacroTableLastElement; ++i)
     {
-        if (MacroTable[i].IsATC == isATC && MacroTable[i].IsSwitch && MacroTable[i].XPLM_Index >= 0)
+        if (MacroTable[i].IsATC == isATC)
         {
-            XPLMMenuCheck st = xplm_Menu_Unchecked;
-            XPLMCheckMenuItemState(menuId, MacroTable[i].XPLM_Index, &st);
-            savedChecks[static_cast<std::size_t>(i)] = st;
+            indices.push_back(i);
         }
     }
 
-    XPLMClearAllMenuItems(menuId);
+    // Always pin the searchable Macros Browser at item #0 of FlyWithLua Macros
+    // so it remains above the fold on every monitor size and in VR.
+    if (!isATC && MyToggleMacroBrowserCommand != nullptr)
+    {
+        XPLMAppendMenuItemWithCommand(menuId, "Browse / Search All Macros...", MyToggleMacroBrowserCommand);
+        if (!indices.empty())
+        {
+            XPLMAppendMenuSeparator(menuId);
+        }
+    }
 
+    const int total = static_cast<int>(indices.size());
+    const int pageSize = (max_macros_per_menu > 0) ? std::max(5, max_macros_per_menu) : 0;
+
+    if (pageSize == 0 || total <= pageSize)
+    {
+        for (int idx : indices)
+        {
+            AppendSingleMacroToMenu(menuId, idx, isATC);
+        }
+        return;
+    }
+
+    // Paginated mode: place 1-level-deep overflow submenus AT THE TOP of the menu
+    // where X-Plane gives them maximum vertical room (never cascading off the right edge),
+    // followed by the first page inline below a separator.
+    auto& overflowList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
+    for (int start = pageSize; start < total; start += pageSize)
+    {
+        int end = std::min(start + pageSize, total);
+        char label[64];
+        std::snprintf(label, sizeof(label), "%s (%d-%d)",
+                      isATC ? "More ATC" : "More Macros",
+                      start + 1, end);
+        int subIdx = XPLMAppendMenuItem(menuId, label, nullptr, 0);
+        XPLMMenuID subMenu = XPLMCreateMenu(label, menuId, subIdx, MacroMenuHandler, nullptr);
+        if (subMenu != nullptr)
+        {
+            overflowList.push_back(subMenu);
+            for (int k = start; k < end; ++k)
+            {
+                AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC);
+            }
+        }
+    }
+
+    XPLMAppendMenuSeparator(menuId);
+
+    for (int k = 0; k < pageSize; ++k)
+    {
+        AppendSingleMacroToMenu(menuId, indices[static_cast<std::size_t>(k)], isATC);
+    }
+}
+
+void RebuildAllMacroMenus()
+{
+    RebuildMacroSubmenu(MacroMenuId, false);
+    RebuildMacroSubmenu(ATCMenuId, true);
+}
+
+std::vector<MacroSummary> GetMacroSummaries()
+{
+    std::vector<MacroSummary> out;
+    if (MacroTableLastElement < 0)
+    {
+        return out;
+    }
+    out.reserve(static_cast<std::size_t>(MacroTableLastElement + 1));
     for (int i = 0; i <= MacroTableLastElement; ++i)
     {
-        if (MacroTable[i].IsATC != isATC)
-            continue;
+        MacroSummary s;
+        s.index = i;
+        s.name = MacroTable[i].MacroName;
+        s.isSwitch = MacroTable[i].IsSwitch;
+        s.isATC = MacroTable[i].IsATC;
+        s.isChecked = MacroTable[i].IsChecked;
+        s.hasCommandRef = (MacroTable[i].CommandRef != nullptr);
+        out.push_back(std::move(s));
+    }
+    return out;
+}
 
-        if (!MacroTable[i].IsSwitch && MacroTable[i].CommandRef != nullptr)
+void TriggerMacroByIndex(int index)
+{
+    if (index < 0 || index > MacroTableLastElement)
+    {
+        return;
+    }
+    auto& m = MacroTable[index];
+    if (m.IsSwitch)
+    {
+        XPLMMenuID targetMenu = m.MenuId ? m.MenuId : MacroMenuId;
+        if (m.IsChecked)
         {
-            MacroTable[i].XPLM_Index = XPLMAppendMenuItemWithCommand(
-                menuId,
-                MacroTable[i].MacroName.c_str(),
-                MacroTable[i].CommandRef);
+            m.IsChecked = false;
+            if (targetMenu != nullptr && m.XPLM_Index >= 0)
+            {
+                XPLMCheckMenuItem(targetMenu, m.XPLM_Index, xplm_Menu_Unchecked);
+            }
+            RunLuaString(m.DeactivateCommand);
         }
         else
         {
-            MacroTable[i].XPLM_Index = XPLMAppendMenuItem(
-                menuId,
-                MacroTable[i].MacroName.c_str(),
-                (void*) static_cast<std::size_t>(i),
-                isATC ? 1 : 0);
-            if (MacroTable[i].IsSwitch)
+            m.IsChecked = true;
+            if (targetMenu != nullptr && m.XPLM_Index >= 0)
             {
-                XPLMCheckMenuItem(menuId, MacroTable[i].XPLM_Index, savedChecks[static_cast<std::size_t>(i)]);
+                XPLMCheckMenuItem(targetMenu, m.XPLM_Index, xplm_Menu_Checked);
             }
+            RunLuaString(m.ActivateCommand);
         }
+    }
+    else
+    {
+        RunLuaString(m.ActivateCommand);
     }
 }
 
@@ -2936,8 +3078,6 @@ static int LuaAddMacro(lua_State* L)
         MacroTable[MacroTableLastElement].IsSwitch   = true;
         MacroTable[MacroTableLastElement].IsATC      = false;
         MacroTable[MacroTableLastElement].CommandRef = nullptr;
-        MacroTable[MacroTableLastElement].XPLM_Index = XPLMAppendMenuItem(MacroMenuId, MacroName.c_str(),
-                                                                          (void*) static_cast<std::size_t>(MacroTableLastElement), 0);
         std::string StartActive;
         if (lua_isstring(L, 4))
         {
@@ -2945,11 +3085,13 @@ static int LuaAddMacro(lua_State* L)
         }
         if (StartActive == "activate")
         {
-            XPLMCheckMenuItem(MacroMenuId, MacroTable[MacroTableLastElement].XPLM_Index, xplm_Menu_Checked);
+            MacroTable[MacroTableLastElement].IsChecked = true;
+            RebuildMacroSubmenu(MacroMenuId, false);
             RunLuaString(MacroTable[MacroTableLastElement].ActivateCommand);
         } else
         {
-            XPLMCheckMenuItem(MacroMenuId, MacroTable[MacroTableLastElement].XPLM_Index, xplm_Menu_Unchecked);
+            MacroTable[MacroTableLastElement].IsChecked = false;
+            RebuildMacroSubmenu(MacroMenuId, false);
             RunLuaString(MacroTable[MacroTableLastElement].DeactivateCommand);
         }
         return 0;
@@ -2965,22 +3107,9 @@ static int LuaAddMacro(lua_State* L)
     MacroTable[MacroTableLastElement].ActivateCommand.append(lua_tostring(L, 2));
     MacroTable[MacroTableLastElement].IsSwitch   = false;
     MacroTable[MacroTableLastElement].IsATC      = false;
+    MacroTable[MacroTableLastElement].IsChecked  = false;
     MacroTable[MacroTableLastElement].CommandRef = ResolveMacroCommandRef(MacroTable[MacroTableLastElement].ActivateCommand);
-    if (MacroTable[MacroTableLastElement].CommandRef != nullptr)
-    {
-        MacroTable[MacroTableLastElement].XPLM_Index = XPLMAppendMenuItemWithCommand(
-            MacroMenuId,
-            MacroName.c_str(),
-            MacroTable[MacroTableLastElement].CommandRef);
-    }
-    else
-    {
-        MacroTable[MacroTableLastElement].XPLM_Index = XPLMAppendMenuItem(
-            MacroMenuId,
-            MacroName.c_str(),
-            (void*) static_cast<std::size_t>(MacroTableLastElement),
-            0);
-    }
+    RebuildMacroSubmenu(MacroMenuId, false);
     return 0;
 }
 
@@ -3004,22 +3133,9 @@ static int LuaAddATCMacro(lua_State* L)
     MacroTable[MacroTableLastElement].ActivateCommand.append(lua_tostring(L, 2));
     MacroTable[MacroTableLastElement].IsSwitch   = false;
     MacroTable[MacroTableLastElement].IsATC      = true;
+    MacroTable[MacroTableLastElement].IsChecked  = false;
     MacroTable[MacroTableLastElement].CommandRef = ResolveMacroCommandRef(MacroTable[MacroTableLastElement].ActivateCommand);
-    if (MacroTable[MacroTableLastElement].CommandRef != nullptr)
-    {
-        MacroTable[MacroTableLastElement].XPLM_Index = XPLMAppendMenuItemWithCommand(
-            ATCMenuId,
-            MacroName.c_str(),
-            MacroTable[MacroTableLastElement].CommandRef);
-    }
-    else
-    {
-        MacroTable[MacroTableLastElement].XPLM_Index = XPLMAppendMenuItem(
-            ATCMenuId,
-            MacroName.c_str(),
-            (void*) static_cast<std::size_t>(MacroTableLastElement),
-            1);
-    }
+    RebuildMacroSubmenu(ATCMenuId, true);
     return 0;
 }
 
@@ -3036,7 +3152,12 @@ static int LuaActivateMacro(lua_State* L)
     {
         if ((MacroTable[i].IsSwitch) && (MacroTable[i].MacroName == search_string))
         {
-            XPLMCheckMenuItem(MacroMenuId, MacroTable[i].XPLM_Index, xplm_Menu_Checked);
+            MacroTable[i].IsChecked = true;
+            XPLMMenuID targetMenu = MacroTable[i].MenuId ? MacroTable[i].MenuId : MacroMenuId;
+            if (targetMenu != nullptr && MacroTable[i].XPLM_Index >= 0)
+            {
+                XPLMCheckMenuItem(targetMenu, MacroTable[i].XPLM_Index, xplm_Menu_Checked);
+            }
             RunLuaString(MacroTable[i].ActivateCommand);
         }
     }
@@ -3056,7 +3177,12 @@ static int LuaDeactivateMacro(lua_State* L)
     {
         if ((MacroTable[i].IsSwitch) && (MacroTable[i].MacroName == search_string))
         {
-            XPLMCheckMenuItem(MacroMenuId, MacroTable[i].XPLM_Index, xplm_Menu_Unchecked);
+            MacroTable[i].IsChecked = false;
+            XPLMMenuID targetMenu = MacroTable[i].MenuId ? MacroTable[i].MenuId : MacroMenuId;
+            if (targetMenu != nullptr && MacroTable[i].XPLM_Index >= 0)
+            {
+                XPLMCheckMenuItem(targetMenu, MacroTable[i].XPLM_Index, xplm_Menu_Unchecked);
+            }
             RunLuaString(MacroTable[i].DeactivateCommand);
         }
     }
@@ -7548,6 +7674,8 @@ bool ReadAllScriptFiles()
     CrashReportDisplayed = false;
 
     // reset macro and ATC menu
+    DestroyOverflowSubmenus(false);
+    DestroyOverflowSubmenus(true);
     XPLMClearAllMenuItems(MacroMenuId);
     XPLMClearAllMenuItems(ATCMenuId);
 
@@ -7817,6 +7945,8 @@ bool ReadAllScriptFiles()
         send_delayed_quarantined_message();
     }
 
+    RebuildAllMacroMenus();
+
     return true; // snagar
 }
 
@@ -8072,6 +8202,8 @@ PLUGIN_API void XPluginDisable(void)
     XPLMDestroyWindow(FWLMouseEventWindowID);
 
     // remove the menus
+    DestroyOverflowSubmenus(false);
+    DestroyOverflowSubmenus(true);
     XPLMDestroyMenu(FlyWithLuaMenuId);
     XPLMDestroyMenu(ATCMenuId);
     XPLMDestroyMenu(MacroMenuId);
@@ -8092,6 +8224,10 @@ PLUGIN_API void XPluginDisable(void)
     if (MyToggleDevConsoleCommand != nullptr)
     {
         XPLMUnregisterCommandHandler(MyToggleDevConsoleCommand, MyToggleDevConsoleCommandHandler, 0, nullptr);
+    }
+    if (MyToggleMacroBrowserCommand != nullptr)
+    {
+        XPLMUnregisterCommandHandler(MyToggleMacroBrowserCommand, MyToggleMacroBrowserCommandHandler, 0, nullptr);
     }
     XPLMUnregisterFlightLoopCallback(MyFastLoopCallback, nullptr);
     XPLMUnregisterFlightLoopCallback(MySlowLoopCallback, nullptr);
@@ -8143,7 +8279,8 @@ PLUGIN_API int XPluginEnable(void)
     // The commands
     MyReloadScriptsCommand = XPLMCreateCommand("FlyWithLua/debugging/reload_scripts", "Reload all Lua script files.");
     MyToggleLuiGeeGuideCommand = XPLMCreateCommand("FlyWithLua/LuiGee/toggle_guide", "Toggle FlyWithLua LuiGee UX Guide window.");
-    MyToggleDevConsoleCommand = XPLMCreateCommand("FlyWithLua/dev_console/toggle", "Toggle FlyWithLua Developer Console & Lua REPL window.");
+    MyToggleDevConsoleCommand = XPLMCreateCommand("FlyWithLua/dev_console/toggle", "Toggle FlyWithLua Developer Console window.");
+    MyToggleMacroBrowserCommand = XPLMCreateCommand("FlyWithLua/macros/browse", "Open searchable FlyWithLua Macros Browser window.");
 
 
     // Now tell X-Plane about our commands
@@ -8157,6 +8294,10 @@ PLUGIN_API int XPluginEnable(void)
                                nullptr);
     XPLMRegisterCommandHandler(MyToggleDevConsoleCommand,
                                MyToggleDevConsoleCommandHandler,
+                               0,
+                               nullptr);
+    XPLMRegisterCommandHandler(MyToggleMacroBrowserCommand,
+                               MyToggleMacroBrowserCommandHandler,
                                0,
                                nullptr);
 
@@ -8261,6 +8402,8 @@ PLUGIN_API int XPluginEnable(void)
     }
     scu::OnPluginEnable();
     devcon::OnPluginEnable();
+    macrobrowser::OnPluginEnable();
+    RebuildAllMacroMenus();
 
     // Starting the Lua engine
     /* use the default allocator. */
@@ -8918,6 +9061,7 @@ float MyEveryFrameLoopCallback(
     }
 
     devcon::OnFlightLoopTick();
+    macrobrowser::OnFlightLoopTick();
 
     return -1;  // -1 will set callback to every frame
 }
@@ -8962,28 +9106,27 @@ int MyToggleDevConsoleCommandHandler(XPLMCommandRef /*inCommand*/,
     return 0;
 }
 
+int MyToggleMacroBrowserCommandHandler(XPLMCommandRef /*inCommand*/,
+                                       XPLMCommandPhase inPhase,
+                                       void* /*inRefcon*/)
+{
+    if (inPhase == xplm_CommandBegin)
+    {
+        macrobrowser::ToggleWindow();
+    }
+    return 0;
+}
+
 // execute the macro by setting a mission level
 
 void MacroMenuHandler(void* /*mRef*/, void* iRef)
 {
-    auto MacroIndex = (std::size_t) iRef; // snagar
-    if (MacroTable[MacroIndex].IsSwitch)
+    if (iRef == nullptr)
     {
-        int ActualState;
-        XPLMCheckMenuItemState(MacroMenuId, MacroTable[MacroIndex].XPLM_Index, &ActualState);
-        if (ActualState == xplm_Menu_Checked)
-        {
-            RunLuaString(MacroTable[MacroIndex].DeactivateCommand);
-            XPLMCheckMenuItem(MacroMenuId, MacroTable[MacroIndex].XPLM_Index, xplm_Menu_Unchecked);
-        } else
-        {
-            RunLuaString(MacroTable[MacroIndex].ActivateCommand);
-            XPLMCheckMenuItem(MacroMenuId, MacroTable[MacroIndex].XPLM_Index, xplm_Menu_Checked);
-        }
-    } else
-    {
-        RunLuaString(MacroTable[MacroIndex].ActivateCommand);
+        return;
     }
+    auto MacroIndex = static_cast<int>(reinterpret_cast<uintptr_t>(iRef) - 1);
+    TriggerMacroByIndex(MacroIndex);
 }
 
 // Functions called by the menu will be send to command handler.

@@ -504,9 +504,9 @@ int ReplTracebackHandler(lua_State* L) {
 }
 
 void PrintReplHelp() {
-    AppendEntryInternal("REPL Commands & Shortcuts:", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("Interactive Lua Prompt Commands & Shortcuts:", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  =<expr>         Evaluate & pretty-print a Lua expression (e.g. =SCREEN_WIDTH, =1+2)", LogSeverity::ReplOutput, false);
-    AppendEntryInternal("  =sim/...        Inspect any X-Plane DataRef directly (works even if Lua is halted)", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  sim/...         Inspect any X-Plane DataRef directly (with or without leading =; works even if Lua is halted)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  <lua code>      Run any protected Lua statement (print() outputs directly here)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :reload         Reload all Lua scripts cleanly", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :qt             List scripts currently in Scripts (Quarantine)/", LogSeverity::ReplOutput, false);
@@ -551,7 +551,7 @@ void ExecuteReplCommand(const std::string& rawCmd) {
         return;
     }
 
-    // Direct XPLM DataRef inspection shorthand: =sim/... (works even when Lua is halted)
+    // Direct XPLM DataRef inspection shorthand: =sim/... or bare sim/... (works even when Lua is halted)
     bool explicitEval = (!cmd.empty() && cmd[0] == '=');
     if (explicitEval) {
         std::string rhs = Trim(cmd.substr(1));
@@ -560,6 +560,10 @@ void ExecuteReplCommand(const std::string& rawCmd) {
                 return;
             }
             AppendEntryInternal("DataRef not found: " + rhs, LogSeverity::Error, false);
+            return;
+        }
+    } else if (LooksLikeDataRefPath(cmd)) {
+        if (TryInspectDataRef(cmd)) {
             return;
         }
     }
@@ -664,7 +668,7 @@ public:
               xplm_WindowDecorationRoundRectangle,
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
-        SetWindowTitle("FlyWithLua -- Developer Console & Lua REPL");
+        SetWindowTitle("FlyWithLua -- Developer Console");
         SetWindowResizingLimits(640, 320, 2400, 1600);
         SetCaptureKeyboardOnMouseFocus(true);
         SetVisible(true);
@@ -824,8 +828,8 @@ protected:
         ImGui::TimedTooltip::TextMD("Show or hide informational log lines.");
 
         ImGui::SameLine();
-        ImGui::CheckboxLink("REPL##flt_repl", &mShowRepl);
-        ImGui::TimedTooltip::TextMD("Show or hide interactive REPL inputs and outputs.");
+        ImGui::CheckboxLink("Prompt##flt_repl", &mShowRepl);
+        ImGui::TimedTooltip::TextMD("Show or hide interactive Lua Prompt inputs and outputs (a.k.a. REPL -- Read-Eval-Print Loop).");
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f);
@@ -901,7 +905,7 @@ protected:
             }
 
             if (filtered.empty()) {
-                ImGui::TextDisabled("(No matching log entries -- type :help in the REPL below to get started)");
+                ImGui::TextDisabled("(No matching log entries -- type :help in the Lua prompt below to get started)");
             } else {
                 ImGuiListClipper clipper;
                 clipper.Begin(static_cast<int>(filtered.size()));
@@ -985,7 +989,7 @@ protected:
         }
         bool submitted = ImGui::InputTextWithHint(
             "##DevConReplInput",
-            "Lua code, =expr, =sim/... dataref, or :help (Up/Down for history)",
+            "Run Lua code, =expr, sim/... dataref, or :help (Up/Down for history)",
             mReplBuf,
             sizeof(mReplBuf),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory,
@@ -1007,7 +1011,7 @@ protected:
         if (ImGui::ButtonLink("Help", ImVec2(helpBtnWidth, 0.0f))) {
             PrintReplHelp();
         }
-        ImGui::TimedTooltip::TextMD("Print REPL shortcuts (`=expr`, `=sim/...`, `:reload`, `:qt`, `:clear`) into the console.");
+        ImGui::TimedTooltip::TextMD("Print interactive Lua prompt shortcuts (`=expr`, `sim/...`, `:reload`, `:qt`, `:clear`) into the console.");
 
         if (submitted) {
             std::string cmd = Trim(mReplBuf);
