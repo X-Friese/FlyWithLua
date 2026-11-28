@@ -254,11 +254,13 @@ end
 local imgee_showcase_wnd = nil
 
 function imgee_showcase_on_build(wnd, x, y)
+    if imgui.PushFont then imgui.PushFont("Roboto-Regular-16") end
     if imgui.ShowImGeeDemoContent then
         imgui.ShowImGeeDemoContent("##FWLImGeeShowcase")
     else
         imgui.TextUnformatted("ImGee Interactive Showcase is not available in this build.")
     end
+    if imgui.PopFont then imgui.PopFont() end
 end
 
 function imgee_showcase_on_close(wnd)
@@ -1417,17 +1419,21 @@ if qnh < 29.92 then set_altimeter_std() end
             else
                 imgui.TextLink("X-Plane Official Org Portal", "https://forums.x-plane.org")
             end
+            imgui.TimedTooltip.TextMD("**External Web Link (`imgui.ExternalTextLink`)**\n\nOpens `https://forums.x-plane.org` in your external web browser (leaves X-Plane).")
             imgui.SameLine()
             imgui.TextUnformatted(" | ")
             imgui.SameLine()
             imgui.ButtonLink("FlyWithLua Issues", "https://github.com/sparker256/FlyWithLua/issues")
+            imgui.TimedTooltip.TextMD("**External Link Button (`imgui.ButtonLink`)**\n\nOpens `https://github.com/sparker256/FlyWithLua/issues` in your external web browser (leaves X-Plane).")
             imgui.SameLine()
             imgui.SmallButtonLink("SmallButtonLink Demo", "https://github.com/sparker256/FlyWithLua")
+            imgui.TimedTooltip.TextMD("**Compact External Link Button (`imgui.SmallButtonLink`)**\n\nOpens `https://github.com/sparker256/FlyWithLua` in your external web browser (leaves X-Plane).")
 
             if imgui.CheckboxLink then
                 imgui.Spacing()
                 local sb_chg, new_sb = imgui.CheckboxLink("Fasten Seatbelt Sign (Hand Cursor)", seatbelt_sign)
                 if sb_chg then seatbelt_sign = new_sb end
+                imgui.TimedTooltip.TextMD("**Active-Cursor Checkbox (`imgui.CheckboxLink`)**\n\nDrop-in replacement for `imgui.Checkbox` that switches to the OS **Hand** cursor on hover.")
                 imgui.SameLine(400)
                 imgui.TextLink("[Click to Toggle Preflight Note]")
                 imgui.TimedTooltip.TextMD({ hover_delay_cycles = -1 }, "**Click-Only Preflight Note:** Passing `{ hover_delay_cycles = -1 }` (`ImGee v1.5.1`) suppresses hover auto-pop so this note opens **only** when clicked -- click again (or scroll away) to dismiss!")
@@ -1805,7 +1811,7 @@ imgui.MD.Text("Status: <pill icon=live_radar color=#3498db>ONLINE</pill>")
                         if launch_showcase then
                             open_imgee_showcase_window()
                         end
-                        imgui.TimedTooltip.TextMD("Opens a dedicated X-Plane floating window running `imgui.ShowImGeeDemoContent()` (`ImGee v1.4.2`), mirroring `ImGui::ShowDemoWindow`.")
+                        imgui.TimedTooltip.TextMD("Opens a dedicated X-Plane floating window running `imgui.ShowImGeeDemoContent()` (`ImGee v1.5.2`), mirroring `ImGui::ShowDemoWindow`.")
                     end
 
                     imgui.Spacing()
