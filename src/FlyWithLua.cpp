@@ -1116,7 +1116,7 @@ int found_bad_function_script = 0;
 
 int developer_mode = 0;
 int dev_console_auto_open_on_error = 0;
-int max_macros_per_menu = 15;
+int max_macros_per_menu = -1; // -1 = Auto (boxel height), 0 = Flat (Off), >=5 = fixed page size
 int verbose_logging_mode = 0;
 int imgui_debug_popup = 0;
 int imgui_mouse_cursors = 1;
@@ -2897,6 +2897,51 @@ static void DestroyOverflowSubmenus(bool isATC)
         }
     }
     list.clear();
+    if (isATC)
+    {
+        ATCMenuId = nullptr;
+    }
+    else
+    {
+        MacroMenuId = nullptr;
+    }
+}
+
+int GetEffectiveMacrosPerMenu()
+{
+    if (max_macros_per_menu == 0)
+    {
+        return 0; // Explicitly flat (off)
+    }
+    if (max_macros_per_menu > 0)
+    {
+        return std::max(5, max_macros_per_menu);
+    }
+
+    // Auto (-1): compute a conservative page size from main monitor boxel height.
+    // X-Plane's XPLMGetScreenBoundsGlobal / XPLMGetScreenSize return boxels, which
+    // already account for 100%/150%/200% UI scaling. Reserve ~44% for top bar,
+    // FlyWithLua's vertical offset in Plugins, and a safety buffer so menus never
+    // clip below the fold.
+    int scrL = 0, scrT = 0, scrR = 0, scrB = 0;
+    XPLMGetScreenBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
+    int boxelH = scrT - scrB;
+    if (boxelH <= 0)
+    {
+        int sw = 0, sh = 0;
+        XPLMGetScreenSize(&sw, &sh);
+        boxelH = sh;
+    }
+    if (boxelH <= 0)
+    {
+        return 14;
+    }
+    // ~24 boxels per X-Plane menu row + generous buffer (~1 extra row)
+    int available = static_cast<int>(boxelH * 0.54) - 48;
+    int rows = available / 24;
+    if (rows < 6) rows = 6;
+    if (rows > 28) rows = 28;
+    return rows;
 }
 
 static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC)
@@ -2927,14 +2972,8 @@ static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC)
     }
 }
 
-static void RebuildMacroSubmenu(XPLMMenuID menuId, bool isATC)
+static void AppendForkedMacroPages(bool isATC, int pageSize)
 {
-    if (!menuId)
-        return;
-
-    DestroyOverflowSubmenus(isATC);
-    XPLMClearAllMenuItems(menuId);
-
     std::vector<int> indices;
     for (int i = 0; i <= MacroTableLastElement; ++i)
     {
@@ -2944,64 +2983,103 @@ static void RebuildMacroSubmenu(XPLMMenuID menuId, bool isATC)
         }
     }
 
-    // Always pin the searchable Macros Browser at item #0 of FlyWithLua Macros
-    // so it remains above the fold on every monitor size and in VR.
-    if (!isATC && MyToggleMacroBrowserCommand != nullptr)
-    {
-        XPLMAppendMenuItemWithCommand(menuId, "Browse / Search All Macros...", MyToggleMacroBrowserCommand);
-        if (!indices.empty())
-        {
-            XPLMAppendMenuSeparator(menuId);
-        }
-    }
-
+    auto& menuList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
+    const char* baseTitle = isATC ? "FlyWithLua ATC" : "FlyWithLua Macros";
     const int total = static_cast<int>(indices.size());
-    const int pageSize = (max_macros_per_menu > 0) ? std::max(5, max_macros_per_menu) : 0;
 
-    if (pageSize == 0 || total <= pageSize)
+    if (pageSize <= 0 || total <= pageSize)
     {
-        for (int idx : indices)
+        int itemIdx = XPLMAppendMenuItem(FlyWithLuaMenuId, baseTitle, (void*) "None", 1);
+        XPLMMenuID subMenu = XPLMCreateMenu(baseTitle, FlyWithLuaMenuId, itemIdx, MacroMenuHandler, nullptr);
+        if (subMenu != nullptr)
         {
-            AppendSingleMacroToMenu(menuId, idx, isATC);
+            menuList.push_back(subMenu);
+            if (isATC) ATCMenuId = subMenu;
+            else MacroMenuId = subMenu;
+            for (int idx : indices)
+            {
+                AppendSingleMacroToMenu(subMenu, idx, isATC);
+            }
         }
         return;
     }
 
-    // Paginated mode: place 1-level-deep overflow submenus AT THE TOP of the menu
-    // where X-Plane gives them maximum vertical room (never cascading off the right edge),
-    // followed by the first page inline below a separator.
-    auto& overflowList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
-    for (int start = pageSize; start < total; start += pageSize)
+    // 3-column fork directly inside FlyWithLua's main menu:
+    //   FlyWithLua Macros (1-14)  >
+    //   FlyWithLua Macros (15-28) >
+    // Saves an entire horizontal column vs. nesting More Macros inside Macros!
+    for (int start = 0; start < total; start += pageSize)
     {
         int end = std::min(start + pageSize, total);
         char label[64];
-        std::snprintf(label, sizeof(label), "%s (%d-%d)",
-                      isATC ? "More ATC" : "More Macros",
-                      start + 1, end);
-        int subIdx = XPLMAppendMenuItem(menuId, label, nullptr, 0);
-        XPLMMenuID subMenu = XPLMCreateMenu(label, menuId, subIdx, MacroMenuHandler, nullptr);
+        std::snprintf(label, sizeof(label), "%s (%d-%d)", baseTitle, start + 1, end);
+        int itemIdx = XPLMAppendMenuItem(FlyWithLuaMenuId, label, (void*) "None", 1);
+        XPLMMenuID subMenu = XPLMCreateMenu(label, FlyWithLuaMenuId, itemIdx, MacroMenuHandler, nullptr);
         if (subMenu != nullptr)
         {
-            overflowList.push_back(subMenu);
+            menuList.push_back(subMenu);
+            if (start == 0)
+            {
+                if (isATC) ATCMenuId = subMenu;
+                else MacroMenuId = subMenu;
+            }
             for (int k = start; k < end; ++k)
             {
                 AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC);
             }
         }
     }
-
-    XPLMAppendMenuSeparator(menuId);
-
-    for (int k = 0; k < pageSize; ++k)
-    {
-        AppendSingleMacroToMenu(menuId, indices[static_cast<std::size_t>(k)], isATC);
-    }
 }
 
 void RebuildAllMacroMenus()
 {
-    RebuildMacroSubmenu(MacroMenuId, false);
-    RebuildMacroSubmenu(ATCMenuId, true);
+    if (FlyWithLuaMenuId == nullptr)
+    {
+        return;
+    }
+
+    DestroyOverflowSubmenus(false);
+    DestroyOverflowSubmenus(true);
+    XPLMClearAllMenuItems(FlyWithLuaMenuId);
+
+    const int pageSize = GetEffectiveMacrosPerMenu();
+
+    XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Reload all Lua script files", MyReloadScriptsCommand);
+    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
+
+    if (MyToggleMacroBrowserCommand != nullptr)
+    {
+        XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Browse / Search All Macros...", MyToggleMacroBrowserCommand);
+    }
+    AppendForkedMacroPages(false, pageSize);
+    AppendForkedMacroPages(true, pageSize);
+
+    // Diagnostic & engine items
+    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
+    XPLMAppendMenuItem(FlyWithLuaMenuId, "Write Debug file", (void*) "Debug", 1);
+    XPLMAppendMenuItem(FlyWithLuaMenuId, "Stop the Lua engine", (void*) "Stop", 1);
+    XPLMAppendMenuItem(FlyWithLuaMenuId, "Try to resume Lua engine (not recommended)", (void*) "Resume", 1);
+    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
+    XPLMAppendMenuItem(FlyWithLuaMenuId, "Return all quarantined Lua scripts", (void*) "ReturnQt", 1);
+    DevModeCheckedPosition = XPLMAppendMenuItem(FlyWithLuaMenuId, "Disable moving bad scripts to Quarantine", (void*) "DevMode", 1);
+    XPLMCheckMenuItem(FlyWithLuaMenuId, DevModeCheckedPosition,
+                      developer_mode != 0 ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
+    VerboseModeCheckedPosition = XPLMAppendMenuItem(FlyWithLuaMenuId, "Enable Verbose Logging Mode", (void*) "VerboseMode", 1);
+    XPLMCheckMenuItem(FlyWithLuaMenuId, VerboseModeCheckedPosition,
+                      verbose_logging_mode != 0 ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
+    DevConsoleCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Developer Console", MyToggleDevConsoleCommand);
+    devcon::SyncMenuCheckmark();
+    LuiGeeGuideCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "LuiGee UX Guide", MyToggleLuiGeeGuideCommand);
+    XPLMCheckMenuItem(FlyWithLuaMenuId, LuiGeeGuideCheckedPosition, xplm_Menu_Unchecked);
+    flwnd::SyncBuiltInDocMenuCheckmarks();
+    XPLMAppendMenuItem(FlyWithLuaMenuId, "Check for FlyWithLua Updates...", (void*) "CheckUpdates", 1);
+}
+
+static void RebuildMacroSubmenu(XPLMMenuID /*menuId*/, bool /*isATC*/)
+{
+    RebuildAllMacroMenus();
 }
 
 std::vector<MacroSummary> GetMacroSummaries()
@@ -7676,8 +7754,6 @@ bool ReadAllScriptFiles()
     // reset macro and ATC menu
     DestroyOverflowSubmenus(false);
     DestroyOverflowSubmenus(true);
-    XPLMClearAllMenuItems(MacroMenuId);
-    XPLMClearAllMenuItems(ATCMenuId);
 
     // reset Lua engine
     ResetLuaEngine();
@@ -8205,8 +8281,6 @@ PLUGIN_API void XPluginDisable(void)
     DestroyOverflowSubmenus(false);
     DestroyOverflowSubmenus(true);
     XPLMDestroyMenu(FlyWithLuaMenuId);
-    XPLMDestroyMenu(ATCMenuId);
-    XPLMDestroyMenu(MacroMenuId);
     FlyWithLuaMenuId = nullptr;
     ATCMenuId        = nullptr;
     MacroMenuId      = nullptr;
@@ -8329,34 +8403,7 @@ PLUGIN_API int XPluginEnable(void)
     FlyWithLuaMenuId       = XPLMCreateMenu("FlyWithLua", XPLMFindPluginsMenu(), FlyWithLuaMenuItem,
                                             FlyWithLuaMenuHandler,
                                             nullptr);
-    XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Reload all Lua script files", MyReloadScriptsCommand);
-    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
-
-    // create the macro and ATC menus inside the FlyWithLua menu
-    if (MacroMenuItem < 0)
-        MacroMenuItem = XPLMAppendMenuItem(FlyWithLuaMenuId, "FlyWithLua Macros", (void*) "None", 1);
-    MacroMenuId       = XPLMCreateMenu("FlyWithLua Macros", FlyWithLuaMenuId, MacroMenuItem, MacroMenuHandler, nullptr);
-    if (ATCMenuItem < 0) ATCMenuItem = XPLMAppendMenuItem(FlyWithLuaMenuId, "FlyWithLua ATC", (void*) "None", 1);
-    ATCMenuId = XPLMCreateMenu("FlyWithLua ATC", FlyWithLuaMenuId, ATCMenuItem, MacroMenuHandler, nullptr);
-
-    // add some diagnostic menu items
-    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
-    XPLMAppendMenuItem(FlyWithLuaMenuId, "Write Debug file", (void*) "Debug", 1);
-    XPLMAppendMenuItem(FlyWithLuaMenuId, "Stop the Lua engine", (void*) "Stop", 1);
-    XPLMAppendMenuItem(FlyWithLuaMenuId, "Try to resume Lua engine (not recommended)", (void*) "Resume", 1);
-    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
-    XPLMAppendMenuItem(FlyWithLuaMenuId, "Return all quarantined Lua scripts", (void*) "ReturnQt", 1);
-    DevModeCheckedPosition = XPLMAppendMenuItem(FlyWithLuaMenuId, "Disable moving bad scripts to Quarantine", (void*) "DevMode", 1);
-    XPLMCheckMenuItem(FlyWithLuaMenuId, DevModeCheckedPosition, 1);
-    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
-    VerboseModeCheckedPosition = XPLMAppendMenuItem(FlyWithLuaMenuId, "Enable Verbose Logging Mode", (void*) "VerboseMode", 1);
-    XPLMCheckMenuItem(FlyWithLuaMenuId, VerboseModeCheckedPosition, 1);
-    XPLMAppendMenuSeparator(FlyWithLuaMenuId);
-    DevConsoleCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Developer Console", MyToggleDevConsoleCommand);
-    XPLMCheckMenuItem(FlyWithLuaMenuId, DevConsoleCheckedPosition, xplm_Menu_Unchecked);
-    LuiGeeGuideCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "LuiGee UX Guide", MyToggleLuiGeeGuideCommand);
-    XPLMCheckMenuItem(FlyWithLuaMenuId, LuiGeeGuideCheckedPosition, xplm_Menu_Unchecked);
-    XPLMAppendMenuItem(FlyWithLuaMenuId, "Check for FlyWithLua Updates...", (void*) "CheckUpdates", 1);
+    RebuildAllMacroMenus();
 
     // init the XSB connection
     XSBPluginId             = XPLMFindPluginBySignature("vatsim.protodev.clients.xsquawkbox");

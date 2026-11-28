@@ -7,10 +7,12 @@
 #include "contrib/imgee.h"
 
 #include <XPLMDisplay.h>
+#include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -28,6 +30,8 @@ namespace {
 int gPendingTriggerIndex = -1;
 bool gPendingRebuildMenus = false;
 bool gPendingReloadScripts = false;
+int gLastMainMonitorBoxelH = 0;
+double gLastMonitorCheckTime = -100.0;
 
 struct ScopedRestoreImGuiContext {
     ImGuiContext* prev;
@@ -75,7 +79,7 @@ public:
     FWLMacroBrowserWindow()
         : ImgWindow(
               MakeDefaultBrowserGeometry(),
-              xplm_WindowDecorationRoundRectangle,
+              xplm_WindowDecorationSelfDecoratedResizable,
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
         SetWindowTitle("FlyWithLua -- Macros Browser");
@@ -99,6 +103,21 @@ protected:
         if (!mThemeApplied) {
             ImGui::StyleColorsCharcoal();
             mThemeApplied = true;
+        }
+        ImGuiStyle& st = ImGui::GetStyle();
+        st.WindowRounding = 4.0f;
+        st.WindowBorderSize = 1.0f;
+        const bool glassActive = mTransparentHud && !IsPoppedOut();
+        if (glassActive) {
+            st.Colors[ImGuiCol_WindowBg].w = mHudOpacity;
+            st.Colors[ImGuiCol_ChildBg].w = mHudOpacity * 0.65f;
+            st.Colors[ImGuiCol_TitleBg].w = std::min(1.0f, mHudOpacity + 0.14f);
+            st.Colors[ImGuiCol_TitleBgActive].w = std::min(1.0f, mHudOpacity + 0.14f);
+        } else {
+            st.Colors[ImGuiCol_WindowBg].w = 1.0f;
+            st.Colors[ImGuiCol_ChildBg].w = 1.0f;
+            st.Colors[ImGuiCol_TitleBg].w = 1.0f;
+            st.Colors[ImGuiCol_TitleBgActive].w = 1.0f;
         }
         return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoCollapse);
     }
@@ -169,14 +188,22 @@ protected:
         ImGui::SameLine();
 
         int pageSize = flywithlua::max_macros_per_menu;
-        if (pageSize < 0) pageSize = 0;
-        if (pageSize > 50) pageSize = 50;
+        if (pageSize < -1) pageSize = -1;
+        if (pageSize > 40) pageSize = 40;
 
-        ImGui::SetNextItemWidth(115.0f);
-        const char* fmt = (pageSize == 0) ? "Flat (Off)" : "%d / menu";
-        if (ImGui::MouseWheelSlider("##MaxMacrosPerMenu", &pageSize, 0, 40, fmt, 0, 1.0f)) {
+        char fmtBuf[32];
+        if (pageSize < 0) {
+            std::snprintf(fmtBuf, sizeof(fmtBuf), "Auto (%d)", flywithlua::GetEffectiveMacrosPerMenu());
+        } else if (pageSize == 0) {
+            std::snprintf(fmtBuf, sizeof(fmtBuf), "Flat (Off)");
+        } else {
+            std::snprintf(fmtBuf, sizeof(fmtBuf), "%d / menu", pageSize);
+        }
+
+        ImGui::SetNextItemWidth(110.0f);
+        if (ImGui::MouseWheelSlider("##MaxMacrosPerMenu", &pageSize, -1, 40, fmtBuf, 0, 1.0f)) {
             if (pageSize > 0 && pageSize < 5) {
-                pageSize = (flywithlua::max_macros_per_menu == 0) ? 5 : 0;
+                pageSize = (flywithlua::max_macros_per_menu <= 0) ? 5 : 0;
             }
             if (pageSize != flywithlua::max_macros_per_menu) {
                 flywithlua::max_macros_per_menu = pageSize;
@@ -186,11 +213,26 @@ protected:
         }
         ImGui::TimedTooltip::TextMD(
             "**Legacy `FlyWithLua Macros` Menu Pagination (`MaxMacrosPerMenu`)**\n\n"
-            "When your script count exceeds this limit, FlyWithLua groups extra items into 1-level-deep "
-            "`More Macros (...)` submenus at the **top** of `FlyWithLua Macros` so nothing clips off the bottom of the screen.\n\n"
-            "* **5-40:** Items per menu page (updates the Plugins menu immediately)\n"
+            "When your script count exceeds this limit, FlyWithLua forks sibling `FlyWithLua Macros (1-N)`, "
+            "`FlyWithLua Macros (N+1-...)` menus right inside `Plugins -> FlyWithLua` so nothing clips off the bottom "
+            "or cascades off the right edge.\n\n"
+            "* **Auto (-1):** Automatically sizes from your main monitor height in boxels and reflows on resize / UI-scale change\n"
+            "* **5-40:** Fixed items per menu page (updates immediately)\n"
             "* **0 (Flat):** Disable pagination\n"
             "* *Saved automatically in `fwl_prefs.ini`.*");
+
+        ImGui::SameLine();
+        ImGui::CheckboxLink("Glass##MacroGlass", &mTransparentHud);
+        ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay.");
+        if (mTransparentHud) {
+            ImGui::SameLine();
+            int pct = static_cast<int>(std::lround(mHudOpacity * 100.0f));
+            ImGui::SetNextItemWidth(62.0f);
+            if (ImGui::MouseWheelSlider("##MacroOpacity", &pct, 25, 95, "%d%%", 0, 5.0f)) {
+                mHudOpacity = static_cast<float>(pct) / 100.0f;
+            }
+            ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%-95%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency.");
+        }
 
         ImGui::Separator();
 
@@ -288,11 +330,11 @@ protected:
         // --------------------------------------------------------------------
         ImGui::Separator();
         ImGui::AlignTextToFramePadding();
-        if (flywithlua::max_macros_per_menu > 0 && regularCount > flywithlua::max_macros_per_menu) {
-            int overflowPages = (regularCount - 1) / flywithlua::max_macros_per_menu;
-            ImGui::TextDisabled("Showing %zu of %zu macros  |  Menu paginated (+%d overflow %s)",
-                                filtered.size(), allMacros.size(), overflowPages,
-                                overflowPages == 1 ? "page" : "pages");
+        const int effPageSize = flywithlua::GetEffectiveMacrosPerMenu();
+        if (effPageSize > 0 && regularCount > effPageSize) {
+            int pages = (regularCount + effPageSize - 1) / effPageSize;
+            ImGui::TextDisabled("Showing %zu of %zu macros  |  Menu split into %d pages (%d/page)",
+                                filtered.size(), allMacros.size(), pages, effPageSize);
         } else {
             ImGui::TextDisabled("Showing %zu of %zu macros", filtered.size(), allMacros.size());
         }
@@ -321,6 +363,8 @@ protected:
 
 private:
     bool mThemeApplied = false;
+    bool mTransparentHud = false;
+    float mHudOpacity = 0.72f;
     bool mFocusSearch = true;
     bool mIncludeATC = true;
     bool mSwitchesOnly = false;
@@ -335,6 +379,8 @@ void OnPluginEnable() {
     gPendingTriggerIndex = -1;
     gPendingRebuildMenus = false;
     gPendingReloadScripts = false;
+    gLastMainMonitorBoxelH = 0;
+    gLastMonitorCheckTime = -100.0;
 }
 
 void OpenWindow() {
@@ -373,6 +419,23 @@ bool IsWindowOpen() {
 }
 
 void OnFlightLoopTick() {
+    // Monitor main monitor height in boxels (~1 Hz) so Auto menu pagination
+    // reflows cleanly whenever the user resizes X-Plane or changes UI scaling.
+    double now = static_cast<double>(XPLMGetElapsedTime());
+    if ((now - gLastMonitorCheckTime) >= 1.0) {
+        gLastMonitorCheckTime = now;
+        int scrL = 0, scrT = 0, scrR = 0, scrB = 0;
+        ImgWindow::GetMainMonitorBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
+        int curBoxelH = scrT - scrB;
+        if (curBoxelH > 0) {
+            if (gLastMainMonitorBoxelH > 0 && curBoxelH != gLastMainMonitorBoxelH &&
+                flywithlua::max_macros_per_menu < 0) {
+                gPendingRebuildMenus = true;
+            }
+            gLastMainMonitorBoxelH = curBoxelH;
+        }
+    }
+
     if (gPendingReloadScripts) {
         gPendingReloadScripts = false;
         flywithlua::logMsg(logToDevCon, "FlyWithLua: User forced a script reload from Macros Browser.");

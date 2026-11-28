@@ -93,6 +93,7 @@ struct MacroSummary {
 std::vector<MacroSummary> GetMacroSummaries();
 void TriggerMacroByIndex(int index);
 void RebuildAllMacroMenus();
+int GetEffectiveMacrosPerMenu();
 }
 
 #endif

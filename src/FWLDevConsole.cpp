@@ -665,7 +665,7 @@ public:
     FWLDevConsoleWindow()
         : ImgWindow(
               MakeDefaultConsoleGeometry(),
-              xplm_WindowDecorationRoundRectangle,
+              xplm_WindowDecorationSelfDecoratedResizable,
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
         SetWindowTitle("FlyWithLua -- Developer Console");
@@ -685,6 +685,21 @@ protected:
         if (!mThemeApplied) {
             ImGui::StyleColorsCharcoal();
             mThemeApplied = true;
+        }
+        ImGuiStyle& st = ImGui::GetStyle();
+        st.WindowRounding = 4.0f;
+        st.WindowBorderSize = 1.0f;
+        const bool glassActive = mTransparentHud && !IsPoppedOut();
+        if (glassActive) {
+            st.Colors[ImGuiCol_WindowBg].w = mHudOpacity;
+            st.Colors[ImGuiCol_ChildBg].w = mHudOpacity * 0.65f;
+            st.Colors[ImGuiCol_TitleBg].w = std::min(1.0f, mHudOpacity + 0.14f);
+            st.Colors[ImGuiCol_TitleBgActive].w = std::min(1.0f, mHudOpacity + 0.14f);
+        } else {
+            st.Colors[ImGuiCol_WindowBg].w = 1.0f;
+            st.Colors[ImGuiCol_ChildBg].w = 1.0f;
+            st.Colors[ImGuiCol_TitleBg].w = 1.0f;
+            st.Colors[ImGuiCol_TitleBgActive].w = 1.0f;
         }
         return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoCollapse);
     }
@@ -893,6 +908,21 @@ protected:
         }
         ImGui::TimedTooltip::TextMD("Clear the in-memory Developer Console buffer (does not affect `Log.txt`).");
 
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+        ImGui::CheckboxLink("Glass##DevConGlass", &mTransparentHud);
+        ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nSwitch between solid window and translucent cockpit HUD overlay.");
+        if (mTransparentHud) {
+            ImGui::SameLine();
+            int pct = static_cast<int>(std::lround(mHudOpacity * 100.0f));
+            ImGui::SetNextItemWidth(72.0f);
+            if (ImGui::MouseWheelSlider("##DevConOpacity", &pct, 25, 95, "%d%%", 0, 5.0f)) {
+                mHudOpacity = static_cast<float>(pct) / 100.0f;
+            }
+            ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%-95%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency.");
+        }
+
         ImGui::Separator();
 
         // --------------------------------------------------------------------
@@ -1068,6 +1098,8 @@ private:
     }
 
     bool mThemeApplied = false;
+    bool mTransparentHud = false;
+    float mHudOpacity = 0.72f;
     bool mShowErrors = true;
     bool mShowWarnings = true;
     bool mShowInfo = true;
