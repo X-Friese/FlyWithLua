@@ -159,6 +159,7 @@ bool gSuppressAutoOpen = false;
 
 PendingAction gPendingAction = PendingAction::None;
 std::string gPendingReplCommand;
+char gPersistedSearchBuf[128] = {};
 
 std::vector<std::string> gQuarantinedFiles;
 double gLastQuarantineScanTime = -100.0;
@@ -767,6 +768,7 @@ public:
         loadBoolPref("DevConShowInfo", mShowInfo);
         loadBoolPref("DevConShowRepl", mShowRepl);
         loadBoolPref("DevConMultiline", mMultilineRepl);
+        std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
         LoadReplHistoryFromDisk(mHistory);
         SetVisible(true);
     }
@@ -782,6 +784,7 @@ public:
     }
 
     void SavePrefsBeforeClose() {
+        std::snprintf(gPersistedSearchBuf, sizeof(gPersistedSearchBuf), "%s", mSearchBuf);
         flywithlua::SaveWindowGeometryNow("DevCon", mChromeState, *this);
     }
 

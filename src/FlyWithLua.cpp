@@ -470,6 +470,8 @@ static MacroTableStructure       MacroTable[MAXMACROS];
 static int                       MacroTableLastElement = -1;
 static std::vector<XPLMMenuID>   s_MacroOverflowSubmenus;
 static std::vector<XPLMMenuID>   s_ATCOverflowSubmenus;
+static bool                      s_MacroMenuDirty = false;
+static bool                      s_ATCMenuDirty   = false;
 
 enum SwitchTypes
 {
@@ -2888,25 +2890,20 @@ static XPLMCommandRef ResolveMacroCommandRef(const std::string& activateExpr)
     return nullptr;
 }
 
-static void DestroyOverflowSubmenus(bool isATC)
+// Destroy ONLY the child "More Macros (...)" / "More ATC (...)" leaf submenus.
+// Never destroys persistent MacroMenuId or ATCMenuId themselves (prevents XPLM
+// parent-before-child double-destroy corruption).
+static void DestroyChildOverflowSubmenus(bool isATC)
 {
     auto& list = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
-    for (XPLMMenuID sub : list)
+    for (auto it = list.rbegin(); it != list.rend(); ++it)
     {
-        if (sub != nullptr)
+        if (*it != nullptr)
         {
-            XPLMDestroyMenu(sub);
+            XPLMDestroyMenu(*it);
         }
     }
     list.clear();
-    if (isATC)
-    {
-        ATCMenuId = nullptr;
-    }
-    else
-    {
-        MacroMenuId = nullptr;
-    }
 }
 
 int GetEffectiveMacrosPerMenu()
@@ -2920,11 +2917,11 @@ int GetEffectiveMacrosPerMenu()
         return std::max(5, max_macros_per_menu);
     }
 
-    // Auto (-1): compute a conservative page size from main monitor boxel height.
+    // Auto (-1): compute a conservative total-row budget from main monitor boxel height.
     // X-Plane's XPLMGetScreenBoundsGlobal / XPLMGetScreenSize return boxels, which
     // already account for 100%/150%/200% UI scaling. Empirically, the top bar +
-    // Plugins menu down to FlyWithLua Macros uses ~36% of screen height, leaving
-    // ~64% below (~21 boxels per X-Plane menu row). Using 0.62*boxelH - 24 leaves
+    // Plugins menu down to FlyWithLua Macros uses ~38% of screen height, leaving
+    // ~62% below (~21 boxels per X-Plane menu row). Using 0.60*boxelH - 24 leaves
     // a clean ~2-row buffer at the bottom across 100%/150%/200% UI scales.
     int scrL = 0, scrT = 0, scrR = 0, scrB = 0;
     XPLMGetScreenBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
@@ -2939,21 +2936,26 @@ int GetEffectiveMacrosPerMenu()
     {
         return 20;
     }
-    int available = static_cast<int>(boxelH * 0.62) - 24;
+    int available = static_cast<int>(boxelH * 0.60) - 24;
     int rows = available / 21;
     if (rows < 8) rows = 8;
     if (rows > 34) rows = 34;
     return rows;
 }
 
-static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC)
+static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC, int displayNumber = 0)
 {
+    std::string label = MacroTable[idx].MacroName;
+    if (displayNumber > 0)
+    {
+        label = std::to_string(displayNumber) + ". " + label;
+    }
     MacroTable[idx].MenuId = targetMenu;
     if (!MacroTable[idx].IsSwitch && MacroTable[idx].CommandRef != nullptr)
     {
         MacroTable[idx].XPLM_Index = XPLMAppendMenuItemWithCommand(
             targetMenu,
-            MacroTable[idx].MacroName.c_str(),
+            label.c_str(),
             MacroTable[idx].CommandRef);
     }
     else
@@ -2961,7 +2963,7 @@ static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC)
         // Encode index + 1 so nullptr (0) is unambiguously reserved for submenu headers
         MacroTable[idx].XPLM_Index = XPLMAppendMenuItem(
             targetMenu,
-            MacroTable[idx].MacroName.c_str(),
+            label.c_str(),
             reinterpret_cast<void*>(static_cast<uintptr_t>(idx + 1)),
             isATC ? 1 : 0);
         if (MacroTable[idx].IsSwitch)
@@ -3026,8 +3028,21 @@ static void SortMacroIndices(std::vector<int>& indices, bool isATC)
     }
 }
 
-static void BuildMacrosSubmenuInside(bool isATC, int pageSize)
+static void RebuildMacroSubmenuNow(bool isATC)
 {
+    if (isATC) s_ATCMenuDirty = false;
+    else       s_MacroMenuDirty = false;
+
+    XPLMMenuID rootMenu = isATC ? ATCMenuId : MacroMenuId;
+    if (rootMenu == nullptr)
+    {
+        return;
+    }
+
+    // Destroy child overflow submenus BEFORE clearing parent items
+    DestroyChildOverflowSubmenus(isATC);
+    XPLMClearAllMenuItems(rootMenu);
+
     std::vector<int> indices;
     for (int i = 0; i <= MacroTableLastElement; ++i)
     {
@@ -3038,21 +3053,10 @@ static void BuildMacrosSubmenuInside(bool isATC, int pageSize)
     }
     SortMacroIndices(indices, isATC);
 
-    auto& menuList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
-    const char* baseTitle = isATC ? "FlyWithLua ATC" : "FlyWithLua Macros";
-    int itemIdx = XPLMAppendMenuItem(FlyWithLuaMenuId, baseTitle, (void*) "None", 1);
-    XPLMMenuID rootMenu = XPLMCreateMenu(baseTitle, FlyWithLuaMenuId, itemIdx, MacroMenuHandler, nullptr);
-    if (rootMenu == nullptr)
-    {
-        return;
-    }
-    menuList.push_back(rootMenu);
-    if (isATC) ATCMenuId = rootMenu;
-    else MacroMenuId = rootMenu;
-
     // Pin the searchable Macros Browser at item #0 of FlyWithLua Macros so it
     // clearly headlines the structured Macros menu and is always above the fold.
-    if (!isATC && MyToggleMacroBrowserCommand != nullptr)
+    const bool hasBrowseHeader = (!isATC && MyToggleMacroBrowserCommand != nullptr);
+    if (hasBrowseHeader)
     {
         XPLMAppendMenuItemWithCommand(rootMenu, "Browse / Search All Macros...", MyToggleMacroBrowserCommand);
         if (!indices.empty())
@@ -3061,30 +3065,62 @@ static void BuildMacrosSubmenuInside(bool isATC, int pageSize)
         }
     }
 
+    const int pageSize = GetEffectiveMacrosPerMenu();
     const int total = static_cast<int>(indices.size());
-    if (pageSize <= 0 || total <= pageSize)
+    // Account for Browse + separator overhead (~2 rows) when checking single-page fit
+    const int topOverheadNoOverflow = hasBrowseHeader ? 2 : 0;
+    if (pageSize <= 0 || total <= std::max(4, pageSize - topOverheadNoOverflow))
     {
         for (int idx : indices)
         {
-            AppendSingleMacroToMenu(rootMenu, idx, isATC);
+            AppendSingleMacroToMenu(rootMenu, idx, isATC, 0);
         }
         return;
     }
 
-    // Overflow inside FlyWithLua Macros:
-    //   Browse / Search All Macros...
-    //   -----------------------------
-    //   More Macros (M-Z)    >  (or More Macros (13-24) in Load Order / Switches First)
-    //   -----------------------------
-    //   [Macro 1 .. Macro 12]
-    // Balance pages evenly so there are no awkward 1-item orphans like "(17-17)".
-    const int numPages = (total + pageSize - 1) / pageSize;
-    const int balancedSize = (total + numPages - 1) / numPages;
-    const bool useLetterLabels = ((isATC ? atc_macro_sort_order : macro_sort_order) == 1);
-
-    for (int start = balancedSize; start < total; start += balancedSize)
+    // Overflow inside FlyWithLua Macros / FlyWithLua ATC:
+    //   Browse / Search All Macros...          (1 row, Macros only)
+    //   -----------------------------          (~0.5 row)
+    //   More Macros (18-35)  >                 (K rows)
+    //   -----------------------------          (~0.5 row)
+    //   1. Macro ...                           (p1Count rows)
+    // Choose smallest K (number of overflow submenus) so Page 1's TOTAL visual rows
+    // (overhead + p1Count) AND every overflow submenu fit cleanly within pageSize!
+    int numSubmenus = 1;
+    int p1Max = 4;
+    int subMax = 6;
+    for (int k = 1; k <= 20; ++k)
     {
-        int end = std::min(start + balancedSize, total);
+        const int p1Overhead = (hasBrowseHeader ? 2 : 1) + k;
+        p1Max = std::max(4, pageSize - p1Overhead);
+        // Submenu k opens a few rows below rootMenu's top, so leave cushion for it too
+        subMax = std::max(6, pageSize - std::min(k + 1, 6));
+        numSubmenus = k;
+        if (p1Max + k * subMax >= total)
+        {
+            break;
+        }
+    }
+
+    // Distribute items evenly across (1 + numSubmenus) pages while respecting p1Max
+    const int totalPages = 1 + numSubmenus;
+    const int p1Count = std::min(p1Max, (total + totalPages - 1) / totalPages);
+    const int rem = std::max(0, total - p1Count);
+    const int subBase = rem / numSubmenus;
+    const int subExtra = rem % numSubmenus;
+
+    const bool useLetterLabels = ((isATC ? atc_macro_sort_order : macro_sort_order) == 1);
+    auto& menuList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
+
+    int cursor = p1Count;
+    for (int s = 0; s < numSubmenus && cursor < total; ++s)
+    {
+        const int count = subBase + (s < subExtra ? 1 : 0);
+        if (count <= 0) continue;
+        const int start = cursor;
+        const int end = std::min(start + count, total);
+        cursor = end;
+
         char label[64];
         if (useLetterLabels)
         {
@@ -3114,37 +3150,62 @@ static void BuildMacrosSubmenuInside(bool isATC, int pageSize)
             menuList.push_back(subMenu);
             for (int k = start; k < end; ++k)
             {
-                AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC);
+                AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC,
+                                        useLetterLabels ? 0 : (k + 1));
             }
         }
     }
 
     XPLMAppendMenuSeparator(rootMenu);
 
-    for (int k = 0; k < balancedSize && k < total; ++k)
+    for (int k = 0; k < p1Count && k < total; ++k)
     {
-        AppendSingleMacroToMenu(rootMenu, indices[static_cast<std::size_t>(k)], isATC);
+        AppendSingleMacroToMenu(rootMenu, indices[static_cast<std::size_t>(k)], isATC,
+                                useLetterLabels ? 0 : (k + 1));
     }
 }
 
-void RebuildAllMacroMenus()
+static void FlushDirtyMacroMenus()
+{
+    if (s_MacroMenuDirty)
+    {
+        RebuildMacroSubmenuNow(false);
+    }
+    if (s_ATCMenuDirty)
+    {
+        RebuildMacroSubmenuNow(true);
+    }
+}
+
+static void BuildTopLevelFlyWithLuaMenu()
 {
     if (FlyWithLuaMenuId == nullptr)
     {
         return;
     }
 
-    DestroyOverflowSubmenus(false);
-    DestroyOverflowSubmenus(true);
+    DestroyChildOverflowSubmenus(false);
+    DestroyChildOverflowSubmenus(true);
+    if (MacroMenuId != nullptr)
+    {
+        XPLMDestroyMenu(MacroMenuId);
+        MacroMenuId = nullptr;
+    }
+    if (ATCMenuId != nullptr)
+    {
+        XPLMDestroyMenu(ATCMenuId);
+        ATCMenuId = nullptr;
+    }
     XPLMClearAllMenuItems(FlyWithLuaMenuId);
-
-    const int pageSize = GetEffectiveMacrosPerMenu();
 
     XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Reload all Lua script files", MyReloadScriptsCommand);
     XPLMAppendMenuSeparator(FlyWithLuaMenuId);
 
-    BuildMacrosSubmenuInside(false, pageSize);
-    BuildMacrosSubmenuInside(true, pageSize);
+    MacroMenuItem = XPLMAppendMenuItem(FlyWithLuaMenuId, "FlyWithLua Macros", (void*) "None", 1);
+    MacroMenuId   = XPLMCreateMenu("FlyWithLua Macros", FlyWithLuaMenuId, MacroMenuItem, MacroMenuHandler, nullptr);
+
+    ATCMenuItem = XPLMAppendMenuItem(FlyWithLuaMenuId, "FlyWithLua ATC", (void*) "None", 1);
+    ATCMenuId   = XPLMCreateMenu("FlyWithLua ATC", FlyWithLuaMenuId, ATCMenuItem, MacroMenuHandler, nullptr);
 
     // Diagnostic & engine items
     XPLMAppendMenuSeparator(FlyWithLuaMenuId);
@@ -3167,11 +3228,22 @@ void RebuildAllMacroMenus()
     XPLMCheckMenuItem(FlyWithLuaMenuId, LuiGeeGuideCheckedPosition, xplm_Menu_Unchecked);
     flwnd::SyncBuiltInDocMenuCheckmarks();
     XPLMAppendMenuItem(FlyWithLuaMenuId, "Check for FlyWithLua Updates...", (void*) "CheckUpdates", 1);
+
+    RebuildMacroSubmenuNow(false);
+    RebuildMacroSubmenuNow(true);
 }
 
-static void RebuildMacroSubmenu(XPLMMenuID /*menuId*/, bool /*isATC*/)
+void RebuildAllMacroMenus()
 {
-    RebuildAllMacroMenus();
+    RebuildMacroSubmenuNow(false);
+    RebuildMacroSubmenuNow(true);
+}
+
+static void RebuildMacroSubmenu(XPLMMenuID /*menuId*/, bool isATC)
+{
+    // Coalesce dynamic add_macro() loops into a single menu rebuild per frame / reload
+    if (isATC) s_ATCMenuDirty = true;
+    else       s_MacroMenuDirty = true;
 }
 
 std::vector<MacroSummary> GetMacroSummaries()
@@ -7378,6 +7450,8 @@ void ResetLuaEngine()
     // Mid-flight font atlas rebuild on script reload (ABC pattern)
     if (LuaResetCount > 0)
     {
+        const bool reopenDevCon = devcon::IsWindowOpen();
+        const bool reopenMacroBrowser = macrobrowser::IsWindowOpen();
         flwnd::SaveAndCloseBuiltInDocWindowsForReload();
         TeardownImGui();
         ReadPrefFile();
@@ -7388,6 +7462,14 @@ void ResetLuaEngine()
         else
         {
             flwnd::RestoreBuiltInDocWindowsAfterReload();
+            if (reopenDevCon)
+            {
+                devcon::OpenWindow();
+            }
+            if (reopenMacroBrowser)
+            {
+                macrobrowser::OpenWindow();
+            }
         }
     }
 
@@ -7855,9 +7937,13 @@ bool ReadAllScriptFiles()
     LuaIsRunning         = true;
     CrashReportDisplayed = false;
 
-    // reset macro and ATC menu
-    DestroyOverflowSubmenus(false);
-    DestroyOverflowSubmenus(true);
+    // reset macro and ATC menu (keep persistent MacroMenuId / ATCMenuId intact)
+    DestroyChildOverflowSubmenus(false);
+    DestroyChildOverflowSubmenus(true);
+    if (MacroMenuId != nullptr) XPLMClearAllMenuItems(MacroMenuId);
+    if (ATCMenuId != nullptr)   XPLMClearAllMenuItems(ATCMenuId);
+    s_MacroMenuDirty = true;
+    s_ATCMenuDirty   = true;
 
     // reset Lua engine
     ResetLuaEngine();
@@ -8381,13 +8467,24 @@ PLUGIN_API void XPluginDisable(void)
     // destroy the mouse event window
     XPLMDestroyWindow(FWLMouseEventWindowID);
 
-    // remove the menus
-    DestroyOverflowSubmenus(false);
-    DestroyOverflowSubmenus(true);
-    XPLMDestroyMenu(FlyWithLuaMenuId);
-    FlyWithLuaMenuId = nullptr;
-    ATCMenuId        = nullptr;
-    MacroMenuId      = nullptr;
+    // remove the menus in strict leaf-before-parent order
+    DestroyChildOverflowSubmenus(false);
+    DestroyChildOverflowSubmenus(true);
+    if (MacroMenuId != nullptr)
+    {
+        XPLMDestroyMenu(MacroMenuId);
+        MacroMenuId = nullptr;
+    }
+    if (ATCMenuId != nullptr)
+    {
+        XPLMDestroyMenu(ATCMenuId);
+        ATCMenuId = nullptr;
+    }
+    if (FlyWithLuaMenuId != nullptr)
+    {
+        XPLMDestroyMenu(FlyWithLuaMenuId);
+        FlyWithLuaMenuId = nullptr;
+    }
     ATCMenuItem      = -1;
     MacroMenuItem    = -1;
 
@@ -8501,13 +8598,12 @@ PLUGIN_API int XPluginEnable(void)
 	
 	Register_Do_Every_Frame_After(); // Provide a callback that runs in FlightLoop Phase After mode.
 
-    // create the FlyWithLua menu inside the plugin menu
+    // create the FlyWithLua menu inside the plugin menu (populated once below after ReadPrefFile)
     if (FlyWithLuaMenuItem < 0)
         FlyWithLuaMenuItem = XPLMAppendMenuItem(XPLMFindPluginsMenu(), "FlyWithLua", (void*) "None", 1);
     FlyWithLuaMenuId       = XPLMCreateMenu("FlyWithLua", XPLMFindPluginsMenu(), FlyWithLuaMenuItem,
                                             FlyWithLuaMenuHandler,
                                             nullptr);
-    RebuildAllMacroMenus();
 
     // init the XSB connection
     XSBPluginId             = XPLMFindPluginBySignature("vatsim.protodev.clients.xsquawkbox");
@@ -8554,7 +8650,7 @@ PLUGIN_API int XPluginEnable(void)
     scu::OnPluginEnable();
     devcon::OnPluginEnable();
     macrobrowser::OnPluginEnable();
-    RebuildAllMacroMenus();
+    BuildTopLevelFlyWithLuaMenu();
 
     // Starting the Lua engine
     /* use the default allocator. */
@@ -9213,6 +9309,7 @@ float MyEveryFrameLoopCallback(
 
     devcon::OnFlightLoopTick();
     macrobrowser::OnFlightLoopTick();
+    FlushDirtyMacroMenus();
 
     return -1;  // -1 will set callback to every frame
 }
