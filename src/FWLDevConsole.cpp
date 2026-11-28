@@ -670,7 +670,7 @@ public:
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
         SetWindowTitle("FlyWithLua -- Developer Console");
-        SetWindowResizingLimits(640, 320, 2400, 1600);
+        SetWindowResizingLimits(720, 320, 2400, 1600);
         SetCaptureKeyboardOnMouseFocus(true);
         std::string wrapPref = flywithlua::ChromeDetail::ReadPrefFromIni("DevConWrap");
         if (!wrapPref.empty()) {
@@ -727,17 +727,41 @@ protected:
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
 
-        if (!flywithlua::BeginWindowChromeBody(*this, mChromeState, chromeCfg, []() {
-                if (flywithlua::LuaIsRunning) {
-                    ImGui::Badge("LUA RUNNING", ImGui::ImGuiBadgeVariant_Success);
-                } else {
-                    ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
-                }
-                ImGui::TimedTooltip::TextMD(
-                    flywithlua::LuaIsRunning
-                        ? "**Lua Engine Active:** Scripts are running normally."
-                        : "**Lua Engine Halted:** Fix the error below, then click **Reload Scripts** to restart cleanly.");
-            })) {
+        // Measure Row 3 high-level "Auto-open on error" animated ToggleButton width
+        float autoOpenEstW = 158.0f;
+        if (smallFont) {
+            ImGui::PushFont(smallFont);
+            autoOpenEstW = ImGui::CalcTextSize("Auto-open on error").x + 50.0f;
+            ImGui::PopFont();
+        }
+
+        if (!flywithlua::BeginWindowChromeBody(
+                *this,
+                mChromeState,
+                chromeCfg,
+                []() {
+                    if (flywithlua::LuaIsRunning) {
+                        ImGui::Badge("LUA RUNNING", ImGui::ImGuiBadgeVariant_Success);
+                    } else {
+                        ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
+                    }
+                    ImGui::TimedTooltip::TextMD(
+                        flywithlua::LuaIsRunning
+                            ? "**Lua Engine Active:** Scripts are running normally."
+                            : "**Lua Engine Halted:** Fix the error below, then click **Reload Scripts** to restart cleanly.");
+                },
+                []() {
+                    bool autoOpen = (flywithlua::dev_console_auto_open_on_error != 0);
+                    if (ImGui::ToggleButton("Auto-open on error##DevConAutoOpen", &autoOpen)) {
+                        flywithlua::dev_console_auto_open_on_error = autoOpen ? 1 : 0;
+                        flywithlua::scu::UpdatePrefInIniFile("DevConsoleAutoOpenOnError", autoOpen ? "1" : "0");
+                    }
+                    ImGui::TimedTooltip::TextMD(
+                        "**Auto-Open Console on Lua Error**\n\n"
+                        "Automatically pops open the Developer Console whenever a `FlyWithLua Error` occurs.\n\n"
+                        "*Saved as `DevConsoleAutoOpenOnError` in `fwl_prefs.ini`.*");
+                },
+                autoOpenEstW)) {
             flywithlua::EndWindowChromeBody();
             if (bodyFont) ImGui::PopFont();
             return;
@@ -879,7 +903,9 @@ protected:
         }
 
         // --------------------------------------------------------------------
-        // TOOLBAR ROW 2 (Compact 13px): Filters, Wrap, Auto-scroll, Auto-open | Copy & Clear
+        // TOOLBAR ROW 2 (Compact 13px):
+        //   Left:  Errors, Warnings, Info, Lua I/O
+        //   Right: Wrap, Auto-scroll, Copy, Clear (flex gap; '|' appears only when tight)
         // --------------------------------------------------------------------
         if (smallFont) ImGui::PushFont(smallFont);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
@@ -905,42 +931,38 @@ protected:
         ImGui::CheckboxLink(replLabel, &mShowRepl);
         ImGui::TimedTooltip::TextMD("Show or hide commands you entered in the `lua>` prompt and their outputs in the log above (a.k.a. REPL).");
 
-        ImGui::SameLine(0.0f, 10.0f);
-        ImGui::TextDisabled("|");
-        ImGui::SameLine(0.0f, 10.0f);
-
-        if (ImGui::CheckboxLink("Wrap##DevConWrap", &mWrapLines)) {
-            flywithlua::scu::UpdatePrefInIniFile("DevConWrap", mWrapLines ? "1" : "0");
-        }
-        ImGui::TimedTooltip::TextMD(
-            "**Wrap Long Log Lines**\n\n"
-            "When **ON**, wraps long lines neatly with hanging indent under the message column (no horizontal scrollbar). "
-            "Saved automatically in `fwl_prefs.ini`.");
-
-        ImGui::SameLine(0.0f, 8.0f);
-        ImGui::CheckboxLink("Auto-scroll", &mAutoScroll);
-        ImGui::TimedTooltip::TextMD("Keep the log pinned to the newest line as new messages arrive.");
-
-        ImGui::SameLine(0.0f, 8.0f);
-        bool autoOpen = (flywithlua::dev_console_auto_open_on_error != 0);
-        if (ImGui::CheckboxLink("Auto-open on error", &autoOpen)) {
-            flywithlua::dev_console_auto_open_on_error = autoOpen ? 1 : 0;
-            flywithlua::scu::UpdatePrefInIniFile("DevConsoleAutoOpenOnError", autoOpen ? "1" : "0");
-        }
-        ImGui::TimedTooltip::TextMD(
-            "**Auto-Open Console on Lua Error**\n\n"
-            "Automatically pops open the Developer Console whenever a `FlyWithLua Error` occurs.\n\n"
-            "*Saved as `DevConsoleAutoOpenOnError` in `fwl_prefs.ini`.*");
-
-        // Right-aligned Copy & Clear flush with right edge (never clipped!)
+        // Measure exact right-side group width: Wrap + Auto-scroll + Copy + Clear
         {
-            const float rightPairW = 114.0f;
-            float rx = ImGui::GetWindowContentRegionMax().x - rightPairW;
-            if (rx > ImGui::GetCursorPosX() + 10.0f) {
-                ImGui::SameLine(rx);
+            const float cbBoxW = ImGui::GetFrameHeight() + 6.0f;
+            const float wrapW = cbBoxW + ImGui::CalcTextSize("Wrap").x;
+            const float scrollW = cbBoxW + ImGui::CalcTextSize("Auto-scroll").x;
+            const float copyW = ImGui::CalcTextSize("Copy").x + 26.0f;
+            const float clearW = ImGui::CalcTextSize("Clear").x + 12.0f;
+            const float rightGroupW = wrapW + 8.0f + scrollW + 10.0f + copyW + 6.0f + clearW;
+
+            const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+            const float desiredRightX = ImGui::GetWindowContentRegionMax().x - rightGroupW;
+            if (desiredRightX > leftEndX + 18.0f) {
+                ImGui::SameLine(desiredRightX);
             } else {
-                ImGui::SameLine();
+                ImGui::SameLine(0.0f, 6.0f);
+                ImGui::TextDisabled("|");
+                ImGui::SameLine(0.0f, 6.0f);
             }
+
+            if (ImGui::CheckboxLink("Wrap##DevConWrap", &mWrapLines)) {
+                flywithlua::scu::UpdatePrefInIniFile("DevConWrap", mWrapLines ? "1" : "0");
+            }
+            ImGui::TimedTooltip::TextMD(
+                "**Wrap Long Log Lines**\n\n"
+                "When **ON**, wraps long lines neatly with hanging indent under the message column (no horizontal scrollbar). "
+                "Saved automatically in `fwl_prefs.ini`.");
+
+            ImGui::SameLine(0.0f, 8.0f);
+            ImGui::CheckboxLink("Auto-scroll", &mAutoScroll);
+            ImGui::TimedTooltip::TextMD("Keep the log pinned to the newest line as new messages arrive.");
+
+            ImGui::SameLine(0.0f, 10.0f);
             std::string allFilteredText;
             {
                 std::ostringstream oss;
@@ -967,10 +989,11 @@ protected:
         // --------------------------------------------------------------------
         // ZOOMABLE LOG VIEWPORT (Single-line Clipper OR Hanging-Indent Wrap)
         // --------------------------------------------------------------------
+        // Bottom prompt bar stays at fixed 100% chrome scale (never zoomed) for predictable layout
         const float replBoxH = mMultilineRepl
-                                   ? (ImGui::GetTextLineHeight() * 4.0f * mChromeState.contentZoom + 14.0f)
-                                   : (ImGui::GetFrameHeight() * std::max(1.0f, mChromeState.contentZoom));
-        const float footerHeight = replBoxH + ImGui::GetStyle().ItemSpacing.y * 2.0f + 6.0f;
+                                   ? (ImGui::GetTextLineHeight() * 4.0f + ImGui::GetStyle().FramePadding.y * 2.0f)
+                                   : ImGui::GetFrameHeight();
+        const float footerHeight = replBoxH + ImGui::GetStyle().ItemSpacing.y + 5.0f;
         const ImGuiWindowFlags logFlags = mWrapLines ? ImGuiWindowFlags_None : ImGuiWindowFlags_HorizontalScrollbar;
 
         if (ImGui::BeginChild("##DevConLogRegion", ImVec2(0.0f, -footerHeight), true, logFlags)) {
@@ -1079,7 +1102,6 @@ protected:
         if (monoFont) {
             ImGui::PushFont(monoFont);
         }
-        ImGui::SetWindowFontScale(mChromeState.contentZoom);
         if (mRefocusRepl) {
             ImGui::SetKeyboardFocusHere();
             mRefocusRepl = false;
@@ -1109,7 +1131,6 @@ protected:
                 &FWLDevConsoleWindow::ReplHistoryCallbackStub,
                 this);
         }
-        ImGui::SetWindowFontScale(1.0f);
         if (monoFont) {
             ImGui::PopFont();
         }

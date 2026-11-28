@@ -25,6 +25,7 @@ struct FWLWindowChromeState {
     float hudOpacity = 0.72f;
     float contentZoom = 1.0f;
     float priorNonDefaultZoom = 1.25f;
+    bool hasPriorZoom = false;
     int pendingPositionMode = -1;
     int savedSimL = 0;
     int savedSimT = 0;
@@ -219,7 +220,9 @@ inline bool BeginWindowChromeBody(
     ImgWindow& wnd,
     FWLWindowChromeState& state,
     const FWLWindowChromeConfig& cfg,
-    const std::function<void()>& drawTitleSuffix = nullptr)
+    const std::function<void()>& drawTitleSuffix = nullptr,
+    const std::function<void()>& drawRow3BeforeGlass = nullptr,
+    float row3BeforeGlassEstWidth = 0.0f)
 {
     LoadWindowChromePrefs(cfg.idPrefix, state, wnd);
 
@@ -230,7 +233,7 @@ inline bool BeginWindowChromeBody(
     const float winW = ImGui::GetWindowWidth();
     const float winH = ImGui::GetWindowHeight();
     const float padX = inSimSelfResizable ? 12.0f : 8.0f;
-    const float padBot = inSimSelfResizable ? 10.0f : 6.0f;
+    const float padBot = inSimSelfResizable ? 6.0f : 4.0f;
     const float topBarY = inSimSelfResizable ? 6.0f : 4.0f;
     const float topBarH = 20.0f;
 
@@ -348,8 +351,13 @@ inline bool BeginWindowChromeBody(
             if (smallFont) ImGui::PushFont(smallFont);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
 
-            const float zoomBlockW = cfg.showZoom ? 188.0f : 0.0f;
-            const float dockBlockW = showDock ? 88.0f : 0.0f;
+            const float btnSz = ImGui::GetFrameHeight();
+            const float lblW = cfg.showZoom ? ImGui::CalcTextSize("Zoom:").x : 0.0f;
+            const float sliderW = 78.0f;
+            const float zoomBlockW = cfg.showZoom
+                                         ? (lblW + 5.0f + btnSz + 3.0f + sliderW + 3.0f + btnSz + 3.0f + btnSz)
+                                         : 0.0f;
+            const float dockBlockW = showDock ? (ImGui::CalcTextSize("Dock in Sim").x + 12.0f) : 0.0f;
             const float totalRightW = zoomBlockW + dockBlockW + (cfg.showZoom && showDock ? 8.0f : 0.0f);
             float rx = ImGui::GetWindowContentRegionMax().x - totalRightW;
             if (rx > ImGui::GetCursorPosX() + 10.0f) {
@@ -363,37 +371,51 @@ inline bool BeginWindowChromeBody(
                 int newZoomPct = zoomPct;
 
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextDisabled("Zoom:");
-                ImGui::SameLine(0.0f, 4.0f);
+                ImGui::TextUnformatted("Zoom:");
+                ImGui::SameLine(0.0f, 5.0f);
 
-                if (ImGui::ButtonLink("-##ZoomDec", ImVec2(20.0f, 0.0f))) {
-                    newZoomPct = std::max(75, zoomPct - 10);
+                ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+                if (ImGui::ButtonLink("-##ZoomDec", ImVec2(btnSz, btnSz))) {
+                    newZoomPct = std::max(75, zoomPct - 5);
                 }
-                ImGui::TimedTooltip::TextMD("Decrease content text size by 10%%.");
+                ImGui::PopItemFlag();
+                ImGui::TimedTooltip::TextMD("Decrease content text size (click or hold to repeat).");
 
                 ImGui::SameLine(0.0f, 3.0f);
-                ImGui::SetNextItemWidth(76.0f);
+                ImGui::SetNextItemWidth(sliderW);
                 ImGui::MouseWheelSlider("##ChromeZoom", &newZoomPct, 75, 200, "%d%%", 0, 5.0f);
-                ImGui::TimedTooltip::TextMD("**Content Zoom (`75%%-200%%`)**\n\nScales the inner text area while keeping header chrome crisp at `100%%`. Saved automatically.");
+                ImGui::TimedTooltip::TextMD("**Content Zoom (`75%%-200%%`)**\n\nScales the inner content area while keeping window chrome crisp at `100%%`. Saved automatically.");
 
                 ImGui::SameLine(0.0f, 3.0f);
-                if (ImGui::ButtonLink("+##ZoomInc", ImVec2(20.0f, 0.0f))) {
-                    newZoomPct = std::min(200, zoomPct + 10);
+                ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+                if (ImGui::ButtonLink("+##ZoomInc", ImVec2(btnSz, btnSz))) {
+                    newZoomPct = std::min(200, zoomPct + 5);
                 }
-                ImGui::TimedTooltip::TextMD("Increase content text size by 10%%.");
+                ImGui::PopItemFlag();
+                ImGui::TimedTooltip::TextMD("Increase content text size (click or hold to repeat).");
 
                 ImGui::SameLine(0.0f, 3.0f);
-                if (ImGui::ButtonLink("100%##ZoomRst", ImVec2(36.0f, 0.0f))) {
-                    if (zoomPct != 100) {
+                const bool zoomModified = (zoomPct != 100);
+                const bool isRestoreMode = (!zoomModified && state.hasPriorZoom);
+                if (ImGui::ResetButton("##ZoomRst", zoomModified || isRestoreMode, btnSz, false, nullptr, isRestoreMode)) {
+                    if (zoomModified) {
                         state.priorNonDefaultZoom = state.contentZoom;
+                        state.hasPriorZoom = true;
                         newZoomPct = 100;
-                    } else {
+                    } else if (state.hasPriorZoom) {
                         newZoomPct = static_cast<int>(std::lround(state.priorNonDefaultZoom * 100.0f));
                     }
                 }
-                ImGui::TimedTooltip::TextMD("Toggle between `100%%` baseline and your previous zoom level.");
+                ImGui::TimedTooltip::TextMD(
+                    isRestoreMode
+                        ? "**Restore Previous Zoom**\n\nReturn to your previous custom zoom level."
+                        : "**Reset Zoom to `100%%`**\n\nClick once to reset to `100%%`; click again to restore your previous zoom.");
 
                 if (newZoomPct != zoomPct) {
+                    if (newZoomPct != 100) {
+                        state.priorNonDefaultZoom = static_cast<float>(newZoomPct) / 100.0f;
+                        state.hasPriorZoom = true;
+                    }
                     state.contentZoom = static_cast<float>(newZoomPct) / 100.0f;
                     flywithlua::scu::UpdatePrefInIniFile(
                         std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
@@ -413,11 +435,12 @@ inline bool BeginWindowChromeBody(
         }
 
         // --------------------------------------------------------------------
-        // ROW 3: Subtitle (left) + Glass HUD & Opacity slider (right)
+        // ROW 3: Subtitle (left) | Optional high-level toggle + Glass HUD (right)
         // --------------------------------------------------------------------
         const bool hasSubtitle = (cfg.subtitle && cfg.subtitle[0] != '\0');
         const bool showGlassControls = cfg.showGlass && wnd.IsSelfDecorated() && !wnd.IsPoppedOut();
-        if (hasSubtitle || showGlassControls) {
+        const bool hasRow3Prefix = static_cast<bool>(drawRow3BeforeGlass);
+        if (hasSubtitle || hasRow3Prefix || showGlassControls) {
             if (smallFont) ImGui::PushFont(smallFont);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
 
@@ -425,9 +448,16 @@ inline bool BeginWindowChromeBody(
             if (hasSubtitle) {
                 ImGui::TextDisabled("%s", cfg.subtitle);
             }
-            if (showGlassControls) {
-                const float glassBlockW = state.transparentHud ? 138.0f : 56.0f;
-                float rx = ImGui::GetWindowContentRegionMax().x - glassBlockW;
+            if (hasRow3Prefix || showGlassControls) {
+                const float glassLabelW = ImGui::CalcTextSize("Glass").x + ImGui::GetFrameHeight() + 6.0f;
+                const float glassBlockW = showGlassControls
+                                              ? (glassLabelW + (state.transparentHud ? (6.0f + 74.0f) : 0.0f))
+                                              : 0.0f;
+                const float prefixBlockW = hasRow3Prefix ? row3BeforeGlassEstWidth : 0.0f;
+                const float gapW = (hasRow3Prefix && showGlassControls) ? 12.0f : 0.0f;
+                const float totalR3W = prefixBlockW + gapW + glassBlockW;
+
+                float rx = ImGui::GetWindowContentRegionMax().x - totalR3W;
                 if (hasSubtitle) {
                     if (rx > ImGui::GetCursorPosX() + 10.0f) {
                         ImGui::SameLine(rx);
@@ -437,22 +467,32 @@ inline bool BeginWindowChromeBody(
                 } else if (rx > 0.0f) {
                     ImGui::SetCursorPosX(rx);
                 }
-                if (ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud)) {
-                    flywithlua::scu::UpdatePrefInIniFile(
-                        std::string(cfg.idPrefix) + "Glass", state.transparentHud ? "1" : "0");
-                }
-                ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay. Saved automatically.");
-                if (state.transparentHud) {
-                    ImGui::SameLine(0.0f, 6.0f);
-                    int pct = static_cast<int>(std::lround(state.hudOpacity * 100.0f));
-                    int newPct = pct;
-                    ImGui::SetNextItemWidth(74.0f);
-                    if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 5.0f)) {
-                        state.hudOpacity = static_cast<float>(newPct) / 100.0f;
-                        flywithlua::scu::UpdatePrefInIniFile(
-                            std::string(cfg.idPrefix) + "Opacity", std::to_string(newPct));
+
+                if (hasRow3Prefix) {
+                    drawRow3BeforeGlass();
+                    if (showGlassControls) {
+                        ImGui::SameLine(0.0f, gapW);
                     }
-                    ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%%-95%%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency. Saved automatically.");
+                }
+
+                if (showGlassControls) {
+                    if (ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud)) {
+                        flywithlua::scu::UpdatePrefInIniFile(
+                            std::string(cfg.idPrefix) + "Glass", state.transparentHud ? "1" : "0");
+                    }
+                    ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay. Saved automatically.");
+                    if (state.transparentHud) {
+                        ImGui::SameLine(0.0f, 6.0f);
+                        int pct = static_cast<int>(std::lround(state.hudOpacity * 100.0f));
+                        int newPct = pct;
+                        ImGui::SetNextItemWidth(74.0f);
+                        if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 5.0f)) {
+                            state.hudOpacity = static_cast<float>(newPct) / 100.0f;
+                            flywithlua::scu::UpdatePrefInIniFile(
+                                std::string(cfg.idPrefix) + "Opacity", std::to_string(newPct));
+                        }
+                        ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%%-95%%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency. Saved automatically.");
+                    }
                 }
             }
 
