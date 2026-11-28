@@ -743,19 +743,30 @@ WindowGeometry MakeDefaultConsoleGeometry() {
 
 class FWLDevConsoleWindow : public ImgWindow {
 public:
+    static constexpr int kMinConsoleWidth = 760;
+
     FWLDevConsoleWindow()
         : ImgWindow(
-              flywithlua::LoadPersistedWindowGeometry("DevCon", MakeDefaultConsoleGeometry(), 640, 320),
+              flywithlua::LoadPersistedWindowGeometry("DevCon", MakeDefaultConsoleGeometry(), kMinConsoleWidth, 320),
               xplm_WindowDecorationSelfDecoratedResizable,
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
         SetWindowTitle("FlyWithLua -- Developer Console");
-        SetWindowResizingLimits(720, 320, 2400, 1600);
+        SetWindowResizingLimits(kMinConsoleWidth, 320, 2400, 1600);
         SetCaptureKeyboardOnMouseFocus(true);
-        std::string wrapPref = flywithlua::ChromeDetail::ReadPrefFromIni("DevConWrap");
-        if (!wrapPref.empty()) {
-            mWrapLines = (std::atoi(wrapPref.c_str()) != 0);
-        }
+        auto loadBoolPref = [](const char* key, bool& dst) {
+            std::string val = flywithlua::ChromeDetail::ReadPrefFromIni(key);
+            if (!val.empty()) {
+                dst = (std::atoi(val.c_str()) != 0);
+            }
+        };
+        loadBoolPref("DevConWrap", mWrapLines);
+        loadBoolPref("DevConAutoScroll", mAutoScroll);
+        loadBoolPref("DevConShowErrors", mShowErrors);
+        loadBoolPref("DevConShowWarnings", mShowWarnings);
+        loadBoolPref("DevConShowInfo", mShowInfo);
+        loadBoolPref("DevConShowRepl", mShowRepl);
+        loadBoolPref("DevConMultiline", mMultilineRepl);
         LoadReplHistoryFromDisk(mHistory);
         SetVisible(true);
     }
@@ -916,11 +927,11 @@ protected:
         const size_t qtCount = gQuarantinedFiles.size();
         char qtLabel[64];
         if (qtCount > 0) {
-            std::snprintf(qtLabel, sizeof(qtLabel), "Return Quarantined (%zu)", qtCount);
+            std::snprintf(qtLabel, sizeof(qtLabel), "Unquarantine (%zu)", qtCount);
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.42f, 0.08f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.52f, 0.12f, 1.0f));
         } else {
-            std::snprintf(qtLabel, sizeof(qtLabel), "Return Quarantined");
+            std::snprintf(qtLabel, sizeof(qtLabel), "Unquarantine");
         }
         if (ImGui::ButtonLink(qtLabel)) {
             gPendingAction = PendingAction::ReturnQuarantined;
@@ -946,94 +957,105 @@ protected:
             ImGui::TimedTooltip::TextMD("%s", tip.str().c_str());
         }
 
-        // Right-aligned Filter box flush against the right edge (aligned with Pop Out & Glass)
+        // Right-aligned Search box at 100% body font (matching toolbar buttons), ~20% narrower
         {
+            const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+            const float contentMaxX = ImGui::GetWindowContentRegionMax().x;
             const float clearW = (mSearchBuf[0] != '\0') ? 22.0f : 0.0f;
-            const float availRight = ImGui::GetWindowContentRegionMax().x - ImGui::GetCursorPosX();
-            const float filterW = std::min(195.0f, std::max(100.0f, availRight - clearW - 14.0f));
-            const float totalFilterW = filterW + clearW + (clearW > 0.0f ? 3.0f : 0.0f);
-            float rx = ImGui::GetWindowContentRegionMax().x - totalFilterW;
-            if (rx > ImGui::GetCursorPosX() + 10.0f) {
+            const float clearGap = (clearW > 0.0f) ? 3.0f : 0.0f;
+            const float availRight = contentMaxX - leftEndX - 12.0f;
+            const float filterW = std::min(156.0f, std::max(96.0f, availRight - clearW - clearGap));
+            const float totalFilterW = filterW + clearW + clearGap;
+            const float rx = contentMaxX - totalFilterW;
+            if (rx > leftEndX + 10.0f) {
                 ImGui::SameLine(rx);
             } else {
-                ImGui::SameLine();
+                ImGui::SameLine(0.0f, 10.0f);
             }
-            if (smallFont) ImGui::PushFont(smallFont);
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 3.0f));
             ImGui::SetNextItemWidth(filterW);
-            ImGui::InputTextWithHint("##DevConSearch", "Filter logs...", mSearchBuf, sizeof(mSearchBuf));
+            ImGui::InputTextWithHint("##DevConSearch", "Search log...", mSearchBuf, sizeof(mSearchBuf));
             if (mSearchBuf[0] != '\0') {
                 ImGui::SameLine(0.0f, 3.0f);
                 if (ImGui::ButtonLink("x##ClearSearch", ImVec2(clearW, 0.0f))) {
                     mSearchBuf[0] = '\0';
                 }
-                ImGui::TimedTooltip::TextMD("Clear search filter.");
+                ImGui::TimedTooltip::TextMD("Clear search text.");
             }
-            ImGui::PopStyleVar();
-            if (smallFont) ImGui::PopFont();
         }
 
         // --------------------------------------------------------------------
         // TOOLBAR ROW 2 (Compact 13px):
-        //   Left:  Errors, Warnings, Info, Lua I/O
-        //   Right: Wrap, Auto-scroll, Copy, Clear (flex gap; '|' appears only when tight)
+        //   Left:   Filter checkboxes (Errors, Warnings, Info, Lua I/O)
+        //   Center: Floating centered pair [Copy] [Clear]
+        //   Right:  Mode toggles ((*) Auto-scroll   (*) Wrap) flush right
         // --------------------------------------------------------------------
         if (smallFont) ImGui::PushFont(smallFont);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
 
         char errLabel[48];
         std::snprintf(errLabel, sizeof(errLabel), "Errors (%zu)##flt_err", errCount);
-        ImGui::CheckboxLink(errLabel, &mShowErrors);
+        if (ImGui::CheckboxLink(errLabel, &mShowErrors)) {
+            flywithlua::scu::UpdatePrefInIniFile("DevConShowErrors", mShowErrors ? "1" : "0");
+        }
         ImGui::TimedTooltip::TextMD("Show or hide error lines (`FlyWithLua Error`, stack traces, prompt errors).");
 
         ImGui::SameLine(0.0f, 8.0f);
         char warnLabel[48];
         std::snprintf(warnLabel, sizeof(warnLabel), "Warnings (%zu)##flt_warn", warnCount);
-        ImGui::CheckboxLink(warnLabel, &mShowWarnings);
+        if (ImGui::CheckboxLink(warnLabel, &mShowWarnings)) {
+            flywithlua::scu::UpdatePrefInIniFile("DevConShowWarnings", mShowWarnings ? "1" : "0");
+        }
         ImGui::TimedTooltip::TextMD("Show or hide warning & quarantine notices.");
 
         ImGui::SameLine(0.0f, 8.0f);
-        ImGui::CheckboxLink("Info##flt_info", &mShowInfo);
+        if (ImGui::CheckboxLink("Info##flt_info", &mShowInfo)) {
+            flywithlua::scu::UpdatePrefInIniFile("DevConShowInfo", mShowInfo ? "1" : "0");
+        }
         ImGui::TimedTooltip::TextMD("Show or hide informational log lines.");
 
         ImGui::SameLine(0.0f, 8.0f);
         char replLabel[48];
         std::snprintf(replLabel, sizeof(replLabel), "Lua I/O (%zu)##flt_repl", replCount);
-        ImGui::CheckboxLink(replLabel, &mShowRepl);
+        if (ImGui::CheckboxLink(replLabel, &mShowRepl)) {
+            flywithlua::scu::UpdatePrefInIniFile("DevConShowRepl", mShowRepl ? "1" : "0");
+        }
         ImGui::TimedTooltip::TextMD("Show or hide commands you entered in the `lua>` prompt and their outputs in the log above (a.k.a. REPL).");
 
-        // Measure exact right-side group width: Wrap + Auto-scroll + Copy + Clear
+        // Exact widget width math matching ImGee's CopyButtonEx & ToggleButton internals
         {
-            const float cbBoxW = ImGui::GetFrameHeight() + 6.0f;
-            const float wrapW = cbBoxW + ImGui::CalcTextSize("Wrap").x;
-            const float scrollW = cbBoxW + ImGui::CalcTextSize("Auto-scroll").x;
-            const float copyW = ImGui::CalcTextSize("Copy").x + 26.0f;
-            const float clearW = ImGui::CalcTextSize("Clear").x + 12.0f;
-            const float rightGroupW = wrapW + 8.0f + scrollW + 10.0f + copyW + 6.0f + clearW;
-
             const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
-            const float desiredRightX = ImGui::GetWindowContentRegionMax().x - rightGroupW;
-            if (desiredRightX > leftEndX + 18.0f) {
-                ImGui::SameLine(desiredRightX);
-            } else {
-                ImGui::SameLine(0.0f, 6.0f);
-                ImGui::TextDisabled("|");
-                ImGui::SameLine(0.0f, 6.0f);
+            const float contentMaxX = ImGui::GetWindowContentRegionMax().x;
+            const float fontSz = ImGui::GetFontSize();
+            const ImGuiStyle& st = ImGui::GetStyle();
+
+            // Center pair: [Copy] [Clear] (CopyButton reserves width for "Copied!" so it never twitches)
+            const float copyScale = (fontSz > 0.0f) ? (fontSz / 14.0f) : 1.0f;
+            const float copyW = 10.0f * copyScale + 4.0f * copyScale +
+                                std::max(ImGui::CalcTextSize("Copy").x, ImGui::CalcTextSize("Copied!").x) +
+                                std::max(14.0f * copyScale, st.FramePadding.x * 2.0f);
+            const float clearW = ImGui::CalcTextSize("Clear").x + st.FramePadding.x * 2.0f;
+            const float centerGap = 6.0f;
+            const float centerGroupW = copyW + centerGap + clearW;
+
+            // Right mode toggles: (*) Auto-scroll   (*) Wrap (flush right)
+            const float togScale = (ImGui::ToggleButtonDetail::GetToggleConfig().scale > 0.0f)
+                                       ? ImGui::ToggleButtonDetail::GetToggleConfig().scale
+                                       : 0.78f;
+            const float pillH = std::floor(fontSz * togScale + 0.5f);
+            const float pillW = std::floor(pillH * 1.90f + 0.5f);
+            const float autoScrollW = pillW + st.ItemInnerSpacing.x + ImGui::CalcTextSize("Auto-scroll").x;
+            const float wrapW = pillW + st.ItemInnerSpacing.x + ImGui::CalcTextSize("Wrap").x;
+            const float rightGap = 10.0f;
+            const float rightGroupW = autoScrollW + rightGap + wrapW;
+
+            const float minSideGap = 10.0f;
+            const float rightStartX = std::max(leftEndX + centerGroupW + minSideGap * 2.0f, contentMaxX - rightGroupW);
+            float centerX = (contentMaxX - centerGroupW) * 0.5f;
+            if (centerX < leftEndX + minSideGap || (centerX + centerGroupW) > rightStartX - minSideGap) {
+                centerX = leftEndX + std::max(minSideGap, ((rightStartX - leftEndX) - centerGroupW) * 0.5f);
             }
 
-            if (ImGui::CheckboxLink("Wrap##DevConWrap", &mWrapLines)) {
-                flywithlua::scu::UpdatePrefInIniFile("DevConWrap", mWrapLines ? "1" : "0");
-            }
-            ImGui::TimedTooltip::TextMD(
-                "**Wrap Long Log Lines**\n\n"
-                "When **ON**, wraps long lines neatly with hanging indent under the message column (no horizontal scrollbar). "
-                "Saved automatically in `fwl_prefs.ini`.");
-
-            ImGui::SameLine(0.0f, 8.0f);
-            ImGui::CheckboxLink("Auto-scroll", &mAutoScroll);
-            ImGui::TimedTooltip::TextMD("Keep the log pinned to the newest line as new messages arrive.");
-
-            ImGui::SameLine(0.0f, 10.0f);
+            ImGui::SameLine(centerX);
             std::string allFilteredText;
             {
                 std::ostringstream oss;
@@ -1045,11 +1067,31 @@ protected:
             ImGui::CopyButton("##DevConCopyLog", allFilteredText);
             ImGui::TimedTooltip::TextMD("**Copy Filtered Log**\n\nCopies all currently visible log lines to the system clipboard.");
 
-            ImGui::SameLine(0.0f, 6.0f);
+            ImGui::SameLine(0.0f, centerGap);
             if (ImGui::ButtonLink("Clear")) {
                 ClearEntriesInternal();
             }
             ImGui::TimedTooltip::TextMD("Clear the in-memory Developer Console buffer (does not affect `Log.txt`).");
+
+            const float centerEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+            ImGui::SameLine(std::max(centerEndX + minSideGap, contentMaxX - rightGroupW));
+
+            if (ImGui::ToggleButton("Auto-scroll##DevConAutoScroll", &mAutoScroll)) {
+                flywithlua::scu::UpdatePrefInIniFile("DevConAutoScroll", mAutoScroll ? "1" : "0");
+            }
+            ImGui::TimedTooltip::TextMD(
+                "**Auto-Scroll Log**\n\n"
+                "Keep the log pinned to the newest line as new messages arrive.\n\n"
+                "*Saved automatically in `fwl_prefs.ini`.*");
+
+            ImGui::SameLine(0.0f, rightGap);
+            if (ImGui::ToggleButton("Wrap##DevConWrap", &mWrapLines)) {
+                flywithlua::scu::UpdatePrefInIniFile("DevConWrap", mWrapLines ? "1" : "0");
+            }
+            ImGui::TimedTooltip::TextMD(
+                "**Wrap Long Log Lines**\n\n"
+                "When **ON**, wraps long lines neatly with hanging indent under the message column (no horizontal scrollbar).\n\n"
+                "*Saved automatically in `fwl_prefs.ini`.*");
         }
 
         ImGui::PopStyleVar();
@@ -1156,6 +1198,7 @@ protected:
             mCopiedToastTimer -= ImGui::GetIO().DeltaTime;
         }
 
+        ImGui::AlignTextToFramePadding();
         if (flywithlua::LuaIsRunning) {
             ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "lua>");
         } else {
@@ -1218,6 +1261,7 @@ protected:
         ImGui::SameLine();
         if (ImGui::ButtonLink(mMultilineRepl ? "1-Line##ToggleMulti" : "Multi##ToggleMulti", ImVec2(multiBtnWidth, 0.0f))) {
             mMultilineRepl = !mMultilineRepl;
+            flywithlua::scu::UpdatePrefInIniFile("DevConMultiline", mMultilineRepl ? "1" : "0");
             mRefocusRepl = true;
         }
         ImGui::TimedTooltip::TextMD(

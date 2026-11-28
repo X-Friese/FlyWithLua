@@ -26,6 +26,7 @@ struct FWLWindowChromeState {
     float contentZoom = 1.0f;
     float priorNonDefaultZoom = 1.25f;
     bool hasPriorZoom = false;
+    double lastZoomStepTime = -10.0;
     int pendingPositionMode = -1;
     int savedSimL = 0;
     int savedSimT = 0;
@@ -348,7 +349,9 @@ inline bool BeginWindowChromeBody(
         ImGui::TimedTooltip::TextMDProxy(
             ImGui::GetID("##ChromeDragBar"),
             dragHovered,
-            "**Window Drag Bar**\n\nLeft-drag anywhere along this top strip to move, or **right-drag anywhere** inside the window.");
+            "**Window Drag Bar**\n\n"
+            "Left-drag anywhere along this top bar to move the window.\n\n"
+            "<icon info color=#1E64B4 /> **Tip:** You can also **right-drag anywhere** inside any FlyWithLua window to move it!");
     } else {
         wnd.ClearWindowDragArea();
     }
@@ -410,9 +413,17 @@ inline bool BeginWindowChromeBody(
                 ImGui::TextUnformatted("Zoom:");
                 ImGui::SameLine(0.0f, 5.0f);
 
+                // Throttle ImGui's default 20Hz ButtonRepeat down to ~50% (~10Hz / 0.10s cadence)
+                // so holding '-' or '+' stays controllable and never rockets into the clamps.
+                constexpr double kZoomRepeatMinIntervalSec = 0.095;
+                const double nowSec = ImGui::GetTime();
+
                 ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
                 if (ImGui::ButtonLink("-##ZoomDec", ImVec2(btnSz, btnSz))) {
-                    newZoomPct = std::max(75, zoomPct - 5);
+                    if (ImGui::IsItemActivated() || (nowSec - state.lastZoomStepTime) >= kZoomRepeatMinIntervalSec) {
+                        newZoomPct = std::max(75, zoomPct - 5);
+                        state.lastZoomStepTime = nowSec;
+                    }
                 }
                 ImGui::PopItemFlag();
                 ImGui::TimedTooltip::TextMD("Decrease content text size (click or hold to repeat).");
@@ -425,7 +436,10 @@ inline bool BeginWindowChromeBody(
                 ImGui::SameLine(0.0f, 3.0f);
                 ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
                 if (ImGui::ButtonLink("+##ZoomInc", ImVec2(btnSz, btnSz))) {
-                    newZoomPct = std::min(200, zoomPct + 5);
+                    if (ImGui::IsItemActivated() || (nowSec - state.lastZoomStepTime) >= kZoomRepeatMinIntervalSec) {
+                        newZoomPct = std::min(200, zoomPct + 5);
+                        state.lastZoomStepTime = nowSec;
+                    }
                 }
                 ImGui::PopItemFlag();
                 ImGui::TimedTooltip::TextMD("Increase content text size (click or hold to repeat).");
