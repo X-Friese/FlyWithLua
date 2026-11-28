@@ -3,6 +3,7 @@
 #include "FlyWithLua.h"
 #include "FlyWithLuaImGui.h"
 #include "FWLSkunkCrafts.h"
+#include "FWLWindowChrome.h"
 #include "ImgWindow.h"
 #include "contrib/imgee.h"
 
@@ -680,27 +681,17 @@ public:
         moveForVR();
     }
 
+    void ProcessPendingChrome() {
+        flywithlua::ProcessPendingWindowChromeActions(*this, mChromeState);
+    }
+
 protected:
     ImGuiWindowFlags_ beforeBegin() override {
         if (!mThemeApplied) {
             ImGui::StyleColorsCharcoal();
             mThemeApplied = true;
         }
-        ImGuiStyle& st = ImGui::GetStyle();
-        st.WindowRounding = 4.0f;
-        st.WindowBorderSize = 1.0f;
-        const bool glassActive = mTransparentHud && !IsPoppedOut();
-        if (glassActive) {
-            st.Colors[ImGuiCol_WindowBg].w = mHudOpacity;
-            st.Colors[ImGuiCol_ChildBg].w = mHudOpacity * 0.65f;
-            st.Colors[ImGuiCol_TitleBg].w = std::min(1.0f, mHudOpacity + 0.14f);
-            st.Colors[ImGuiCol_TitleBgActive].w = std::min(1.0f, mHudOpacity + 0.14f);
-        } else {
-            st.Colors[ImGuiCol_WindowBg].w = 1.0f;
-            st.Colors[ImGuiCol_ChildBg].w = 1.0f;
-            st.Colors[ImGuiCol_TitleBg].w = 1.0f;
-            st.Colors[ImGuiCol_TitleBgActive].w = 1.0f;
-        }
+        flywithlua::ApplyWindowChromeStyle(*this, mChromeState);
         return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoCollapse);
     }
 
@@ -718,6 +709,34 @@ protected:
             ImGui::PushFont(bodyFont);
         }
 
+        flywithlua::FWLWindowChromeConfig chromeCfg;
+        chromeCfg.idPrefix = "DevCon";
+        chromeCfg.title = "FlyWithLua Developer Console";
+        chromeCfg.subtitle = "Live diagnostic log, quarantine control & protected Lua prompt";
+        chromeCfg.showPopOut = true;
+        chromeCfg.showGlass = true;
+
+        if (!flywithlua::BeginWindowChromeBody(*this, mChromeState, chromeCfg, []() {
+                const float badgeW = 112.0f;
+                float rx = ImGui::GetWindowContentRegionMax().x - badgeW;
+                if (rx > ImGui::GetCursorPosX() + 12.0f) {
+                    ImGui::SetCursorPosX(rx);
+                }
+                if (flywithlua::LuaIsRunning) {
+                    ImGui::Badge("LUA RUNNING", ImGui::ImGuiBadgeVariant_Success);
+                } else {
+                    ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
+                }
+                ImGui::TimedTooltip::TextMD(
+                    flywithlua::LuaIsRunning
+                        ? "**Lua Engine Active:** Scripts are running normally."
+                        : "**Lua Engine Halted:** Fix the error below, then click **Reload Scripts** to restart cleanly.");
+            })) {
+            flywithlua::EndWindowChromeBody();
+            if (bodyFont) ImGui::PopFont();
+            return;
+        }
+
         // Snapshot counts & check if new log lines arrived
         size_t errCount = 0;
         size_t warnCount = 0;
@@ -732,19 +751,8 @@ protected:
         mLastSeenGen = gen;
 
         // --------------------------------------------------------------------
-        // ROW 1: Engine Status, Reload/Stop/Resume, Quarantine Relief
+        // ROW 1: Reload/Stop/Resume & Quarantine Relief
         // --------------------------------------------------------------------
-        if (flywithlua::LuaIsRunning) {
-            ImGui::Badge("LUA RUNNING", ImGui::ImGuiBadgeVariant_Success);
-        } else {
-            ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
-        }
-        ImGui::TimedTooltip::TextMD(
-            flywithlua::LuaIsRunning
-                ? "**Lua Engine Active:** Scripts are running normally."
-                : "**Lua Engine Halted:** Fix the error below, then click **Reload Scripts** to restart cleanly.");
-
-        ImGui::SameLine();
         if (ImGui::ButtonLink("Reload Scripts")) {
             gPendingAction = PendingAction::ReloadScripts;
         }
@@ -908,21 +916,6 @@ protected:
         }
         ImGui::TimedTooltip::TextMD("Clear the in-memory Developer Console buffer (does not affect `Log.txt`).");
 
-        ImGui::SameLine();
-        ImGui::TextDisabled("|");
-        ImGui::SameLine();
-        ImGui::CheckboxLink("Glass##DevConGlass", &mTransparentHud);
-        ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nSwitch between solid window and translucent cockpit HUD overlay.");
-        if (mTransparentHud) {
-            ImGui::SameLine();
-            int pct = static_cast<int>(std::lround(mHudOpacity * 100.0f));
-            ImGui::SetNextItemWidth(72.0f);
-            if (ImGui::MouseWheelSlider("##DevConOpacity", &pct, 25, 95, "%d%%", 0, 5.0f)) {
-                mHudOpacity = static_cast<float>(pct) / 100.0f;
-            }
-            ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%-95%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency.");
-        }
-
         ImGui::Separator();
 
         // --------------------------------------------------------------------
@@ -1059,6 +1052,8 @@ protected:
             mRefocusRepl = true;
         }
 
+        flywithlua::EndWindowChromeBody();
+
         if (bodyFont) {
             ImGui::PopFont();
         }
@@ -1098,8 +1093,7 @@ private:
     }
 
     bool mThemeApplied = false;
-    bool mTransparentHud = false;
-    float mHudOpacity = 0.72f;
+    flywithlua::FWLWindowChromeState mChromeState;
     bool mShowErrors = true;
     bool mShowWarnings = true;
     bool mShowInfo = true;
@@ -1243,6 +1237,7 @@ void OnFlightLoopTick() {
     }
 
     if (gConsoleWindow && gConsoleWindow->GetVisible()) {
+        gConsoleWindow->ProcessPendingChrome();
         RefreshQuarantinedFiles(false);
         gConsoleWindow->SyncVR();
     }

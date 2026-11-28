@@ -3,6 +3,7 @@
 #include "FlyWithLua.h"
 #include "FlyWithLuaImGui.h"
 #include "FWLSkunkCrafts.h"
+#include "FWLWindowChrome.h"
 #include "ImgWindow.h"
 #include "contrib/imgee.h"
 
@@ -98,27 +99,17 @@ public:
         moveForVR();
     }
 
+    void ProcessPendingChrome() {
+        flywithlua::ProcessPendingWindowChromeActions(*this, mChromeState);
+    }
+
 protected:
     ImGuiWindowFlags_ beforeBegin() override {
         if (!mThemeApplied) {
             ImGui::StyleColorsCharcoal();
             mThemeApplied = true;
         }
-        ImGuiStyle& st = ImGui::GetStyle();
-        st.WindowRounding = 4.0f;
-        st.WindowBorderSize = 1.0f;
-        const bool glassActive = mTransparentHud && !IsPoppedOut();
-        if (glassActive) {
-            st.Colors[ImGuiCol_WindowBg].w = mHudOpacity;
-            st.Colors[ImGuiCol_ChildBg].w = mHudOpacity * 0.65f;
-            st.Colors[ImGuiCol_TitleBg].w = std::min(1.0f, mHudOpacity + 0.14f);
-            st.Colors[ImGuiCol_TitleBgActive].w = std::min(1.0f, mHudOpacity + 0.14f);
-        } else {
-            st.Colors[ImGuiCol_WindowBg].w = 1.0f;
-            st.Colors[ImGuiCol_ChildBg].w = 1.0f;
-            st.Colors[ImGuiCol_TitleBg].w = 1.0f;
-            st.Colors[ImGuiCol_TitleBgActive].w = 1.0f;
-        }
+        flywithlua::ApplyWindowChromeStyle(*this, mChromeState);
         return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoCollapse);
     }
 
@@ -129,6 +120,19 @@ protected:
 
         if (bodyFont) {
             ImGui::PushFont(bodyFont);
+        }
+
+        flywithlua::FWLWindowChromeConfig chromeCfg;
+        chromeCfg.idPrefix = "MacroBrowser";
+        chromeCfg.title = "FlyWithLua Macros Browser";
+        chromeCfg.subtitle = "Search, toggle & launch any registered macro";
+        chromeCfg.showPopOut = true;
+        chromeCfg.showGlass = true;
+
+        if (!flywithlua::BeginWindowChromeBody(*this, mChromeState, chromeCfg)) {
+            flywithlua::EndWindowChromeBody();
+            if (bodyFont) ImGui::PopFont();
+            return;
         }
 
         std::vector<flywithlua::MacroSummary> allMacros = flywithlua::GetMacroSummaries();
@@ -220,19 +224,6 @@ protected:
             "* **5-40:** Fixed items per menu page (updates immediately)\n"
             "* **0 (Flat):** Disable pagination\n"
             "* *Saved automatically in `fwl_prefs.ini`.*");
-
-        ImGui::SameLine();
-        ImGui::CheckboxLink("Glass##MacroGlass", &mTransparentHud);
-        ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay.");
-        if (mTransparentHud) {
-            ImGui::SameLine();
-            int pct = static_cast<int>(std::lround(mHudOpacity * 100.0f));
-            ImGui::SetNextItemWidth(62.0f);
-            if (ImGui::MouseWheelSlider("##MacroOpacity", &pct, 25, 95, "%d%%", 0, 5.0f)) {
-                mHudOpacity = static_cast<float>(pct) / 100.0f;
-            }
-            ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%-95%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency.");
-        }
 
         ImGui::Separator();
 
@@ -356,6 +347,8 @@ protected:
             SetVisible(false);
         }
 
+        flywithlua::EndWindowChromeBody();
+
         if (bodyFont) {
             ImGui::PopFont();
         }
@@ -363,8 +356,7 @@ protected:
 
 private:
     bool mThemeApplied = false;
-    bool mTransparentHud = false;
-    float mHudOpacity = 0.72f;
+    flywithlua::FWLWindowChromeState mChromeState;
     bool mFocusSearch = true;
     bool mIncludeATC = true;
     bool mSwitchesOnly = false;
@@ -455,6 +447,7 @@ void OnFlightLoopTick() {
     }
 
     if (gBrowserWindow && gBrowserWindow->GetVisible()) {
+        gBrowserWindow->ProcessPendingChrome();
         gBrowserWindow->SyncVR();
     }
 }
