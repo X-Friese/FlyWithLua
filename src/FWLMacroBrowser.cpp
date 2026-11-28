@@ -79,7 +79,7 @@ class FWLMacroBrowserWindow : public ImgWindow {
 public:
     FWLMacroBrowserWindow()
         : ImgWindow(
-              MakeDefaultBrowserGeometry(),
+              flywithlua::LoadPersistedWindowGeometry("MacroBrowser", MakeDefaultBrowserGeometry(), 460, 300),
               xplm_WindowDecorationSelfDecoratedResizable,
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
@@ -100,7 +100,11 @@ public:
     }
 
     void ProcessPendingChrome() {
-        flywithlua::ProcessPendingWindowChromeActions(*this, mChromeState);
+        flywithlua::ProcessPendingWindowChromeActions("MacroBrowser", *this, mChromeState);
+    }
+
+    void SavePrefsBeforeClose() {
+        flywithlua::SaveWindowGeometryNow("MacroBrowser", mChromeState, *this);
     }
 
 protected:
@@ -128,6 +132,7 @@ protected:
         chromeCfg.subtitle = "Search, toggle & launch any registered macro";
         chromeCfg.showPopOut = true;
         chromeCfg.showGlass = true;
+        chromeCfg.showZoom = true;
 
         if (!flywithlua::BeginWindowChromeBody(*this, mChromeState, chromeCfg)) {
             flywithlua::EndWindowChromeBody();
@@ -246,6 +251,7 @@ protected:
         // --------------------------------------------------------------------
         const float footerH = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 4.0f;
         if (ImGui::BeginChild("##MacroBrowserList", ImVec2(0.0f, -footerH), true)) {
+            ImGui::SetWindowFontScale(mChromeState.contentZoom);
             if (!flywithlua::LuaIsRunning) {
                 ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
                 ImGui::SameLine();
@@ -313,6 +319,7 @@ protected:
                     }
                 }
             }
+            ImGui::SetWindowFontScale(1.0f);
         }
         ImGui::EndChild();
 
@@ -344,6 +351,7 @@ protected:
 
         ImGui::SameLine();
         if (ImGui::ButtonLink("Close")) {
+            SavePrefsBeforeClose();
             SetVisible(false);
         }
 
@@ -391,6 +399,7 @@ void OpenWindow() {
 
 void CloseWindow() {
     if (gBrowserWindow) {
+        gBrowserWindow->SavePrefsBeforeClose();
         gBrowserWindow->SetVisible(false);
         gBrowserWindow.reset();
     }
@@ -399,6 +408,7 @@ void CloseWindow() {
 void ToggleWindow() {
     if (IsWindowOpen()) {
         if (gBrowserWindow) {
+            gBrowserWindow->SavePrefsBeforeClose();
             gBrowserWindow->SetVisible(false);
         }
     } else {

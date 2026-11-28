@@ -3,27 +3,43 @@
 
 #include "FlyWithLua.h"
 #include "FlyWithLuaImGui.h"
+#include "FWLSkunkCrafts.h"
 #include "ImgWindow.h"
 #include "contrib/imgee.h"
 
 #include <XPLMDisplay.h>
+#include <XPLMProcessing.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <functional>
+#include <sstream>
+#include <string>
 
 namespace flywithlua {
 
 struct FWLWindowChromeState {
     bool transparentHud = false;
     float hudOpacity = 0.72f;
+    float contentZoom = 1.0f;
+    float priorNonDefaultZoom = 1.25f;
     int pendingPositionMode = -1;
     int savedSimL = 0;
     int savedSimT = 0;
     int savedSimR = 0;
     int savedSimB = 0;
     bool hasSavedSimGeom = false;
+
+    // Debounced persistence tracking for geometry & chrome prefs
+    int lastPersistedL = 0;
+    int lastPersistedT = 0;
+    int lastPersistedR = 0;
+    int lastPersistedB = 0;
+    double lastGeomChangeTime = -100.0;
+    bool geomSavePending = false;
+    bool prefsLoaded = false;
 };
 
 struct FWLWindowChromeConfig {
@@ -32,7 +48,113 @@ struct FWLWindowChromeConfig {
     const char* subtitle = "";
     bool showPopOut = true;
     bool showGlass = true;
+    bool showZoom = true;
 };
+
+namespace ChromeDetail {
+
+inline std::string TrimStr(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return "";
+    size_t b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+
+inline std::string ReadPrefFromIni(const std::string& key) {
+    std::ifstream ifs("./Resources/plugins/FlyWithLua/fwl_prefs.ini", std::ios::in);
+    if (!ifs) return "";
+    std::string line;
+    while (std::getline(ifs, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::string t = TrimStr(line);
+        if (t.empty() || t[0] == ';' || t[0] == '#') continue;
+        size_t eq = t.find('=');
+        if (eq == std::string::npos) continue;
+        if (TrimStr(t.substr(0, eq)) == key) {
+            return TrimStr(t.substr(eq + 1));
+        }
+    }
+    return "";
+}
+
+inline WindowGeometry ClampRectToMainMonitor(int l, int t, int r, int b, int minW, int minH) {
+    int scrL = 0, scrT = 0, scrR = 1920, scrB = 1080;
+    ImgWindow::GetMainMonitorBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
+    int w = std::max(minW, r - l);
+    int h = std::max(minH, t - b);
+    int maxW = std::max(minW, (scrR - scrL) - 40);
+    int maxH = std::max(minH, (scrT - scrB) - 60);
+    if (w > maxW) w = maxW;
+    if (h > maxH) h = maxH;
+    if (l < scrL + 10) l = scrL + 10;
+    if (l + w > scrR - 10) l = std::max(scrL + 10, scrR - 10 - w);
+    if (t > scrT - 30) t = scrT - 30;
+    if (t - h < scrB + 10) t = std::min(scrT - 30, scrB + 10 + h);
+    return WindowGeometry(l, t, l + w, t - h);
+}
+
+} // namespace ChromeDetail
+
+// Load persisted window geometry if present in fwl_prefs.ini, else return fallback.
+inline WindowGeometry LoadPersistedWindowGeometry(
+    const char* idPrefix,
+    const WindowGeometry& fallback,
+    int minW,
+    int minH)
+{
+    std::string val = ChromeDetail::ReadPrefFromIni(std::string(idPrefix) + "Rect");
+    if (val.empty()) {
+        return fallback;
+    }
+    int l = 0, t = 0, r = 0, b = 0;
+    if (std::sscanf(val.c_str(), "%d,%d,%d,%d", &l, &t, &r, &b) == 4 && r > l + 100 && t > b + 100) {
+        return ChromeDetail::ClampRectToMainMonitor(l, t, r, b, minW, minH);
+    }
+    return fallback;
+}
+
+// Load persisted Glass, Opacity, and Zoom preferences from fwl_prefs.ini.
+inline void LoadWindowChromePrefs(const char* idPrefix, FWLWindowChromeState& state, ImgWindow& wnd) {
+    if (state.prefsLoaded) return;
+    state.prefsLoaded = true;
+    const std::string pfx(idPrefix);
+
+    std::string glassStr = ChromeDetail::ReadPrefFromIni(pfx + "Glass");
+    if (!glassStr.empty()) {
+        state.transparentHud = (std::atoi(glassStr.c_str()) != 0);
+    }
+    std::string opStr = ChromeDetail::ReadPrefFromIni(pfx + "Opacity");
+    if (!opStr.empty()) {
+        int pct = std::atoi(opStr.c_str());
+        if (pct >= 25 && pct <= 95) {
+            state.hudOpacity = static_cast<float>(pct) / 100.0f;
+        }
+    }
+    std::string zoomStr = ChromeDetail::ReadPrefFromIni(pfx + "Zoom");
+    if (!zoomStr.empty()) {
+        int pct = std::atoi(zoomStr.c_str());
+        if (pct >= 75 && pct <= 200) {
+            state.contentZoom = static_cast<float>(pct) / 100.0f;
+        }
+    }
+    wnd.GetWindowGeometry(state.lastPersistedL, state.lastPersistedT,
+                          state.lastPersistedR, state.lastPersistedB);
+}
+
+inline void SaveWindowGeometryNow(const char* idPrefix, FWLWindowChromeState& state, ImgWindow& wnd) {
+    if (!wnd.IsInsideSim()) return;
+    int l = 0, t = 0, r = 0, b = 0;
+    wnd.GetWindowGeometry(l, t, r, b);
+    if (r <= l + 100 || t <= b + 100) return;
+    state.lastPersistedL = l;
+    state.lastPersistedT = t;
+    state.lastPersistedR = r;
+    state.lastPersistedB = b;
+    state.geomSavePending = false;
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "%d,%d,%d,%d", l, t, r, b);
+    flywithlua::scu::UpdatePrefInIniFile(std::string(idPrefix) + "Rect", buf);
+}
 
 // Call from ImgWindow::beforeBegin()
 inline void ApplyWindowChromeStyle(ImgWindow& wnd, const FWLWindowChromeState& state) {
@@ -54,39 +176,53 @@ inline void ApplyWindowChromeStyle(ImgWindow& wnd, const FWLWindowChromeState& s
 }
 
 // Call from OnFlightLoopTick() outside ImGui draw callbacks
-inline void ProcessPendingWindowChromeActions(ImgWindow& wnd, FWLWindowChromeState& state) {
-    if (state.pendingPositionMode < 0) {
-        return;
+inline void ProcessPendingWindowChromeActions(const char* idPrefix, ImgWindow& wnd, FWLWindowChromeState& state) {
+    if (state.pendingPositionMode >= 0) {
+        const XPLMWindowPositioningMode targetMode =
+            static_cast<XPLMWindowPositioningMode>(state.pendingPositionMode);
+        state.pendingPositionMode = -1;
+
+        if (targetMode == xplm_WindowPopOut && wnd.IsInsideSim()) {
+            wnd.GetWindowGeometry(state.savedSimL, state.savedSimT, state.savedSimR, state.savedSimB);
+            state.hasSavedSimGeom = (state.savedSimR > state.savedSimL && state.savedSimT > state.savedSimB);
+        }
+
+        wnd.SetWindowPositioningMode(targetMode);
+
+        if (targetMode == xplm_WindowPositionFree && state.hasSavedSimGeom) {
+            wnd.SetWindowGeometry(state.savedSimL, state.savedSimT, state.savedSimR, state.savedSimB);
+        }
     }
-    const XPLMWindowPositioningMode targetMode =
-        static_cast<XPLMWindowPositioningMode>(state.pendingPositionMode);
-    state.pendingPositionMode = -1;
 
-    if (targetMode == xplm_WindowPopOut && wnd.IsInsideSim()) {
-        wnd.GetWindowGeometry(state.savedSimL, state.savedSimT, state.savedSimR, state.savedSimB);
-        state.hasSavedSimGeom = (state.savedSimR > state.savedSimL && state.savedSimT > state.savedSimB);
-    }
-
-    wnd.SetWindowPositioningMode(targetMode);
-
-    if (targetMode == xplm_WindowPositionFree && state.hasSavedSimGeom) {
-        wnd.SetWindowGeometry(state.savedSimL, state.savedSimT, state.savedSimR, state.savedSimB);
+    // Debounced geometry persistence (saves 0.8s after user finishes dragging/resizing)
+    if (wnd.IsInsideSim() && wnd.GetVisible() && !wnd.IsWindowMoving()) {
+        int l = 0, t = 0, r = 0, b = 0;
+        wnd.GetWindowGeometry(l, t, r, b);
+        double now = static_cast<double>(XPLMGetElapsedTime());
+        if (l != state.lastPersistedL || t != state.lastPersistedT ||
+            r != state.lastPersistedR || b != state.lastPersistedB) {
+            if (!state.geomSavePending) {
+                state.geomSavePending = true;
+                state.lastGeomChangeTime = now;
+            } else if ((now - state.lastGeomChangeTime) >= 0.8) {
+                SaveWindowGeometryNow(idPrefix, state, wnd);
+            }
+        }
     }
 }
 
 // Renders the 3-tier self-decorated chrome prototype:
-//   Row 1 (~20px): [X] Close | Full-width unobstructed left-drag bar | [Pop Out]
-//   Row 2:         Bold Title (left) + optional status/right controls
-//   Row 3:         Subtitle (left) + Glass HUD toggle & Opacity slider (right)
-// Leaves cursor positioned cleanly inside a border-inset content child so the
-// outer self-resize grab zone never steals clicks from widgets or scrollbars.
-// Must be paired with EndWindowChromeBody().
+//   Row 1 (~20px): [X] Close | Subtle full-width left-drag bar | [Pop Out]
+//   Row 2:         Bold Title + inline status (left) | Zoom controls (right)
+//   Row 3:         Subtitle (left) | Glass HUD toggle & Opacity slider (right)
 inline bool BeginWindowChromeBody(
     ImgWindow& wnd,
     FWLWindowChromeState& state,
     const FWLWindowChromeConfig& cfg,
-    const std::function<void()>& drawRow2Right = nullptr)
+    const std::function<void()>& drawTitleSuffix = nullptr)
 {
+    LoadWindowChromePrefs(cfg.idPrefix, state, wnd);
+
     const bool inSimSelfResizable =
         wnd.IsInsideSim() && (wnd.GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
     const bool showDragBar = wnd.IsSelfDecorated() && !wnd.IsPoppedOut() && !wnd.IsInVR();
@@ -112,11 +248,12 @@ inline bool BeginWindowChromeBody(
 
         // Close [X] button (far left)
         ImGui::SetCursorPos(ImVec2(padX, topBarY));
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.45f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.80f, 0.24f, 0.24f, 0.92f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.65f, 0.16f, 0.16f, 1.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 1.0f));
         if (ImGui::ButtonLink("X##ChromeClose", ImVec2(closeW, topBarH - 2.0f))) {
+            SaveWindowGeometryNow(cfg.idPrefix, state, wnd);
             wnd.SetVisible(false);
         }
         ImGui::PopStyleVar();
@@ -126,7 +263,7 @@ inline bool BeginWindowChromeBody(
         // Pop-Out button (far right)
         if (cfg.showPopOut) {
             ImGui::SetCursorPos(ImVec2(std::max(padX + closeW + 24.0f, winW - padX - popW), topBarY));
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.45f));
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f));
             if (ImGui::ButtonLink("Pop Out##ChromePop", ImVec2(popW, topBarH - 2.0f))) {
@@ -150,19 +287,20 @@ inline bool BeginWindowChromeBody(
         const bool dragHovered = ImGui::IsMouseHoveringRect(stripMin, stripMax) && !wnd.IsWindowMoving();
         const bool dragActive = wnd.IsWindowMoving();
 
-        // Subtle drag bar track + centered grip pill
+        // Subtle drag bar track + centered grip pill (~50% softer baseline, brighter on hover/drag)
         dl->AddRectFilled(
             ImVec2(stripMin.x, stripMin.y + 1.0f),
             ImVec2(stripMax.x, stripMax.y - 1.0f),
-            (dragHovered || dragActive) ? IM_COL32(255, 255, 255, 28) : IM_COL32(255, 255, 255, 10),
+            (dragHovered || dragActive) ? IM_COL32(255, 255, 255, 16) : IM_COL32(255, 255, 255, 5),
             3.0f);
         const float midX = 0.5f * (stripMin.x + stripMax.x);
         const float midY = 0.5f * (stripMin.y + stripMax.y);
         const float pillHalfW = std::min(36.0f, 0.35f * (stripMax.x - stripMin.x));
         dl->AddRectFilled(
-            ImVec2(midX - pillHalfW, midY - 2.0f),
-            ImVec2(midX + pillHalfW, midY + 2.0f),
-            (dragHovered || dragActive) ? IM_COL32(255, 255, 255, 185) : IM_COL32(255, 255, 255, 95),
+            ImVec2(midX - pillHalfW, midY - 1.75f),
+            ImVec2(midX + pillHalfW, midY + 1.75f),
+            dragActive ? IM_COL32(255, 255, 255, 130)
+                       : (dragHovered ? IM_COL32(255, 255, 255, 95) : IM_COL32(255, 255, 255, 45)),
             2.0f);
 
         if (dragHovered || dragActive) {
@@ -176,7 +314,7 @@ inline bool BeginWindowChromeBody(
         wnd.ClearWindowDragArea();
     }
 
-    // Start inset inner region cleanly below Row 1 so content never fights resize borders
+    // Inset inner body cleanly below Row 1 so content never fights resize borders
     const float bodyStartY = showDragBar ? (topBarY + topBarH + 4.0f) : 6.0f;
     ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
     const ImVec2 innerSize(
@@ -188,8 +326,10 @@ inline bool BeginWindowChromeBody(
     ImGui::PopStyleColor();
 
     if (open) {
+        ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
+
         // --------------------------------------------------------------------
-        // ROW 2: Bold Title (left) + optional right-side status / Dock button
+        // ROW 2: Bold Title + inline status (left) | Content Zoom (right)
         // --------------------------------------------------------------------
         ImFont* titleFont = flywithlua::GetFontByName("Roboto-Bold-20");
         if (!titleFont) titleFont = flywithlua::GetFontByName("Roboto-Medium-20");
@@ -197,22 +337,79 @@ inline bool BeginWindowChromeBody(
         ImGui::TextUnformatted(cfg.title ? cfg.title : "");
         if (titleFont) ImGui::PopFont();
 
-        if (drawRow2Right) {
-            ImGui::SameLine();
-            drawRow2Right();
+        if (drawTitleSuffix) {
+            ImGui::SameLine(0.0f, 10.0f);
+            drawTitleSuffix();
         }
-        if (cfg.showPopOut && wnd.IsPoppedOut()) {
-            const float dockW = 92.0f;
-            float rx = ImGui::GetWindowContentRegionMax().x - dockW;
-            if (rx > ImGui::GetCursorPosX() + 8.0f) {
+
+        // Right-aligned Zoom suite + Dock button (when popped out)
+        const bool showDock = (cfg.showPopOut && wnd.IsPoppedOut());
+        if (cfg.showZoom || showDock) {
+            if (smallFont) ImGui::PushFont(smallFont);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+
+            const float zoomBlockW = cfg.showZoom ? 188.0f : 0.0f;
+            const float dockBlockW = showDock ? 88.0f : 0.0f;
+            const float totalRightW = zoomBlockW + dockBlockW + (cfg.showZoom && showDock ? 8.0f : 0.0f);
+            float rx = ImGui::GetWindowContentRegionMax().x - totalRightW;
+            if (rx > ImGui::GetCursorPosX() + 10.0f) {
                 ImGui::SameLine(rx);
             } else {
                 ImGui::SameLine();
             }
-            if (ImGui::SmallButtonLink("Dock in Sim##ChromeDock")) {
-                state.pendingPositionMode = xplm_WindowPositionFree;
+
+            if (cfg.showZoom) {
+                int zoomPct = static_cast<int>(std::lround(state.contentZoom * 100.0f));
+                int newZoomPct = zoomPct;
+
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextDisabled("Zoom:");
+                ImGui::SameLine(0.0f, 4.0f);
+
+                if (ImGui::ButtonLink("-##ZoomDec", ImVec2(20.0f, 0.0f))) {
+                    newZoomPct = std::max(75, zoomPct - 10);
+                }
+                ImGui::TimedTooltip::TextMD("Decrease content text size by 10%%.");
+
+                ImGui::SameLine(0.0f, 3.0f);
+                ImGui::SetNextItemWidth(76.0f);
+                ImGui::MouseWheelSlider("##ChromeZoom", &newZoomPct, 75, 200, "%d%%", 0, 5.0f);
+                ImGui::TimedTooltip::TextMD("**Content Zoom (`75%%-200%%`)**\n\nScales the inner text area while keeping header chrome crisp at `100%%`. Saved automatically.");
+
+                ImGui::SameLine(0.0f, 3.0f);
+                if (ImGui::ButtonLink("+##ZoomInc", ImVec2(20.0f, 0.0f))) {
+                    newZoomPct = std::min(200, zoomPct + 10);
+                }
+                ImGui::TimedTooltip::TextMD("Increase content text size by 10%%.");
+
+                ImGui::SameLine(0.0f, 3.0f);
+                if (ImGui::ButtonLink("100%##ZoomRst", ImVec2(36.0f, 0.0f))) {
+                    if (zoomPct != 100) {
+                        state.priorNonDefaultZoom = state.contentZoom;
+                        newZoomPct = 100;
+                    } else {
+                        newZoomPct = static_cast<int>(std::lround(state.priorNonDefaultZoom * 100.0f));
+                    }
+                }
+                ImGui::TimedTooltip::TextMD("Toggle between `100%%` baseline and your previous zoom level.");
+
+                if (newZoomPct != zoomPct) {
+                    state.contentZoom = static_cast<float>(newZoomPct) / 100.0f;
+                    flywithlua::scu::UpdatePrefInIniFile(
+                        std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
+                }
             }
-            ImGui::TimedTooltip::TextMD("Return this window inside the X-Plane viewport.");
+
+            if (showDock) {
+                if (cfg.showZoom) ImGui::SameLine(0.0f, 8.0f);
+                if (ImGui::ButtonLink("Dock in Sim##ChromeDock")) {
+                    state.pendingPositionMode = xplm_WindowPositionFree;
+                }
+                ImGui::TimedTooltip::TextMD("Return this window inside the X-Plane viewport.");
+            }
+
+            ImGui::PopStyleVar();
+            if (smallFont) ImGui::PopFont();
         }
 
         // --------------------------------------------------------------------
@@ -221,15 +418,15 @@ inline bool BeginWindowChromeBody(
         const bool hasSubtitle = (cfg.subtitle && cfg.subtitle[0] != '\0');
         const bool showGlassControls = cfg.showGlass && wnd.IsSelfDecorated() && !wnd.IsPoppedOut();
         if (hasSubtitle || showGlassControls) {
+            if (smallFont) ImGui::PushFont(smallFont);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+
             ImGui::AlignTextToFramePadding();
             if (hasSubtitle) {
-                ImFont* subFont = flywithlua::GetFontByName("Roboto-Regular-13");
-                if (subFont) ImGui::PushFont(subFont);
                 ImGui::TextDisabled("%s", cfg.subtitle);
-                if (subFont) ImGui::PopFont();
             }
             if (showGlassControls) {
-                const float glassBlockW = state.transparentHud ? 150.0f : 68.0f;
+                const float glassBlockW = state.transparentHud ? 138.0f : 56.0f;
                 float rx = ImGui::GetWindowContentRegionMax().x - glassBlockW;
                 if (hasSubtitle) {
                     if (rx > ImGui::GetCursorPosX() + 10.0f) {
@@ -240,18 +437,27 @@ inline bool BeginWindowChromeBody(
                 } else if (rx > 0.0f) {
                     ImGui::SetCursorPosX(rx);
                 }
-                ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud);
-                ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay.");
+                if (ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud)) {
+                    flywithlua::scu::UpdatePrefInIniFile(
+                        std::string(cfg.idPrefix) + "Glass", state.transparentHud ? "1" : "0");
+                }
+                ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay. Saved automatically.");
                 if (state.transparentHud) {
-                    ImGui::SameLine();
+                    ImGui::SameLine(0.0f, 6.0f);
                     int pct = static_cast<int>(std::lround(state.hudOpacity * 100.0f));
+                    int newPct = pct;
                     ImGui::SetNextItemWidth(74.0f);
-                    if (ImGui::MouseWheelSlider("##ChromeOpacity", &pct, 25, 95, "%d%%", 0, 5.0f)) {
-                        state.hudOpacity = static_cast<float>(pct) / 100.0f;
+                    if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 5.0f)) {
+                        state.hudOpacity = static_cast<float>(newPct) / 100.0f;
+                        flywithlua::scu::UpdatePrefInIniFile(
+                            std::string(cfg.idPrefix) + "Opacity", std::to_string(newPct));
                     }
-                    ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%-95%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency.");
+                    ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%%-95%%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency. Saved automatically.");
                 }
             }
+
+            ImGui::PopStyleVar();
+            if (smallFont) ImGui::PopFont();
         }
 
         ImGui::Separator();
