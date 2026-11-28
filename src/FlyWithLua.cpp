@@ -2920,9 +2920,10 @@ int GetEffectiveMacrosPerMenu()
 
     // Auto (-1): compute a conservative page size from main monitor boxel height.
     // X-Plane's XPLMGetScreenBoundsGlobal / XPLMGetScreenSize return boxels, which
-    // already account for 100%/150%/200% UI scaling. Reserve ~44% for top bar,
-    // FlyWithLua's vertical offset in Plugins, and a safety buffer so menus never
-    // clip below the fold.
+    // already account for 100%/150%/200% UI scaling. Empirically, the top bar +
+    // Plugins menu down to FlyWithLua Macros uses ~36% of screen height, leaving
+    // ~64% below (~21 boxels per X-Plane menu row). Using 0.62*boxelH - 24 leaves
+    // a clean ~2-row buffer at the bottom across 100%/150%/200% UI scales.
     int scrL = 0, scrT = 0, scrR = 0, scrB = 0;
     XPLMGetScreenBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
     int boxelH = scrT - scrB;
@@ -2934,13 +2935,12 @@ int GetEffectiveMacrosPerMenu()
     }
     if (boxelH <= 0)
     {
-        return 14;
+        return 20;
     }
-    // ~24 boxels per X-Plane menu row + generous buffer (~1 extra row)
-    int available = static_cast<int>(boxelH * 0.54) - 48;
-    int rows = available / 24;
-    if (rows < 6) rows = 6;
-    if (rows > 28) rows = 28;
+    int available = static_cast<int>(boxelH * 0.62) - 24;
+    int rows = available / 21;
+    if (rows < 8) rows = 8;
+    if (rows > 34) rows = 34;
     return rows;
 }
 
@@ -3005,12 +3005,15 @@ static void AppendForkedMacroPages(bool isATC, int pageSize)
     }
 
     // 3-column fork directly inside FlyWithLua's main menu:
-    //   FlyWithLua Macros (1-14)  >
-    //   FlyWithLua Macros (15-28) >
-    // Saves an entire horizontal column vs. nesting More Macros inside Macros!
-    for (int start = 0; start < total; start += pageSize)
+    //   FlyWithLua Macros (1-12)  >
+    //   FlyWithLua Macros (13-23) >
+    // Balance pages evenly so we never create a 1-item orphan like "(17-17)"
+    // and every page stays comfortably shorter than the max height.
+    const int numPages = (total + pageSize - 1) / pageSize;
+    const int balancedSize = (total + numPages - 1) / numPages;
+    for (int start = 0; start < total; start += balancedSize)
     {
-        int end = std::min(start + pageSize, total);
+        int end = std::min(start + balancedSize, total);
         char label[64];
         std::snprintf(label, sizeof(label), "%s (%d-%d)", baseTitle, start + 1, end);
         int itemIdx = XPLMAppendMenuItem(FlyWithLuaMenuId, label, (void*) "None", 1);
