@@ -1,11 +1,11 @@
 # FlyWithLua LuiGee Modern UI & Flight-Deck UX Guide
 
-**FlyWithLua 2.8.24+ -- ImGee v1.5.2 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
+**FlyWithLua 2.8.24+ -- ImGee v1.5.3 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
 *Illustrated Developer & User Manual for Markdown, TimedTooltip, Tactile Widgets, Menu Strips, Typography, and In-Sim Document Viewers*
 
 > **November 2026**  
 > **Author:** Steven L. Goldberg (`@slgoldberg`) and the Rogers  
-> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.2 / ImgWindow v2.5.1)  
+> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.3 / ImgWindow v2.5.1)  
 > **Visual Gallery & Live Browser Playground:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/) | [Live WASM Playground](https://slgoldberg.github.io/ImGee/playground/)
 
 ![LuiGee in Action: Turnkey DocumentViewer with 1.0x header toolbars, section-jump pulldown, opacity and theme controls, floated schematics, and GFM callouts](<images/fig_doc_viewer.png =540 center>)
