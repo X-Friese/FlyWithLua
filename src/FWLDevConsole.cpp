@@ -1,0 +1,1218 @@
+#include "FWLDevConsole.h"
+
+#include "FlyWithLua.h"
+#include "FlyWithLuaImGui.h"
+#include "FWLSkunkCrafts.h"
+#include "ImgWindow.h"
+#include "contrib/imgee.h"
+
+#include <XPLMDataAccess.h>
+#include <XPLMDisplay.h>
+#include <XPLMMenus.h>
+#include <XPLMProcessing.h>
+#include <XPLMUtilities.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <filesystem>
+#include <iomanip>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace flywithlua {
+
+// Defined in FlyWithLua.cpp
+extern int DevModeCheckedPosition;
+extern int DevConsoleCheckedPosition;
+extern int dev_console_auto_open_on_error;
+extern int first_pass;
+extern bool ReadAllQuarantinedScriptFiles();
+
+namespace devcon {
+namespace {
+
+constexpr size_t kMaxLogEntries = 2500;
+constexpr size_t kMaxReplHistory = 100;
+constexpr double kQuarantineScanIntervalSec = 1.5;
+
+enum class LogSeverity {
+    Info = 0,
+    Warning,
+    Error,
+    ReplInput,
+    ReplOutput
+};
+
+struct LogEntry {
+    std::string timestamp;
+    std::string text;
+    LogSeverity severity = LogSeverity::Info;
+};
+
+enum class PendingAction {
+    None = 0,
+    ReloadScripts,
+    ReturnQuarantined,
+    WriteDebugFile,
+    StopLua,
+    ResumeLua
+};
+
+// Shared console state (protected by gLogMutex for log buffer; UI/flight-loop
+// fields live on the X-Plane main thread).
+std::mutex gLogMutex;
+std::deque<LogEntry> gEntries;
+size_t gErrorCount = 0;
+size_t gWarningCount = 0;
+uint64_t gLogGeneration = 0;
+bool gPendingAutoOpen = false;
+bool gSuppressAutoOpen = false;
+
+PendingAction gPendingAction = PendingAction::None;
+std::string gPendingReplCommand;
+
+std::vector<std::string> gQuarantinedFiles;
+double gLastQuarantineScanTime = -100.0;
+
+// RAII guard so constructing an ImgWindow never leaks GImGui changes.
+struct ScopedRestoreImGuiContext {
+    ImGuiContext* prev;
+    ScopedRestoreImGuiContext() : prev(ImGui::GetCurrentContext()) {}
+    ~ScopedRestoreImGuiContext() {
+        if (prev != nullptr && ImGui::GetCurrentContext() != prev) {
+            ImGui::SetCurrentContext(prev);
+        }
+    }
+};
+
+std::string CurrentLocalTimestamp() {
+    std::time_t now = std::time(nullptr);
+    std::tm tmBuf{};
+#if defined(_WIN32)
+    localtime_s(&tmBuf, &now);
+#else
+    localtime_r(&now, &tmBuf);
+#endif
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d",
+                  tmBuf.tm_hour, tmBuf.tm_min, tmBuf.tm_sec);
+    return std::string(buf);
+}
+
+std::string Trim(const std::string& s) {
+    size_t first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return "";
+    }
+    size_t last = s.find_last_not_of(" \t\r\n");
+    return s.substr(first, last - first + 1);
+}
+
+bool ContainsCaseInsensitive(const std::string& haystack, const std::string& needle) {
+    if (needle.empty()) {
+        return true;
+    }
+    auto it = std::search(
+        haystack.begin(), haystack.end(),
+        needle.begin(), needle.end(),
+        [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) ==
+                   std::tolower(static_cast<unsigned char>(b));
+        });
+    return it != haystack.end();
+}
+
+LogSeverity ClassifyMessage(const std::string& msg) {
+    if (ContainsCaseInsensitive(msg, "FlyWithLua Error:") ||
+        ContainsCaseInsensitive(msg, "Lua stopped!") ||
+        ContainsCaseInsensitive(msg, "stack traceback:") ||
+        ContainsCaseInsensitive(msg, "Moved Bad Script to") ||
+        ContainsCaseInsensitive(msg, "attempt to ") ||
+        ContainsCaseInsensitive(msg, "syntax error")) {
+        return LogSeverity::Error;
+    }
+    if (ContainsCaseInsensitive(msg, "FlyWithLua Warning:") ||
+        ContainsCaseInsensitive(msg, "Warning:") ||
+        ContainsCaseInsensitive(msg, "Quarantine")) {
+        return LogSeverity::Warning;
+    }
+    return LogSeverity::Info;
+}
+
+void AppendEntryInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen) {
+    std::string cleaned = text;
+    while (!cleaned.empty() && (cleaned.back() == '\n' || cleaned.back() == '\r')) {
+        cleaned.pop_back();
+    }
+    if (cleaned.empty()) {
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(gLogMutex);
+    if (gEntries.size() >= kMaxLogEntries) {
+        const LogSeverity evicted = gEntries.front().severity;
+        if (evicted == LogSeverity::Error && gErrorCount > 0) {
+            --gErrorCount;
+        } else if (evicted == LogSeverity::Warning && gWarningCount > 0) {
+            --gWarningCount;
+        }
+        gEntries.pop_front();
+    }
+
+    LogEntry entry;
+    entry.timestamp = CurrentLocalTimestamp();
+    entry.text = std::move(cleaned);
+    entry.severity = severity;
+
+    if (severity == LogSeverity::Error) {
+        ++gErrorCount;
+    } else if (severity == LogSeverity::Warning) {
+        ++gWarningCount;
+    }
+
+    gEntries.push_back(std::move(entry));
+    ++gLogGeneration;
+
+    if (allowAutoOpen &&
+        !gSuppressAutoOpen &&
+        severity == LogSeverity::Error &&
+        flywithlua::dev_console_auto_open_on_error != 0) {
+        gPendingAutoOpen = true;
+    }
+}
+
+void AppendMultilineInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen) {
+    std::istringstream iss(text);
+    std::string line;
+    bool any = false;
+    while (std::getline(iss, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (!line.empty()) {
+            AppendEntryInternal(line, severity, allowAutoOpen);
+            any = true;
+        }
+    }
+    if (!any && !text.empty()) {
+        AppendEntryInternal(text, severity, allowAutoOpen);
+    }
+}
+
+void ClearEntriesInternal() {
+    std::lock_guard<std::mutex> lock(gLogMutex);
+    gEntries.clear();
+    gErrorCount = 0;
+    gWarningCount = 0;
+    ++gLogGeneration;
+}
+
+void RefreshQuarantinedFiles(bool force) {
+    double now = static_cast<double>(XPLMGetElapsedTime());
+    if (!force && (now - gLastQuarantineScanTime) < kQuarantineScanIntervalSec) {
+        return;
+    }
+    gLastQuarantineScanTime = now;
+    gQuarantinedFiles.clear();
+
+    if (flywithlua::quarantineDir.empty()) {
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::path qPath(flywithlua::quarantineDir);
+    if (!std::filesystem::exists(qPath, ec) || !std::filesystem::is_directory(qPath, ec)) {
+        return;
+    }
+
+    for (auto it = std::filesystem::recursive_directory_iterator(
+             qPath, std::filesystem::directory_options::skip_permission_denied, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator();
+         it.increment(ec)) {
+        if (!it->is_regular_file(ec)) {
+            continue;
+        }
+        std::string ext = it->path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (ext == ".lua") {
+            std::filesystem::path rel = std::filesystem::relative(it->path(), qPath, ec);
+            if (!ec) {
+                gQuarantinedFiles.push_back(rel.generic_string());
+            } else {
+                gQuarantinedFiles.push_back(it->path().filename().string());
+            }
+        }
+    }
+    std::sort(gQuarantinedFiles.begin(), gQuarantinedFiles.end());
+}
+
+void SyncDeveloperModeMenu() {
+    if (flywithlua::FlyWithLuaMenuId != nullptr && flywithlua::DevModeCheckedPosition >= 0) {
+        XPLMCheckMenuItem(
+            flywithlua::FlyWithLuaMenuId,
+            flywithlua::DevModeCheckedPosition,
+            flywithlua::developer_mode != 0 ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Protected Lua REPL & Direct XPLM DataRef Inspector
+// ----------------------------------------------------------------------------
+
+bool LooksLikeDataRefPath(const std::string& expr) {
+    if (expr.empty() || expr.find('/') == std::string::npos) {
+        return false;
+    }
+    for (unsigned char c : expr) {
+        if (std::isspace(c) || c == '"' || c == '\'' || c == '(' || c == ')' ||
+            c == '=' || c == '+' || c == '*' || c == ';') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool TryInspectDataRef(const std::string& drName) {
+    XPLMDataRef dr = XPLMFindDataRef(drName.c_str());
+    if (dr == nullptr) {
+        return false;
+    }
+
+    XPLMDataTypeID types = XPLMGetDataRefTypes(dr);
+    bool writable = (XPLMCanWriteDataRef(dr) != 0);
+    std::ostringstream oss;
+    oss << drName << " [" << (writable ? "rw" : "ro") << "] = ";
+
+    bool first = true;
+    auto sep = [&]() {
+        if (!first) oss << " | ";
+        first = false;
+    };
+
+    if ((types & xplmType_Int) != 0) {
+        sep();
+        oss << "int(" << XPLMGetDatai(dr) << ")";
+    }
+    if ((types & xplmType_Float) != 0) {
+        sep();
+        oss << "float(" << std::setprecision(6) << XPLMGetDataf(dr) << ")";
+    }
+    if ((types & xplmType_Double) != 0) {
+        sep();
+        oss << "double(" << std::setprecision(9) << XPLMGetDatad(dr) << ")";
+    }
+    if ((types & xplmType_IntArray) != 0) {
+        int count = XPLMGetDatavi(dr, nullptr, 0, 0);
+        int show = std::min(count, 8);
+        std::vector<int> vals(static_cast<size_t>(std::max(show, 0)));
+        if (show > 0) {
+            XPLMGetDatavi(dr, vals.data(), 0, show);
+        }
+        sep();
+        oss << "int[" << count << "]={";
+        for (int i = 0; i < show; ++i) {
+            if (i > 0) oss << ", ";
+            oss << vals[static_cast<size_t>(i)];
+        }
+        if (count > show) oss << ", ...";
+        oss << "}";
+    }
+    if ((types & xplmType_FloatArray) != 0) {
+        int count = XPLMGetDatavf(dr, nullptr, 0, 0);
+        int show = std::min(count, 8);
+        std::vector<float> vals(static_cast<size_t>(std::max(show, 0)));
+        if (show > 0) {
+            XPLMGetDatavf(dr, vals.data(), 0, show);
+        }
+        sep();
+        oss << "float[" << count << "]={";
+        for (int i = 0; i < show; ++i) {
+            if (i > 0) oss << ", ";
+            oss << std::setprecision(5) << vals[static_cast<size_t>(i)];
+        }
+        if (count > show) oss << ", ...";
+        oss << "}";
+    }
+    if ((types & xplmType_Data) != 0) {
+        int count = XPLMGetDatab(dr, nullptr, 0, 0);
+        int show = std::min(count, 256);
+        std::vector<char> bytes(static_cast<size_t>(std::max(show, 0)) + 1, '\0');
+        if (show > 0) {
+            XPLMGetDatab(dr, bytes.data(), 0, show);
+        }
+        // Extract printable C-string prefix if present
+        std::string str;
+        bool printable = true;
+        for (int i = 0; i < show && bytes[static_cast<size_t>(i)] != '\0'; ++i) {
+            unsigned char ch = static_cast<unsigned char>(bytes[static_cast<size_t>(i)]);
+            if (ch < 32 || ch > 126) {
+                printable = false;
+                break;
+            }
+            str.push_back(static_cast<char>(ch));
+        }
+        sep();
+        if (printable) {
+            oss << "byte[" << count << "]=\"" << str << "\"";
+        } else {
+            oss << "byte[" << count << "]=<binary>";
+        }
+    }
+    if (first) {
+        oss << "<unknown type>";
+    }
+
+    AppendEntryInternal(oss.str(), LogSeverity::ReplOutput, false);
+    return true;
+}
+
+std::string FormatLuaValue(lua_State* L, int idx, int depth) {
+    int absIdx = (idx < 0) ? (lua_gettop(L) + idx + 1) : idx;
+    int t = lua_type(L, absIdx);
+    switch (t) {
+        case LUA_TNIL:
+            return "nil";
+        case LUA_TBOOLEAN:
+            return lua_toboolean(L, absIdx) ? "true" : "false";
+        case LUA_TNUMBER: {
+            double num = lua_tonumber(L, absIdx);
+            char buf[64];
+            if (std::floor(num) == num && std::fabs(num) < 1e15) {
+                std::snprintf(buf, sizeof(buf), "%.0f", num);
+            } else {
+                std::snprintf(buf, sizeof(buf), "%.10g", num);
+            }
+            return std::string(buf);
+        }
+        case LUA_TSTRING: {
+            size_t len = 0;
+            const char* s = lua_tolstring(L, absIdx, &len);
+            if (!s) return "\"\"";
+            if (depth == 0) {
+                return std::string(s, len);
+            }
+            std::string quoted = "\"";
+            for (size_t i = 0; i < len && i < 80; ++i) {
+                char c = s[i];
+                if (c == '\n') quoted += "\\n";
+                else if (c == '\r') quoted += "\\r";
+                else if (c == '\t') quoted += "\\t";
+                else if (c == '"') quoted += "\\\"";
+                else quoted.push_back(c);
+            }
+            if (len > 80) quoted += "...";
+            quoted += "\"";
+            return quoted;
+        }
+        case LUA_TTABLE: {
+            if (depth >= 1) {
+                char buf[64];
+                std::snprintf(buf, sizeof(buf), "table(%p)", lua_topointer(L, absIdx));
+                return std::string(buf);
+            }
+            std::ostringstream oss;
+            oss << "{ ";
+            constexpr int kMaxPreviewEntries = 24;
+            int shown = 0;
+            bool truncated = false;
+            lua_pushnil(L);
+            while (lua_next(L, absIdx) != 0) {
+                if (shown >= kMaxPreviewEntries) {
+                    truncated = true;
+                    lua_pop(L, 2);
+                    break;
+                }
+                if (shown > 0) {
+                    oss << ", ";
+                }
+                std::string kStr = FormatLuaValue(L, -2, depth + 1);
+                std::string vStr = FormatLuaValue(L, -1, depth + 1);
+                oss << kStr << "=" << vStr;
+                lua_pop(L, 1);
+                ++shown;
+            }
+            if (truncated) {
+                oss << ", ...";
+            }
+            oss << (shown > 0 ? " }" : "}");
+            return oss.str();
+        }
+        default: {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "%s(%p)", lua_typename(L, t), lua_topointer(L, absIdx));
+            return std::string(buf);
+        }
+    }
+}
+
+int ReplLuaPrintCapture(lua_State* L) {
+    int n = lua_gettop(L);
+    std::ostringstream oss;
+    lua_getglobal(L, "tostring");
+    for (int i = 1; i <= n; ++i) {
+        if (i > 1) {
+            oss << "\t";
+        }
+        lua_pushvalue(L, -1); // tostring
+        lua_pushvalue(L, i);
+        if (lua_pcall(L, 1, 1, 0) == 0) {
+            const char* s = lua_tostring(L, -1);
+            oss << (s ? s : "nil");
+        } else {
+            oss << "<tostring error>";
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1); // pop tostring
+    AppendMultilineInternal(oss.str(), LogSeverity::ReplOutput, false);
+    return 0;
+}
+
+int ReplTracebackHandler(lua_State* L) {
+    const char* msg = lua_tostring(L, 1);
+    if (!msg) {
+        if (luaL_callmeta(L, 1, "__tostring") && lua_type(L, -1) == LUA_TSTRING) {
+            return 1;
+        }
+        msg = "(error object is not a string)";
+    }
+    lua_getglobal(L, "debug");
+    if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "traceback");
+        if (lua_isfunction(L, -1)) {
+            lua_pushstring(L, msg);
+            lua_pushinteger(L, 2);
+            if (lua_pcall(L, 2, 1, 0) == 0) {
+                lua_remove(L, -2); // remove debug table
+                return 1;
+            }
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+    lua_pushstring(L, msg);
+    return 1;
+}
+
+void PrintReplHelp() {
+    AppendEntryInternal("REPL Commands & Shortcuts:", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  =<expr>         Evaluate & pretty-print a Lua expression (e.g. =SCREEN_WIDTH, =1+2)", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  =sim/...        Inspect any X-Plane DataRef directly (works even if Lua is halted)", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  <lua code>      Run any protected Lua statement (print() outputs directly here)", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  :reload         Reload all Lua scripts cleanly", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  :qt             List scripts currently in Scripts (Quarantine)/", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  :clear          Clear the console log buffer", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  :help           Show this help message", LogSeverity::ReplOutput, false);
+}
+
+void ExecuteReplCommand(const std::string& rawCmd) {
+    std::string cmd = Trim(rawCmd);
+    if (cmd.empty()) {
+        return;
+    }
+
+    AppendEntryInternal("> " + cmd, LogSeverity::ReplInput, false);
+
+    // Built-in meta-commands (work even if Lua is halted)
+    if (cmd == ":help" || cmd == "help" || cmd == "?") {
+        PrintReplHelp();
+        return;
+    }
+    if (cmd == ":clear") {
+        ClearEntriesInternal();
+        return;
+    }
+    if (cmd == ":reload") {
+        flywithlua::logMsg(logToDevCon, "FlyWithLua: User forced a script reload from Developer Console.");
+        flywithlua::first_pass = 0;
+        flywithlua::ReadAllScriptFiles();
+        RefreshQuarantinedFiles(true);
+        return;
+    }
+    if (cmd == ":qt") {
+        RefreshQuarantinedFiles(true);
+        if (gQuarantinedFiles.empty()) {
+            AppendEntryInternal("Scripts (Quarantine)/ is empty.", LogSeverity::ReplOutput, false);
+        } else {
+            AppendEntryInternal("Quarantined scripts (" + std::to_string(gQuarantinedFiles.size()) + "):", LogSeverity::Warning, false);
+            for (const auto& f : gQuarantinedFiles) {
+                AppendEntryInternal("  - " + f, LogSeverity::Warning, false);
+            }
+        }
+        return;
+    }
+
+    // Direct XPLM DataRef inspection shorthand: =sim/... (works even when Lua is halted)
+    bool explicitEval = (!cmd.empty() && cmd[0] == '=');
+    if (explicitEval) {
+        std::string rhs = Trim(cmd.substr(1));
+        if (LooksLikeDataRefPath(rhs)) {
+            if (TryInspectDataRef(rhs)) {
+                return;
+            }
+            AppendEntryInternal("DataRef not found: " + rhs, LogSeverity::Error, false);
+            return;
+        }
+    }
+
+    lua_State* L = flywithlua::FWLLua;
+    if (L == nullptr || !flywithlua::LuaIsRunning) {
+        AppendEntryInternal(
+            "Lua engine is currently HALTED. Click [Reload Scripts] or [Resume] first (or use =sim/... to inspect DataRefs).",
+            LogSeverity::Error, false);
+        return;
+    }
+
+    const int savedTop = lua_gettop(L);
+
+    // Temporarily capture global print() into this console for the duration of this REPL call
+    lua_getglobal(L, "print");
+    const int savedPrintIdx = lua_gettop(L);
+    lua_pushcfunction(L, ReplLuaPrintCapture);
+    lua_setglobal(L, "print");
+
+    // Suppress auto-open recursion during REPL execution
+    gSuppressAutoOpen = true;
+
+    // Compile: for `=expr`, always compile `return <expr>`. Otherwise try `return <cmd>`
+    // first so bare expressions like `SCREEN_WIDTH` print their value, falling back to statement mode.
+    int loadStatus = LUA_ERRSYNTAX;
+    if (explicitEval) {
+        std::string exprChunk = "return " + cmd.substr(1);
+        loadStatus = luaL_loadbuffer(L, exprChunk.c_str(), exprChunk.size(), "=REPL");
+    } else {
+        std::string exprChunk = "return " + cmd;
+        loadStatus = luaL_loadbuffer(L, exprChunk.c_str(), exprChunk.size(), "=REPL");
+        if (loadStatus != 0) {
+            lua_pop(L, 1); // pop expression syntax error
+            loadStatus = luaL_loadbuffer(L, cmd.c_str(), cmd.size(), "=REPL");
+        }
+    }
+
+    if (loadStatus != 0) {
+        const char* err = lua_tostring(L, -1);
+        AppendMultilineInternal(std::string("REPL Syntax Error: ") + (err ? err : "(unknown)"),
+                                LogSeverity::Error, false);
+    } else {
+        // Push traceback handler underneath compiled chunk
+        lua_pushcfunction(L, ReplTracebackHandler);
+        const int errHandlerIdx = lua_gettop(L) - 1;
+        lua_insert(L, errHandlerIdx);
+
+        const int callBase = lua_gettop(L) - 1; // index of chunk (results start here)
+        int callStatus = lua_pcall(L, 0, LUA_MULTRET, errHandlerIdx);
+        if (callStatus != 0) {
+            const char* err = lua_tostring(L, -1);
+            AppendMultilineInternal(std::string("REPL Error: ") + (err ? err : "(unknown)"),
+                                    LogSeverity::Error, false);
+        } else {
+            int nResults = lua_gettop(L) - callBase + 1;
+            if (nResults > 0) {
+                std::ostringstream oss;
+                oss << "=> ";
+                for (int i = 0; i < nResults; ++i) {
+                    if (i > 0) oss << ", ";
+                    oss << FormatLuaValue(L, callBase + i, 0);
+                }
+                AppendMultilineInternal(oss.str(), LogSeverity::ReplOutput, false);
+            }
+        }
+    }
+
+    gSuppressAutoOpen = false;
+
+    // Restore original global print() and exact Lua stack height
+    lua_pushvalue(L, savedPrintIdx);
+    lua_setglobal(L, "print");
+    lua_settop(L, savedTop);
+}
+
+// ----------------------------------------------------------------------------
+// Native C++ ImGui Developer Console Window
+// ----------------------------------------------------------------------------
+
+WindowGeometry MakeDefaultConsoleGeometry() {
+    int scrL = 0, scrT = 0, scrR = 1920, scrB = 1080;
+    ImgWindow::GetMainMonitorBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
+    int w = 900;
+    int h = 520;
+    int cx = (scrL + scrR) / 2;
+    int left = cx - w / 2;
+    int bottom = scrB + 80;
+    int top = bottom + h;
+    if (top > scrT - 60) {
+        top = scrT - 60;
+        bottom = top - h;
+    }
+    return WindowGeometry(left, top, left + w, bottom);
+}
+
+class FWLDevConsoleWindow : public ImgWindow {
+public:
+    FWLDevConsoleWindow()
+        : ImgWindow(
+              MakeDefaultConsoleGeometry(),
+              xplm_WindowDecorationRoundRectangle,
+              xplm_WindowLayerFloatingWindows,
+              flywithlua::imgui_mouse_cursors != 0) {
+        SetWindowTitle("FlyWithLua -- Developer Console & Lua REPL");
+        SetWindowResizingLimits(640, 320, 2400, 1600);
+        SetCaptureKeyboardOnMouseFocus(true);
+        SetVisible(true);
+    }
+
+    ~FWLDevConsoleWindow() override = default;
+
+    void SyncVR() {
+        moveForVR();
+    }
+
+protected:
+    ImGuiWindowFlags_ beforeBegin() override {
+        if (!mThemeApplied) {
+            ImGui::StyleColorsCharcoal();
+            mThemeApplied = true;
+        }
+        return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoCollapse);
+    }
+
+    void buildInterface() override {
+        ImFont* bodyFont = flywithlua::GetFontByName("Roboto-Regular-16");
+        if (!bodyFont) bodyFont = flywithlua::GetFontByName("Roboto-Regular");
+        if (!bodyFont) bodyFont = flywithlua::GetDefaultFont();
+
+        ImFont* monoFont = flywithlua::GetFontByName("RobotoMono-Regular-13");
+        if (!monoFont) monoFont = flywithlua::GetFontByName("RobotoMono-Regular-16");
+        if (!monoFont) monoFont = flywithlua::GetFontByName("RobotoMono-Regular");
+        if (!monoFont) monoFont = flywithlua::GetFontByName("ProggyForever");
+
+        if (bodyFont) {
+            ImGui::PushFont(bodyFont);
+        }
+
+        // Snapshot counts & check if new log lines arrived
+        size_t errCount = 0;
+        size_t warnCount = 0;
+        uint64_t gen = 0;
+        {
+            std::lock_guard<std::mutex> lock(gLogMutex);
+            errCount = gErrorCount;
+            warnCount = gWarningCount;
+            gen = gLogGeneration;
+        }
+        const bool logChanged = (gen != mLastSeenGen);
+        mLastSeenGen = gen;
+
+        // --------------------------------------------------------------------
+        // ROW 1: Engine Status, Reload/Stop/Resume, Quarantine Relief
+        // --------------------------------------------------------------------
+        if (flywithlua::LuaIsRunning) {
+            ImGui::Badge("LUA RUNNING", ImGui::ImGuiBadgeVariant_Success);
+        } else {
+            ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
+        }
+        ImGui::TimedTooltip::TextMD(
+            flywithlua::LuaIsRunning
+                ? "**Lua Engine Active:** Scripts are running normally."
+                : "**Lua Engine Halted:** Fix the error below, then click **Reload Scripts** to restart cleanly.");
+
+        ImGui::SameLine();
+        if (ImGui::ButtonLink("Reload Scripts")) {
+            gPendingAction = PendingAction::ReloadScripts;
+        }
+        ImGui::TimedTooltip::TextMD("**Reload All Lua Scripts**\n\nRestarts the Lua VM and reloads every script in `Scripts/`. Safe to click even when Lua is halted.");
+
+        ImGui::SameLine();
+        if (flywithlua::LuaIsRunning) {
+            if (ImGui::ButtonLink("Stop Lua")) {
+                gPendingAction = PendingAction::StopLua;
+            }
+            ImGui::TimedTooltip::TextMD("**Stop Lua Engine**\n\nPauses Lua script execution without unloading FlyWithLua.");
+        } else {
+            if (ImGui::ButtonLink("Resume")) {
+                gPendingAction = PendingAction::ResumeLua;
+            }
+            ImGui::TimedTooltip::TextMD("**Try to Resume Lua Engine**\n\nClears the Lua stack and sets `LuaIsRunning = true` without reloading scripts.");
+        }
+
+        ImGui::SameLine();
+        if (ImGui::ButtonLink("Debug File")) {
+            gPendingAction = PendingAction::WriteDebugFile;
+        }
+        ImGui::TimedTooltip::TextMD("**Write Debug File**\n\nWrites `FlyWithLua_Debug.txt` in your X-Plane root folder.");
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        bool noQuarantine = (flywithlua::developer_mode != 0);
+        if (ImGui::ToggleButton("No Quarantine", &noQuarantine)) {
+            flywithlua::developer_mode = noQuarantine ? 1 : 0;
+            SyncDeveloperModeMenu();
+            bool saved = flywithlua::scu::UpdatePrefInIniFile("DeveloperMode", noQuarantine ? "1" : "0");
+            AppendEntryInternal(
+                std::string("Developer Mode (No Quarantine) ") +
+                    (noQuarantine ? "ENABLED" : "DISABLED") +
+                    (saved ? " -- saved to fwl_prefs.ini." : " -- active for this session."),
+                LogSeverity::Info, false);
+        }
+        ImGui::TimedTooltip::TextMD(
+            "**Disable Moving Bad Scripts to Quarantine (`DeveloperMode`)**\n\n"
+            "When **ON**, FlyWithLua leaves broken scripts in `Scripts/` instead of moving them to `Scripts (Quarantine)/`, "
+            "so you can edit and hit **Reload Scripts** immediately.\n\n"
+            "*Automatically saved to `fwl_prefs.ini`.*");
+
+        ImGui::SameLine();
+        const size_t qtCount = gQuarantinedFiles.size();
+        char qtLabel[64];
+        if (qtCount > 0) {
+            std::snprintf(qtLabel, sizeof(qtLabel), "Return Quarantined (%zu)", qtCount);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.42f, 0.08f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.52f, 0.12f, 1.0f));
+        } else {
+            std::snprintf(qtLabel, sizeof(qtLabel), "Return Quarantined");
+        }
+        if (ImGui::ButtonLink(qtLabel)) {
+            gPendingAction = PendingAction::ReturnQuarantined;
+        }
+        if (qtCount > 0) {
+            ImGui::PopStyleColor(2);
+        }
+        {
+            std::ostringstream tip;
+            tip << "**Return Quarantined Scripts**\n\nMoves all `.lua` files from `Scripts (Quarantine)/` back into `Scripts/` and reloads.";
+            if (qtCount > 0) {
+                tip << "\n\n**Currently quarantined (" << qtCount << "):**";
+                const size_t showN = std::min(qtCount, static_cast<size_t>(10));
+                for (size_t i = 0; i < showN; ++i) {
+                    tip << "\n* `" << gQuarantinedFiles[i] << "`";
+                }
+                if (qtCount > showN) {
+                    tip << "\n* *...and " << (qtCount - showN) << " more*";
+                }
+            } else {
+                tip << "\n\n*(No scripts currently in Quarantine.)*";
+            }
+            ImGui::TimedTooltip::TextMD("%s", tip.str().c_str());
+        }
+
+        // --------------------------------------------------------------------
+        // ROW 2: Severity Filters, Search Box, Auto-Scroll, Auto-Open, Copy/Clear
+        // --------------------------------------------------------------------
+        char errLabel[48];
+        std::snprintf(errLabel, sizeof(errLabel), "Errors (%zu)##flt_err", errCount);
+        ImGui::CheckboxLink(errLabel, &mShowErrors);
+        ImGui::TimedTooltip::TextMD("Show or hide error lines (`FlyWithLua Error`, stack traces, REPL errors).");
+
+        ImGui::SameLine();
+        char warnLabel[48];
+        std::snprintf(warnLabel, sizeof(warnLabel), "Warnings (%zu)##flt_warn", warnCount);
+        ImGui::CheckboxLink(warnLabel, &mShowWarnings);
+        ImGui::TimedTooltip::TextMD("Show or hide warning & quarantine notices.");
+
+        ImGui::SameLine();
+        ImGui::CheckboxLink("Info##flt_info", &mShowInfo);
+        ImGui::TimedTooltip::TextMD("Show or hide informational log lines.");
+
+        ImGui::SameLine();
+        ImGui::CheckboxLink("REPL##flt_repl", &mShowRepl);
+        ImGui::TimedTooltip::TextMD("Show or hide interactive REPL inputs and outputs.");
+
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::InputTextWithHint("##DevConSearch", "Filter logs...", mSearchBuf, sizeof(mSearchBuf));
+        if (mSearchBuf[0] != '\0') {
+            ImGui::SameLine(0.0f, 3.0f);
+            if (ImGui::SmallButtonLink("x##ClearSearch")) {
+                mSearchBuf[0] = '\0';
+            }
+            ImGui::TimedTooltip::TextMD("Clear search filter.");
+        }
+
+        ImGui::SameLine();
+        ImGui::CheckboxLink("Auto-scroll", &mAutoScroll);
+        ImGui::TimedTooltip::TextMD("Keep the log pinned to the newest line as new messages arrive.");
+
+        ImGui::SameLine();
+        bool autoOpen = (flywithlua::dev_console_auto_open_on_error != 0);
+        if (ImGui::CheckboxLink("Auto-open on error", &autoOpen)) {
+            flywithlua::dev_console_auto_open_on_error = autoOpen ? 1 : 0;
+            flywithlua::scu::UpdatePrefInIniFile("DevConsoleAutoOpenOnError", autoOpen ? "1" : "0");
+        }
+        ImGui::TimedTooltip::TextMD(
+            "**Auto-Open Console on Lua Error**\n\n"
+            "Automatically pops open the Developer Console whenever a `FlyWithLua Error` occurs.\n\n"
+            "*Saved as `DevConsoleAutoOpenOnError` in `fwl_prefs.ini`.*");
+
+        // Build filtered snapshot + copyable text only when needed
+        std::vector<LogEntry> filtered;
+        {
+            std::lock_guard<std::mutex> lock(gLogMutex);
+            filtered.reserve(gEntries.size());
+            for (const auto& e : gEntries) {
+                if (e.severity == LogSeverity::Error && !mShowErrors) continue;
+                if (e.severity == LogSeverity::Warning && !mShowWarnings) continue;
+                if (e.severity == LogSeverity::Info && !mShowInfo) continue;
+                if ((e.severity == LogSeverity::ReplInput || e.severity == LogSeverity::ReplOutput) && !mShowRepl) continue;
+                if (mSearchBuf[0] != '\0' && !ContainsCaseInsensitive(e.text, mSearchBuf)) continue;
+                filtered.push_back(e);
+            }
+        }
+
+        // Right-aligned Copy Log & Clear buttons on Row 2 (or same line if space allows)
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+        std::string allFilteredText;
+        {
+            std::ostringstream oss;
+            for (const auto& e : filtered) {
+                oss << "[" << e.timestamp << "] " << e.text << "\n";
+            }
+            allFilteredText = oss.str();
+        }
+        ImGui::CopyButton("##DevConCopyLog", allFilteredText);
+        ImGui::TimedTooltip::TextMD("**Copy Filtered Log**\n\nCopies all currently visible log lines to the system clipboard.");
+
+        ImGui::SameLine();
+        if (ImGui::ButtonLink("Clear")) {
+            ClearEntriesInternal();
+        }
+        ImGui::TimedTooltip::TextMD("Clear the in-memory Developer Console buffer (does not affect `Log.txt`).");
+
+        ImGui::Separator();
+
+        // --------------------------------------------------------------------
+        // LOG VIEWPORT (Virtualized ImGuiListClipper in RobotoMono)
+        // --------------------------------------------------------------------
+        const float footerHeight = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 4.0f;
+        if (ImGui::BeginChild("##DevConLogRegion", ImVec2(0.0f, -footerHeight), true, ImGuiWindowFlags_HorizontalScrollbar)) {
+            if (monoFont) {
+                ImGui::PushFont(monoFont);
+            }
+
+            if (filtered.empty()) {
+                ImGui::TextDisabled("(No matching log entries -- type :help in the REPL below to get started)");
+            } else {
+                ImGuiListClipper clipper;
+                clipper.Begin(static_cast<int>(filtered.size()));
+                while (clipper.Step()) {
+                    for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                        const LogEntry& e = filtered[static_cast<size_t>(row)];
+                        ImVec4 col(0.86f, 0.88f, 0.90f, 1.0f);
+                        switch (e.severity) {
+                            case LogSeverity::Error:
+                                col = ImVec4(1.0f, 0.42f, 0.42f, 1.0f);
+                                break;
+                            case LogSeverity::Warning:
+                                col = ImVec4(1.0f, 0.80f, 0.30f, 1.0f);
+                                break;
+                            case LogSeverity::ReplInput:
+                                col = ImVec4(0.45f, 0.85f, 1.0f, 1.0f);
+                                break;
+                            case LogSeverity::ReplOutput:
+                                col = ImVec4(0.55f, 0.92f, 0.62f, 1.0f);
+                                break;
+                            case LogSeverity::Info:
+                            default:
+                                break;
+                        }
+
+                        ImGui::PushID(row);
+                        ImGui::TextDisabled("[%s]", e.timestamp.c_str());
+                        ImGui::SameLine(0.0f, 6.0f);
+                        ImGui::PushStyleColor(ImGuiCol_Text, col);
+                        if (ImGui::Selectable(e.text.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick)) {
+                            ImGui::SetClipboardText(e.text.c_str());
+                            mCopiedToastTimer = 1.5f;
+                        }
+                        ImGui::PopStyleColor();
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                        }
+                        ImGui::PopID();
+                    }
+                }
+            }
+
+            if (mAutoScroll && (logChanged || ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 8.0f)) {
+                ImGui::SetScrollHereY(1.0f);
+            }
+
+            if (monoFont) {
+                ImGui::PopFont();
+            }
+        }
+        ImGui::EndChild();
+
+        // --------------------------------------------------------------------
+        // BOTTOM DOCKED PROTECTED LUA REPL
+        // --------------------------------------------------------------------
+        ImGui::Separator();
+
+        if (mCopiedToastTimer > 0.0f) {
+            mCopiedToastTimer -= ImGui::GetIO().DeltaTime;
+        }
+
+        if (flywithlua::LuaIsRunning) {
+            ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "lua>");
+        } else {
+            ImGui::TextDisabled("halted>");
+        }
+        ImGui::SameLine();
+
+        const float runBtnWidth = 56.0f;
+        const float helpBtnWidth = 48.0f;
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const float inputWidth = std::max(140.0f, ImGui::GetContentRegionAvail().x - runBtnWidth - helpBtnWidth - spacing * 2.0f);
+
+        if (monoFont) {
+            ImGui::PushFont(monoFont);
+        }
+        ImGui::SetNextItemWidth(inputWidth);
+        if (mRefocusRepl) {
+            ImGui::SetKeyboardFocusHere();
+            mRefocusRepl = false;
+        }
+        bool submitted = ImGui::InputTextWithHint(
+            "##DevConReplInput",
+            "Lua code, =expr, =sim/... dataref, or :help (Up/Down for history)",
+            mReplBuf,
+            sizeof(mReplBuf),
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory,
+            &FWLDevConsoleWindow::ReplHistoryCallbackStub,
+            this);
+        if (monoFont) {
+            ImGui::PopFont();
+        }
+
+        ImGui::SameLine();
+        if (ImGui::ButtonLink("Run", ImVec2(runBtnWidth, 0.0f))) {
+            submitted = true;
+        }
+        ImGui::TimedTooltip::TextMD(
+            "**Run Protected Lua Command**\n\n"
+            "Executes via `lua_pcall` -- errors print in red and **never** halt Lua or quarantine scripts.");
+
+        ImGui::SameLine();
+        if (ImGui::ButtonLink("Help", ImVec2(helpBtnWidth, 0.0f))) {
+            PrintReplHelp();
+        }
+        ImGui::TimedTooltip::TextMD("Print REPL shortcuts (`=expr`, `=sim/...`, `:reload`, `:qt`, `:clear`) into the console.");
+
+        if (submitted) {
+            std::string cmd = Trim(mReplBuf);
+            if (!cmd.empty()) {
+                if (mHistory.empty() || mHistory.back() != cmd) {
+                    mHistory.push_back(cmd);
+                    if (mHistory.size() > kMaxReplHistory) {
+                        mHistory.erase(mHistory.begin());
+                    }
+                }
+                mHistoryPos = -1;
+                gPendingReplCommand = cmd;
+            }
+            mReplBuf[0] = '\0';
+            mRefocusRepl = true;
+        }
+
+        if (bodyFont) {
+            ImGui::PopFont();
+        }
+    }
+
+private:
+    static int ReplHistoryCallbackStub(ImGuiInputTextCallbackData* data) {
+        auto* self = static_cast<FWLDevConsoleWindow*>(data->UserData);
+        return self ? self->HandleReplHistory(data) : 0;
+    }
+
+    int HandleReplHistory(ImGuiInputTextCallbackData* data) {
+        if (data->EventFlag != ImGuiInputTextFlags_CallbackHistory || mHistory.empty()) {
+            return 0;
+        }
+        const int prevPos = mHistoryPos;
+        if (data->EventKey == ImGuiKey_UpArrow) {
+            if (mHistoryPos == -1) {
+                mHistoryPos = static_cast<int>(mHistory.size()) - 1;
+            } else if (mHistoryPos > 0) {
+                --mHistoryPos;
+            }
+        } else if (data->EventKey == ImGuiKey_DownArrow) {
+            if (mHistoryPos != -1) {
+                if (++mHistoryPos >= static_cast<int>(mHistory.size())) {
+                    mHistoryPos = -1;
+                }
+            }
+        }
+
+        if (prevPos != mHistoryPos) {
+            const char* text = (mHistoryPos >= 0) ? mHistory[static_cast<size_t>(mHistoryPos)].c_str() : "";
+            data->DeleteChars(0, data->BufTextLen);
+            data->InsertChars(0, text);
+        }
+        return 0;
+    }
+
+    bool mThemeApplied = false;
+    bool mShowErrors = true;
+    bool mShowWarnings = true;
+    bool mShowInfo = true;
+    bool mShowRepl = true;
+    bool mAutoScroll = true;
+    bool mRefocusRepl = false;
+    uint64_t mLastSeenGen = 0;
+    float mCopiedToastTimer = 0.0f;
+
+    char mSearchBuf[128] = {};
+    char mReplBuf[1024] = {};
+    std::vector<std::string> mHistory;
+    int mHistoryPos = -1;
+};
+
+std::shared_ptr<FWLDevConsoleWindow> gConsoleWindow;
+
+} // namespace
+
+// ----------------------------------------------------------------------------
+// Public API
+// ----------------------------------------------------------------------------
+
+void AppendLog(const std::string& message) {
+    LogSeverity sev = ClassifyMessage(message);
+    AppendMultilineInternal(message, sev, true);
+}
+
+void OnPluginEnable() {
+    gPendingAction = PendingAction::None;
+    gPendingReplCommand.clear();
+    gPendingAutoOpen = false;
+    gLastQuarantineScanTime = -100.0;
+    SyncMenuCheckmark();
+}
+
+void OpenWindow() {
+    if (!ImgWindow::sFontAtlas) {
+        return;
+    }
+    RefreshQuarantinedFiles(true);
+    if (!gConsoleWindow) {
+        ScopedRestoreImGuiContext restore;
+        gConsoleWindow = std::make_shared<FWLDevConsoleWindow>();
+    } else {
+        gConsoleWindow->SetVisible(true);
+        gConsoleWindow->BringWindowToFront();
+    }
+    SyncMenuCheckmark();
+}
+
+void CloseWindow() {
+    if (gConsoleWindow) {
+        gConsoleWindow->SetVisible(false);
+        gConsoleWindow.reset();
+    }
+    SyncMenuCheckmark();
+}
+
+void ToggleWindow() {
+    if (IsWindowOpen()) {
+        if (gConsoleWindow) {
+            gConsoleWindow->SetVisible(false);
+        }
+        SyncMenuCheckmark();
+    } else {
+        OpenWindow();
+    }
+}
+
+bool IsWindowOpen() {
+    return gConsoleWindow && gConsoleWindow->GetVisible();
+}
+
+void SyncMenuCheckmark() {
+    if (flywithlua::FlyWithLuaMenuId != nullptr && flywithlua::DevConsoleCheckedPosition >= 0) {
+        XPLMCheckMenuItem(
+            flywithlua::FlyWithLuaMenuId,
+            flywithlua::DevConsoleCheckedPosition,
+            IsWindowOpen() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    }
+}
+
+void OnFlightLoopTick() {
+    // Handle deferred auto-open on Lua error safely outside any ImGui draw callback
+    bool shouldAutoOpen = false;
+    {
+        std::lock_guard<std::mutex> lock(gLogMutex);
+        if (gPendingAutoOpen) {
+            shouldAutoOpen = true;
+            gPendingAutoOpen = false;
+        }
+    }
+    if (shouldAutoOpen && !IsWindowOpen()) {
+        OpenWindow();
+    }
+
+    // Execute deferred engine actions safely outside ImGui frame scope
+    if (gPendingAction != PendingAction::None) {
+        PendingAction act = gPendingAction;
+        gPendingAction = PendingAction::None;
+        switch (act) {
+            case PendingAction::ReloadScripts:
+                flywithlua::logMsg(logToDevCon, "FlyWithLua: User forced a script reload from Developer Console.");
+                flywithlua::first_pass = 0;
+                flywithlua::ReadAllScriptFiles();
+                RefreshQuarantinedFiles(true);
+                break;
+            case PendingAction::ReturnQuarantined:
+                flywithlua::ReadAllQuarantinedScriptFiles();
+                RefreshQuarantinedFiles(true);
+                break;
+            case PendingAction::WriteDebugFile:
+                flywithlua::DebugLua();
+                if (flywithlua::FWLLua != nullptr && flywithlua::LuaIsRunning) {
+                    luaL_dostring(flywithlua::FWLLua, "FLYWITHLUA_DEBUG()");
+                }
+                break;
+            case PendingAction::StopLua:
+                flywithlua::logMsg(logToDevCon, "FlyWithLua: Lua Engine stopped by user.");
+                flywithlua::LuaIsRunning = false;
+                break;
+            case PendingAction::ResumeLua:
+                flywithlua::DebugLua();
+                if (flywithlua::FWLLua != nullptr) {
+                    lua_settop(flywithlua::FWLLua, 0);
+                    flywithlua::LuaIsRunning = true;
+                    flywithlua::logMsg(logToDevCon, "FlyWithLua: Lua Engine resumed from Developer Console.");
+                }
+                break;
+            case PendingAction::None:
+                break;
+        }
+    }
+
+    // Execute deferred REPL command safely outside ImGui frame scope
+    if (!gPendingReplCommand.empty()) {
+        std::string cmd = std::move(gPendingReplCommand);
+        gPendingReplCommand.clear();
+        ExecuteReplCommand(cmd);
+    }
+
+    if (gConsoleWindow && gConsoleWindow->GetVisible()) {
+        RefreshQuarantinedFiles(false);
+        gConsoleWindow->SyncVR();
+    }
+
+    SyncMenuCheckmark();
+}
+
+} // namespace devcon
+} // namespace flywithlua

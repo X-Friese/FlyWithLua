@@ -37,6 +37,9 @@ void flywithlua::process_read_ini_file()
   // Do we want to enable developer mode?
   readOptionAsInt("DeveloperMode", &developer_mode);
 
+  // Do we want the Developer Console to auto-open on Lua errors?
+  readOptionAsInt("DevConsoleAutoOpenOnError", &dev_console_auto_open_on_error);
+
   // Do we want to enable verbose logging mode?
   readOptionAsInt("VerboseMode", &verbose_logging_mode);
 

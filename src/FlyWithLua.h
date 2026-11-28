@@ -58,6 +58,7 @@ extern int found_bad_function_script;
 extern void DebugLua();
 extern void process_read_ini_file();
 extern int developer_mode;
+extern int dev_console_auto_open_on_error;
 extern int verbose_logging_mode;
 extern int imgui_debug_popup;
 extern int imgui_mouse_cursors;
@@ -76,6 +77,7 @@ extern std::string imgui_custom_font2;
 extern std::string imgui_custom_font3;
 extern XPLMMenuID FlyWithLuaMenuId;
 extern int LuiGeeGuideCheckedPosition;
+extern int DevConsoleCheckedPosition;
 }
 
 #endif

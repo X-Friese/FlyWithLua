@@ -301,6 +301,7 @@
 #include "FloatingWindows/FWLIntegration.h"
 #include "FlyWithLuaImGui.h"
 #include "FWLSkunkCrafts.h"
+#include "FWLDevConsole.h"
 
 
 // include OpenAL
@@ -970,6 +971,7 @@ bool ReadPrefFile();
 // The user will be able to handle the plugin with commands
 XPLMCommandRef MyReloadScriptsCommand = nullptr;
 XPLMCommandRef MyToggleLuiGeeGuideCommand = nullptr;
+XPLMCommandRef MyToggleDevConsoleCommand = nullptr;
 
 int MyReloadScriptsCommandHandler(XPLMCommandRef inCommand,
                                   XPLMCommandPhase inPhase,
@@ -977,6 +979,9 @@ int MyReloadScriptsCommandHandler(XPLMCommandRef inCommand,
 int MyToggleLuiGeeGuideCommandHandler(XPLMCommandRef inCommand,
                                       XPLMCommandPhase inPhase,
                                       void* inRefcon);
+int MyToggleDevConsoleCommandHandler(XPLMCommandRef inCommand,
+                                     XPLMCommandPhase inPhase,
+                                     void* inRefcon);
 
 void initPluginDirectory(); // snagar
 
@@ -1079,6 +1084,7 @@ void FlyWithLuaMenuHandler(void*, void*);
 XPLMMenuID FlyWithLuaMenuId = nullptr;
 int        FlyWithLuaMenuItem;
 int        LuiGeeGuideCheckedPosition = -1;
+int        DevConsoleCheckedPosition = -1;
 
 XPLMMenuCheck DevMenuMode;
 int DevModeCheckedPosition = 10;
@@ -1098,6 +1104,7 @@ void send_delayed_quarantined_message();
 int found_bad_function_script = 0;
 
 int developer_mode = 0;
+int dev_console_auto_open_on_error = 0;
 int verbose_logging_mode = 0;
 int imgui_debug_popup = 0;
 int imgui_mouse_cursors = 1;
@@ -8082,6 +8089,10 @@ PLUGIN_API void XPluginDisable(void)
     {
         XPLMUnregisterCommandHandler(MyToggleLuiGeeGuideCommand, MyToggleLuiGeeGuideCommandHandler, 0, nullptr);
     }
+    if (MyToggleDevConsoleCommand != nullptr)
+    {
+        XPLMUnregisterCommandHandler(MyToggleDevConsoleCommand, MyToggleDevConsoleCommandHandler, 0, nullptr);
+    }
     XPLMUnregisterFlightLoopCallback(MyFastLoopCallback, nullptr);
     XPLMUnregisterFlightLoopCallback(MySlowLoopCallback, nullptr);
     XPLMUnregisterFlightLoopCallback(MyEveryFrameLoopCallback, nullptr);
@@ -8132,6 +8143,7 @@ PLUGIN_API int XPluginEnable(void)
     // The commands
     MyReloadScriptsCommand = XPLMCreateCommand("FlyWithLua/debugging/reload_scripts", "Reload all Lua script files.");
     MyToggleLuiGeeGuideCommand = XPLMCreateCommand("FlyWithLua/LuiGee/toggle_guide", "Toggle FlyWithLua LuiGee UX Guide window.");
+    MyToggleDevConsoleCommand = XPLMCreateCommand("FlyWithLua/dev_console/toggle", "Toggle FlyWithLua Developer Console & Lua REPL window.");
 
 
     // Now tell X-Plane about our commands
@@ -8141,6 +8153,10 @@ PLUGIN_API int XPluginEnable(void)
                                nullptr);                       // inRefcon.
     XPLMRegisterCommandHandler(MyToggleLuiGeeGuideCommand,
                                MyToggleLuiGeeGuideCommandHandler,
+                               0,
+                               nullptr);
+    XPLMRegisterCommandHandler(MyToggleDevConsoleCommand,
+                               MyToggleDevConsoleCommandHandler,
                                0,
                                nullptr);
 
@@ -8189,12 +8205,14 @@ PLUGIN_API int XPluginEnable(void)
     XPLMAppendMenuItem(FlyWithLuaMenuId, "Try to resume Lua engine (not recommended)", (void*) "Resume", 1);
     XPLMAppendMenuSeparator(FlyWithLuaMenuId);
     XPLMAppendMenuItem(FlyWithLuaMenuId, "Return all quarantined Lua scripts", (void*) "ReturnQt", 1);
-    XPLMAppendMenuItem(FlyWithLuaMenuId, "Disable moving bad scripts to Quarantine", (void*) "DevMode", 1);
+    DevModeCheckedPosition = XPLMAppendMenuItem(FlyWithLuaMenuId, "Disable moving bad scripts to Quarantine", (void*) "DevMode", 1);
     XPLMCheckMenuItem(FlyWithLuaMenuId, DevModeCheckedPosition, 1);
     XPLMAppendMenuSeparator(FlyWithLuaMenuId);
-    XPLMAppendMenuItem(FlyWithLuaMenuId, "Enable Verbose Logging Mode", (void*) "VerboseMode", 1);
+    VerboseModeCheckedPosition = XPLMAppendMenuItem(FlyWithLuaMenuId, "Enable Verbose Logging Mode", (void*) "VerboseMode", 1);
     XPLMCheckMenuItem(FlyWithLuaMenuId, VerboseModeCheckedPosition, 1);
     XPLMAppendMenuSeparator(FlyWithLuaMenuId);
+    DevConsoleCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Developer Console", MyToggleDevConsoleCommand);
+    XPLMCheckMenuItem(FlyWithLuaMenuId, DevConsoleCheckedPosition, xplm_Menu_Unchecked);
     LuiGeeGuideCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "LuiGee UX Guide", MyToggleLuiGeeGuideCommand);
     XPLMCheckMenuItem(FlyWithLuaMenuId, LuiGeeGuideCheckedPosition, xplm_Menu_Unchecked);
     XPLMAppendMenuItem(FlyWithLuaMenuId, "Check for FlyWithLua Updates...", (void*) "CheckUpdates", 1);
@@ -8242,6 +8260,7 @@ PLUGIN_API int XPluginEnable(void)
         logMsg(logToDevCon, "FlyWithLua Error: Unable to initialize the shared ImGui font atlas.");
     }
     scu::OnPluginEnable();
+    devcon::OnPluginEnable();
 
     // Starting the Lua engine
     /* use the default allocator. */
@@ -8898,6 +8917,8 @@ float MyEveryFrameLoopCallback(
         lua_setglobal(FWLLua, "LUA_MEMORY_USAGE_KB");
     }
 
+    devcon::OnFlightLoopTick();
+
     return -1;  // -1 will set callback to every frame
 }
 
@@ -8926,6 +8947,17 @@ int MyToggleLuiGeeGuideCommandHandler(XPLMCommandRef /*inCommand*/,
     if (inPhase == xplm_CommandBegin)
     {
         flwnd::ToggleBuiltInLuiGeeGuide();
+    }
+    return 0;
+}
+
+int MyToggleDevConsoleCommandHandler(XPLMCommandRef /*inCommand*/,
+                                     XPLMCommandPhase inPhase,
+                                     void* /*inRefcon*/)
+{
+    if (inPhase == xplm_CommandBegin)
+    {
+        devcon::ToggleWindow();
     }
     return 0;
 }
@@ -9046,6 +9078,9 @@ void logMsg(ELogType logType, std::string message)
     {
         logType = logToDevCon;
     }
+
+    // Mirror into the native C++ Developer Console ring buffer
+    devcon::AppendLog(message);
 
     //push message to DevCon
     if (logType == logToAll || (logType & logToDevCon) != 0)
