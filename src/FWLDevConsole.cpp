@@ -43,6 +43,86 @@ namespace {
 constexpr size_t kMaxLogEntries = 2500;
 constexpr size_t kMaxReplHistory = 100;
 constexpr double kQuarantineScanIntervalSec = 1.5;
+constexpr const char* kReplHistoryFilePath = "./Resources/plugins/FlyWithLua/dev_console_history.txt";
+
+std::string EscapeHistoryLine(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size() + 8);
+    for (char c : raw) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') continue;
+        else out.push_back(c);
+    }
+    return out;
+}
+
+std::string UnescapeHistoryLine(const std::string& escaped) {
+    std::string out;
+    out.reserve(escaped.size());
+    for (size_t i = 0; i < escaped.size(); ++i) {
+        if (escaped[i] == '\\' && i + 1 < escaped.size()) {
+            char next = escaped[i + 1];
+            if (next == 'n') {
+                out.push_back('\n');
+                ++i;
+                continue;
+            }
+            if (next == '\\') {
+                out.push_back('\\');
+                ++i;
+                continue;
+            }
+        }
+        out.push_back(escaped[i]);
+    }
+    return out;
+}
+
+std::string CollapseNewlinesToSpaces(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    bool prevSpace = false;
+    for (char c : s) {
+        if (c == '\n' || c == '\r') {
+            if (!prevSpace) {
+                out.push_back(' ');
+                prevSpace = true;
+            }
+        } else {
+            out.push_back(c);
+            prevSpace = (c == ' ');
+        }
+    }
+    return out;
+}
+
+void LoadReplHistoryFromDisk(std::vector<std::string>& history) {
+    history.clear();
+    std::ifstream ifs(kReplHistoryFilePath, std::ios::in);
+    if (!ifs) return;
+    std::string line;
+    while (std::getline(ifs, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::string decoded = UnescapeHistoryLine(line);
+        if (!decoded.empty()) {
+            history.push_back(std::move(decoded));
+            if (history.size() > kMaxReplHistory) {
+                history.erase(history.begin());
+            }
+        }
+    }
+}
+
+void SaveReplHistoryToDisk(const std::vector<std::string>& history) {
+    std::ofstream ofs(kReplHistoryFilePath, std::ios::out | std::ios::trunc);
+    if (!ofs) return;
+    for (const auto& item : history) {
+        if (!item.empty()) {
+            ofs << EscapeHistoryLine(item) << "\n";
+        }
+    }
+}
 
 enum class LogSeverity {
     Info = 0,
@@ -676,6 +756,7 @@ public:
         if (!wrapPref.empty()) {
             mWrapLines = (std::atoi(wrapPref.c_str()) != 0);
         }
+        LoadReplHistoryFromDisk(mHistory);
         SetVisible(true);
     }
 
@@ -699,8 +780,7 @@ protected:
             ImGui::StyleColorsCharcoal();
             mThemeApplied = true;
         }
-        flywithlua::ApplyWindowChromeStyle(*this, mChromeState);
-        return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoCollapse);
+        return flywithlua::ApplyWindowChromeStyle(*this, mChromeState);
     }
 
     void buildInterface() override {
@@ -727,14 +807,6 @@ protected:
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
 
-        // Measure Row 3 high-level "Auto-open on error" animated ToggleButton width
-        float autoOpenEstW = 158.0f;
-        if (smallFont) {
-            ImGui::PushFont(smallFont);
-            autoOpenEstW = ImGui::CalcTextSize("Auto-open on error").x + 50.0f;
-            ImGui::PopFont();
-        }
-
         if (!flywithlua::BeginWindowChromeBody(
                 *this,
                 mChromeState,
@@ -760,8 +832,7 @@ protected:
                         "**Auto-Open Console on Lua Error**\n\n"
                         "Automatically pops open the Developer Console whenever a `FlyWithLua Error` occurs.\n\n"
                         "*Saved as `DevConsoleAutoOpenOnError` in `fwl_prefs.ini`.*");
-                },
-                autoOpenEstW)) {
+                })) {
             flywithlua::EndWindowChromeBody();
             if (bodyFont) ImGui::PopFont();
             return;
@@ -1168,6 +1239,7 @@ protected:
                     if (mHistory.size() > kMaxReplHistory) {
                         mHistory.erase(mHistory.begin());
                     }
+                    SaveReplHistoryToDisk(mHistory);
                 }
                 mHistoryPos = -1;
                 gPendingReplCommand = cmd;
@@ -1209,9 +1281,12 @@ private:
         }
 
         if (prevPos != mHistoryPos) {
-            const char* text = (mHistoryPos >= 0) ? mHistory[static_cast<size_t>(mHistoryPos)].c_str() : "";
+            std::string text;
+            if (mHistoryPos >= 0) {
+                text = CollapseNewlinesToSpaces(mHistory[static_cast<size_t>(mHistoryPos)]);
+            }
             data->DeleteChars(0, data->BufTextLen);
-            data->InsertChars(0, text);
+            data->InsertChars(0, text.c_str());
         }
         return 0;
     }

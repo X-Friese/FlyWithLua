@@ -113,8 +113,7 @@ protected:
             ImGui::StyleColorsCharcoal();
             mThemeApplied = true;
         }
-        flywithlua::ApplyWindowChromeStyle(*this, mChromeState);
-        return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoCollapse);
+        return flywithlua::ApplyWindowChromeStyle(*this, mChromeState);
     }
 
     void buildInterface() override {

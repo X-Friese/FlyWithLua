@@ -157,11 +157,35 @@ inline void SaveWindowGeometryNow(const char* idPrefix, FWLWindowChromeState& st
     flywithlua::scu::UpdatePrefInIniFile(std::string(idPrefix) + "Rect", buf);
 }
 
+// Draw crisp vector X-Plane-style Pop-Out (overlapping window) / Pop-In (dock back) glyph
+inline void DrawPopOutGlyph(ImDrawList* dl, const ImVec2& pMin, const ImVec2& pMax, ImU32 col, bool isPoppedOut) {
+    const float cx = 0.5f * (pMin.x + pMax.x);
+    const float cy = 0.5f * (pMin.y + pMax.y);
+    const float s = std::min(pMax.x - pMin.x, pMax.y - pMin.y) * 0.34f;
+    if (!isPoppedOut) {
+        // Two overlapping window rectangles (classic X-Plane pop-out icon)
+        dl->AddRect(ImVec2(cx - s * 1.05f, cy - s * 0.45f), ImVec2(cx + s * 0.45f, cy + s * 1.05f), col, 1.0f, 0, 1.25f);
+        dl->AddRectFilled(ImVec2(cx - s * 0.35f, cy - s * 1.05f), ImVec2(cx + s * 1.15f, cy + s * 0.45f), IM_COL32(34, 37, 43, 220), 1.0f);
+        dl->AddRect(ImVec2(cx - s * 0.35f, cy - s * 1.05f), ImVec2(cx + s * 1.15f, cy + s * 0.45f), col, 1.0f, 0, 1.25f);
+        dl->AddLine(ImVec2(cx - s * 0.35f, cy - s * 0.65f), ImVec2(cx + s * 1.15f, cy - s * 0.65f), col, 1.25f);
+    } else {
+        // Dock-in: box with inward bottom-left arrow
+        dl->AddRect(ImVec2(cx - s * 1.05f, cy - s * 1.05f), ImVec2(cx + s * 1.05f, cy + s * 1.05f), col, 1.0f, 0, 1.25f);
+        dl->AddLine(ImVec2(cx + s * 0.65f, cy - s * 0.65f), ImVec2(cx - s * 0.45f, cy + s * 0.45f), col, 1.4f);
+        dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx + s * 0.20f, cy + s * 0.45f), col, 1.4f);
+        dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx - s * 0.45f, cy - s * 0.20f), col, 1.4f);
+    }
+}
+
 // Call from ImgWindow::beforeBegin()
-inline void ApplyWindowChromeStyle(ImgWindow& wnd, const FWLWindowChromeState& state) {
+inline ImGuiWindowFlags_ ApplyWindowChromeStyle(ImgWindow& wnd, const FWLWindowChromeState& state) {
     ImGuiStyle& st = ImGui::GetStyle();
     st.WindowRounding = 5.0f;
     st.WindowBorderSize = 1.0f;
+    st.FrameBorderSize = 1.0f;
+    st.Colors[ImGuiCol_Border] = ImVec4(0.46f, 0.50f, 0.58f, 0.65f);
+    st.Colors[ImGuiCol_FrameBg] = ImVec4(0.18f, 0.20f, 0.25f, 0.85f);
+    st.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.24f, 0.27f, 0.33f, 0.92f);
     const bool glassActive = state.transparentHud && wnd.IsSelfDecorated() && !wnd.IsPoppedOut();
     if (glassActive) {
         st.Colors[ImGuiCol_WindowBg].w = state.hudOpacity;
@@ -174,6 +198,11 @@ inline void ApplyWindowChromeStyle(ImgWindow& wnd, const FWLWindowChromeState& s
         st.Colors[ImGuiCol_TitleBg].w = 1.0f;
         st.Colors[ImGuiCol_TitleBgActive].w = 1.0f;
     }
+    // Fixed 1-page-app outer chrome: NEVER allow outer scrollbars or outer wheel scroll
+    return static_cast<ImGuiWindowFlags_>(
+        ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoScrollbar |
+        ImGuiWindowFlags_NoScrollWithMouse);
 }
 
 // Call from OnFlightLoopTick() outside ImGui draw callbacks
@@ -213,16 +242,15 @@ inline void ProcessPendingWindowChromeActions(const char* idPrefix, ImgWindow& w
 }
 
 // Renders the 3-tier self-decorated chrome prototype:
-//   Row 1 (~20px): [X] Close | Subtle full-width left-drag bar | [Pop Out]
+//   Row 1 (~18px): [X] Close | Perfectly aligned full-width drag bar | [Pop-Out icon]
 //   Row 2:         Bold Title + inline status (left) | Zoom controls (right)
-//   Row 3:         Subtitle (left) | Glass HUD toggle & Opacity slider (right)
+//   Row 3:         Subtitle + optional "| toggle" (left) | Glass HUD & Opacity (right)
 inline bool BeginWindowChromeBody(
     ImgWindow& wnd,
     FWLWindowChromeState& state,
     const FWLWindowChromeConfig& cfg,
     const std::function<void()>& drawTitleSuffix = nullptr,
-    const std::function<void()>& drawRow3BeforeGlass = nullptr,
-    float row3BeforeGlassEstWidth = 0.0f)
+    const std::function<void()>& drawRow3AfterSubtitle = nullptr)
 {
     LoadWindowChromePrefs(cfg.idPrefix, state, wnd);
 
@@ -233,21 +261,23 @@ inline bool BeginWindowChromeBody(
     const float winW = ImGui::GetWindowWidth();
     const float winH = ImGui::GetWindowHeight();
     const float padX = inSimSelfResizable ? 12.0f : 8.0f;
-    const float padBot = inSimSelfResizable ? 6.0f : 4.0f;
+    // Account for outer WindowPadding.y so bodyStartY + innerSize.y + WindowPadding.y <= winH (0px overflow!)
+    const float outerPadY = ImGui::GetStyle().WindowPadding.y;
+    const float padBot = std::max(inSimSelfResizable ? 10.0f : 6.0f, outerPadY + 2.0f);
     const float topBarY = inSimSelfResizable ? 6.0f : 4.0f;
-    const float topBarH = 20.0f;
+    const float barItemH = 18.0f;
 
     ImGui::PushID(cfg.idPrefix);
 
     // ------------------------------------------------------------------------
-    // ROW 1: Half-height dedicated full-width drag bar with [X] & [Pop Out]
+    // ROW 1: Half-height dedicated full-width drag bar with [X] & Pop-Out icon
     // ------------------------------------------------------------------------
     if (showDragBar) {
         const ImVec2 winPos = ImGui::GetWindowPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
 
         const float closeW = 22.0f;
-        const float popW = cfg.showPopOut ? 64.0f : 0.0f;
+        const float popW = cfg.showPopOut ? 22.0f : 0.0f;
 
         // Close [X] button (far left)
         ImGui::SetCursorPos(ImVec2(padX, topBarY));
@@ -255,7 +285,7 @@ inline bool BeginWindowChromeBody(
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.80f, 0.24f, 0.24f, 0.92f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.65f, 0.16f, 0.16f, 1.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 1.0f));
-        if (ImGui::ButtonLink("X##ChromeClose", ImVec2(closeW, topBarH - 2.0f))) {
+        if (ImGui::ButtonLink("X##ChromeClose", ImVec2(closeW, barItemH))) {
             SaveWindowGeometryNow(cfg.idPrefix, state, wnd);
             wnd.SetVisible(false);
         }
@@ -263,37 +293,43 @@ inline bool BeginWindowChromeBody(
         ImGui::PopStyleColor(3);
         ImGui::TimedTooltip::TextMD("Close window.");
 
-        // Pop-Out button (far right)
+        // Pop-Out icon button (far right, symmetrical 22x18 with [X])
         if (cfg.showPopOut) {
             ImGui::SetCursorPos(ImVec2(std::max(padX + closeW + 24.0f, winW - padX - popW), topBarY));
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f));
-            if (ImGui::ButtonLink("Pop Out##ChromePop", ImVec2(popW, topBarH - 2.0f))) {
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+            if (ImGui::ButtonLink("##ChromePop", ImVec2(popW, barItemH))) {
                 state.pendingPositionMode = xplm_WindowPopOut;
             }
+            const ImVec2 btnMin = ImGui::GetItemRectMin();
+            const ImVec2 btnMax = ImGui::GetItemRectMax();
+            const bool popHov = ImGui::IsItemHovered();
+            DrawPopOutGlyph(dl, btnMin, btnMax,
+                            popHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 225, 232, 220),
+                            false);
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
-            ImGui::TimedTooltip::TextMD("Pop out into a separate OS desktop window.");
+            ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
         }
 
-        // Unobstructed full-width drag zone between [X] and [Pop Out]
+        // Unobstructed full-width drag zone between [X] and [Pop Out], aligned to exact same y & height!
         const int dragL = static_cast<int>(padX + closeW + 6.0f);
         const int dragR = static_cast<int>(std::max(static_cast<float>(dragL + 24),
                                                     winW - padX - (cfg.showPopOut ? (popW + 6.0f) : 0.0f)));
         const int dragT = static_cast<int>(topBarY);
-        const int dragB = static_cast<int>(topBarY + topBarH);
+        const int dragB = static_cast<int>(topBarY + barItemH);
         wnd.SetWindowDragArea(dragL, dragT, dragR, dragB);
 
-        const ImVec2 stripMin(winPos.x + static_cast<float>(dragL), winPos.y + static_cast<float>(dragT));
-        const ImVec2 stripMax(winPos.x + static_cast<float>(dragR), winPos.y + static_cast<float>(dragB));
+        const ImVec2 stripMin(winPos.x + static_cast<float>(dragL), winPos.y + topBarY);
+        const ImVec2 stripMax(winPos.x + static_cast<float>(dragR), winPos.y + topBarY + barItemH);
         const bool dragHovered = ImGui::IsMouseHoveringRect(stripMin, stripMax) && !wnd.IsWindowMoving();
         const bool dragActive = wnd.IsWindowMoving();
 
-        // Subtle drag bar track + centered grip pill (~50% softer baseline, brighter on hover/drag)
+        // Subtle drag bar track + centered grip pill aligned flush with [X] and Pop-Out icon
         dl->AddRectFilled(
-            ImVec2(stripMin.x, stripMin.y + 1.0f),
-            ImVec2(stripMax.x, stripMax.y - 1.0f),
+            stripMin,
+            stripMax,
             (dragHovered || dragActive) ? IM_COL32(255, 255, 255, 16) : IM_COL32(255, 255, 255, 5),
             3.0f);
         const float midX = 0.5f * (stripMin.x + stripMax.x);
@@ -317,8 +353,8 @@ inline bool BeginWindowChromeBody(
         wnd.ClearWindowDragArea();
     }
 
-    // Inset inner body cleanly below Row 1 so content never fights resize borders
-    const float bodyStartY = showDragBar ? (topBarY + topBarH + 4.0f) : 6.0f;
+    // Inset inner body cleanly below Row 1 so content never fights resize borders or overflows winH
+    const float bodyStartY = showDragBar ? (topBarY + barItemH + 5.0f) : 6.0f;
     ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
     const ImVec2 innerSize(
         std::max(120.0f, winW - padX * 2.0f),
@@ -357,8 +393,8 @@ inline bool BeginWindowChromeBody(
             const float zoomBlockW = cfg.showZoom
                                          ? (lblW + 5.0f + btnSz + 3.0f + sliderW + 3.0f + btnSz + 3.0f + btnSz)
                                          : 0.0f;
-            const float dockBlockW = showDock ? (ImGui::CalcTextSize("Dock in Sim").x + 12.0f) : 0.0f;
-            const float totalRightW = zoomBlockW + dockBlockW + (cfg.showZoom && showDock ? 8.0f : 0.0f);
+            const float dockBlockW = showDock ? (btnSz + 4.0f) : 0.0f;
+            const float totalRightW = zoomBlockW + dockBlockW + (cfg.showZoom && showDock ? 6.0f : 0.0f);
             float rx = ImGui::GetWindowContentRegionMax().x - totalRightW;
             if (rx > ImGui::GetCursorPosX() + 10.0f) {
                 ImGui::SameLine(rx);
@@ -423,11 +459,14 @@ inline bool BeginWindowChromeBody(
             }
 
             if (showDock) {
-                if (cfg.showZoom) ImGui::SameLine(0.0f, 8.0f);
-                if (ImGui::ButtonLink("Dock in Sim##ChromeDock")) {
+                if (cfg.showZoom) ImGui::SameLine(0.0f, 6.0f);
+                if (ImGui::ButtonLink("##ChromeDock", ImVec2(btnSz + 4.0f, btnSz))) {
                     state.pendingPositionMode = xplm_WindowPositionFree;
                 }
-                ImGui::TimedTooltip::TextMD("Return this window inside the X-Plane viewport.");
+                DrawPopOutGlyph(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                ImGui::IsItemHovered() ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 225, 232, 220),
+                                true);
+                ImGui::TimedTooltip::TextMD("**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
             }
 
             ImGui::PopStyleVar();
@@ -435,12 +474,12 @@ inline bool BeginWindowChromeBody(
         }
 
         // --------------------------------------------------------------------
-        // ROW 3: Subtitle (left) | Optional high-level toggle + Glass HUD (right)
+        // ROW 3: Subtitle + "| toggle" (left) | Glass HUD & Opacity (right)
         // --------------------------------------------------------------------
         const bool hasSubtitle = (cfg.subtitle && cfg.subtitle[0] != '\0');
         const bool showGlassControls = cfg.showGlass && wnd.IsSelfDecorated() && !wnd.IsPoppedOut();
-        const bool hasRow3Prefix = static_cast<bool>(drawRow3BeforeGlass);
-        if (hasSubtitle || hasRow3Prefix || showGlassControls) {
+        const bool hasAfterSub = static_cast<bool>(drawRow3AfterSubtitle);
+        if (hasSubtitle || hasAfterSub || showGlassControls) {
             if (smallFont) ImGui::PushFont(smallFont);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
 
@@ -448,51 +487,47 @@ inline bool BeginWindowChromeBody(
             if (hasSubtitle) {
                 ImGui::TextDisabled("%s", cfg.subtitle);
             }
-            if (hasRow3Prefix || showGlassControls) {
-                const float glassLabelW = ImGui::CalcTextSize("Glass").x + ImGui::GetFrameHeight() + 6.0f;
-                const float glassBlockW = showGlassControls
-                                              ? (glassLabelW + (state.transparentHud ? (6.0f + 74.0f) : 0.0f))
-                                              : 0.0f;
-                const float prefixBlockW = hasRow3Prefix ? row3BeforeGlassEstWidth : 0.0f;
-                const float gapW = (hasRow3Prefix && showGlassControls) ? 12.0f : 0.0f;
-                const float totalR3W = prefixBlockW + gapW + glassBlockW;
-
-                float rx = ImGui::GetWindowContentRegionMax().x - totalR3W;
+            if (hasAfterSub) {
                 if (hasSubtitle) {
-                    if (rx > ImGui::GetCursorPosX() + 10.0f) {
+                    ImGui::SameLine(0.0f, 8.0f);
+                    ImGui::TextDisabled("|");
+                    ImGui::SameLine(0.0f, 8.0f);
+                }
+                drawRow3AfterSubtitle();
+            }
+            if (showGlassControls) {
+                const float glassLabelW = ImGui::CalcTextSize("Glass").x + ImGui::GetFrameHeight() + 6.0f;
+                const float glassBlockW = glassLabelW + (state.transparentHud ? (6.0f + 74.0f) : 0.0f);
+                const float leftEndX = (hasSubtitle || hasAfterSub)
+                                           ? (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x)
+                                           : 0.0f;
+                float rx = ImGui::GetWindowContentRegionMax().x - glassBlockW;
+                if (hasSubtitle || hasAfterSub) {
+                    if (rx > leftEndX + 10.0f) {
                         ImGui::SameLine(rx);
                     } else {
-                        ImGui::SameLine();
+                        ImGui::SameLine(0.0f, 10.0f);
                     }
                 } else if (rx > 0.0f) {
                     ImGui::SetCursorPosX(rx);
                 }
 
-                if (hasRow3Prefix) {
-                    drawRow3BeforeGlass();
-                    if (showGlassControls) {
-                        ImGui::SameLine(0.0f, gapW);
-                    }
+                if (ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud)) {
+                    flywithlua::scu::UpdatePrefInIniFile(
+                        std::string(cfg.idPrefix) + "Glass", state.transparentHud ? "1" : "0");
                 }
-
-                if (showGlassControls) {
-                    if (ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud)) {
+                ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay. Saved automatically.");
+                if (state.transparentHud) {
+                    ImGui::SameLine(0.0f, 6.0f);
+                    int pct = static_cast<int>(std::lround(state.hudOpacity * 100.0f));
+                    int newPct = pct;
+                    ImGui::SetNextItemWidth(74.0f);
+                    if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 5.0f)) {
+                        state.hudOpacity = static_cast<float>(newPct) / 100.0f;
                         flywithlua::scu::UpdatePrefInIniFile(
-                            std::string(cfg.idPrefix) + "Glass", state.transparentHud ? "1" : "0");
+                            std::string(cfg.idPrefix) + "Opacity", std::to_string(newPct));
                     }
-                    ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay. Saved automatically.");
-                    if (state.transparentHud) {
-                        ImGui::SameLine(0.0f, 6.0f);
-                        int pct = static_cast<int>(std::lround(state.hudOpacity * 100.0f));
-                        int newPct = pct;
-                        ImGui::SetNextItemWidth(74.0f);
-                        if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 5.0f)) {
-                            state.hudOpacity = static_cast<float>(newPct) / 100.0f;
-                            flywithlua::scu::UpdatePrefInIniFile(
-                                std::string(cfg.idPrefix) + "Opacity", std::to_string(newPct));
-                        }
-                        ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%%-95%%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency. Saved automatically.");
-                    }
+                    ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%%-95%%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency. Saved automatically.");
                 }
             }
 
