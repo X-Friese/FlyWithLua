@@ -303,14 +303,24 @@ static void DefaultMarkdownLinkCallback(ImGui::MarkdownLinkCallbackData data) {
 }
 
 static void FWLMarkdownTooltipCallback(ImGui::MarkdownTooltipCallbackData data) {
-    if (!data.linkData.link || data.linkData.linkLength <= 0) return;
-    std::string link(data.linkData.link, (size_t)data.linkData.linkLength);
-    ImGuiID id = ImGui::GetID(link.c_str());
+    std::string link;
+    if (data.linkData.link && data.linkData.linkLength > 0) {
+        link.assign(data.linkData.link, (size_t)data.linkData.linkLength);
+    }
     if (data.linkData.isImage) {
-        ImGui::MarkdownDetail::ShowMarkdownTooltip(id, true, link.c_str());
+        std::string alt;
+        if (data.linkData.text && data.linkData.textLength > 0) {
+            alt.assign(data.linkData.text, (size_t)data.linkData.textLength);
+        }
+        const std::string& tip = !alt.empty() ? alt : link;
+        if (tip.empty()) return;
+        ImGuiID id = ImGui::GetID(!link.empty() ? link.c_str() : "##md_img_tip");
+        ImGui::MarkdownDetail::ShowMarkdownTooltip(id, true, tip.c_str());
     } else {
+        if (link.empty()) return;
+        ImGuiID id = ImGui::GetID(link.c_str());
         std::string tip;
-        if (!link.empty() && link[0] == '#') {
+        if (link[0] == '#') {
             tip = "**Jump to Section**\n\n`" + link + "`";
         } else if (link.rfind("file:", 0) == 0 || link.rfind("local:", 0) == 0 || link.find(".pdf") != std::string::npos) {
             tip = "**Open Document**\n\n`" + link + "`";
