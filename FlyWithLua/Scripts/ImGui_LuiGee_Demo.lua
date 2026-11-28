@@ -1342,7 +1342,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 imgui.SameLine()
                 imgui.Icon("plane", 16, "#5dade2", "Aircraft vector glyph (click to pin/dismiss tooltip)")
                 imgui.SameLine()
-                imgui.Icon("compass", 16, "#48c9b0", "Heading / Navigation glyph")
+                imgui.Icon("search", 16, "#48c9b0", "Search / Find vector glyph")
                 imgui.SameLine()
                 imgui.Icon("gear", 16, nil, "Settings / Systems glyph")
                 imgui.SameLine()
@@ -1798,7 +1798,7 @@ imgui.MD.Text("Status: <pill icon=live_radar color=#3498db>ONLINE</pill>")
                         imgui.SameLine()
                         local launch_showcase = false
                         if imgui.ButtonIcon then
-                            launch_showcase = imgui.ButtonIcon("Open ImGee 8-Tab C++ Showcase", "compass")
+                            launch_showcase = imgui.ButtonIcon("Open ImGee 8-Tab C++ Showcase", "star")
                         else
                             launch_showcase = imgui.Button("Open ImGee 8-Tab C++ Showcase")
                         end
