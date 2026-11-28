@@ -222,9 +222,8 @@ protected:
         }
         ImGui::TimedTooltip::TextMD(
             "**Legacy `FlyWithLua Macros` Menu Pagination (`MaxMacrosPerMenu`)**\n\n"
-            "When your script count exceeds this limit, FlyWithLua forks sibling `FlyWithLua Macros (1-N)`, "
-            "`FlyWithLua Macros (N+1-...)` menus right inside `Plugins -> FlyWithLua` so nothing clips off the bottom "
-            "or cascades off the right edge.\n\n"
+            "When your script count exceeds this limit, FlyWithLua groups extra items into balanced 1-level-deep "
+            "`More Macros (...)` submenus at the **top** of `FlyWithLua Macros` so nothing clips off the bottom of the screen.\n\n"
             "* **Auto (-1):** Automatically sizes from your main monitor height in boxels and reflows on resize / UI-scale change\n"
             "* **5-40:** Fixed items per menu page (updates immediately)\n"
             "* **0 (Flat):** Disable pagination\n"

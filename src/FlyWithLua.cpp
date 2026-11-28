@@ -2972,7 +2972,7 @@ static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC)
     }
 }
 
-static void AppendForkedMacroPages(bool isATC, int pageSize)
+static void BuildMacrosSubmenuInside(bool isATC, int pageSize)
 {
     std::vector<int> indices;
     for (int i = 0; i <= MacroTableLastElement; ++i)
@@ -2985,52 +2985,72 @@ static void AppendForkedMacroPages(bool isATC, int pageSize)
 
     auto& menuList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
     const char* baseTitle = isATC ? "FlyWithLua ATC" : "FlyWithLua Macros";
-    const int total = static_cast<int>(indices.size());
+    int itemIdx = XPLMAppendMenuItem(FlyWithLuaMenuId, baseTitle, (void*) "None", 1);
+    XPLMMenuID rootMenu = XPLMCreateMenu(baseTitle, FlyWithLuaMenuId, itemIdx, MacroMenuHandler, nullptr);
+    if (rootMenu == nullptr)
+    {
+        return;
+    }
+    menuList.push_back(rootMenu);
+    if (isATC) ATCMenuId = rootMenu;
+    else MacroMenuId = rootMenu;
 
+    // Pin the searchable Macros Browser at item #0 of FlyWithLua Macros so it
+    // clearly headlines the structured Macros menu and is always above the fold.
+    if (!isATC && MyToggleMacroBrowserCommand != nullptr)
+    {
+        XPLMAppendMenuItemWithCommand(rootMenu, "Browse / Search All Macros...", MyToggleMacroBrowserCommand);
+        if (!indices.empty())
+        {
+            XPLMAppendMenuSeparator(rootMenu);
+        }
+    }
+
+    const int total = static_cast<int>(indices.size());
     if (pageSize <= 0 || total <= pageSize)
     {
-        int itemIdx = XPLMAppendMenuItem(FlyWithLuaMenuId, baseTitle, (void*) "None", 1);
-        XPLMMenuID subMenu = XPLMCreateMenu(baseTitle, FlyWithLuaMenuId, itemIdx, MacroMenuHandler, nullptr);
-        if (subMenu != nullptr)
+        for (int idx : indices)
         {
-            menuList.push_back(subMenu);
-            if (isATC) ATCMenuId = subMenu;
-            else MacroMenuId = subMenu;
-            for (int idx : indices)
-            {
-                AppendSingleMacroToMenu(subMenu, idx, isATC);
-            }
+            AppendSingleMacroToMenu(rootMenu, idx, isATC);
         }
         return;
     }
 
-    // 3-column fork directly inside FlyWithLua's main menu:
-    //   FlyWithLua Macros (1-12)  >
-    //   FlyWithLua Macros (13-23) >
-    // Balance pages evenly so we never create a 1-item orphan like "(17-17)"
-    // and every page stays comfortably shorter than the max height.
+    // Overflow inside FlyWithLua Macros:
+    //   Browse / Search All Macros...
+    //   -----------------------------
+    //   More Macros (13-24)  >
+    //   More Macros (25-35)  >
+    //   -----------------------------
+    //   [Macro 1 .. Macro 12]
+    // Balance pages evenly so there are no awkward 1-item orphans like "(17-17)".
     const int numPages = (total + pageSize - 1) / pageSize;
     const int balancedSize = (total + numPages - 1) / numPages;
-    for (int start = 0; start < total; start += balancedSize)
+
+    for (int start = balancedSize; start < total; start += balancedSize)
     {
         int end = std::min(start + balancedSize, total);
         char label[64];
-        std::snprintf(label, sizeof(label), "%s (%d-%d)", baseTitle, start + 1, end);
-        int itemIdx = XPLMAppendMenuItem(FlyWithLuaMenuId, label, (void*) "None", 1);
-        XPLMMenuID subMenu = XPLMCreateMenu(label, FlyWithLuaMenuId, itemIdx, MacroMenuHandler, nullptr);
+        std::snprintf(label, sizeof(label), "%s (%d-%d)",
+                      isATC ? "More ATC" : "More Macros",
+                      start + 1, end);
+        int subIdx = XPLMAppendMenuItem(rootMenu, label, nullptr, 0);
+        XPLMMenuID subMenu = XPLMCreateMenu(label, rootMenu, subIdx, MacroMenuHandler, nullptr);
         if (subMenu != nullptr)
         {
             menuList.push_back(subMenu);
-            if (start == 0)
-            {
-                if (isATC) ATCMenuId = subMenu;
-                else MacroMenuId = subMenu;
-            }
             for (int k = start; k < end; ++k)
             {
                 AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC);
             }
         }
+    }
+
+    XPLMAppendMenuSeparator(rootMenu);
+
+    for (int k = 0; k < balancedSize && k < total; ++k)
+    {
+        AppendSingleMacroToMenu(rootMenu, indices[static_cast<std::size_t>(k)], isATC);
     }
 }
 
@@ -3050,12 +3070,8 @@ void RebuildAllMacroMenus()
     XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Reload all Lua script files", MyReloadScriptsCommand);
     XPLMAppendMenuSeparator(FlyWithLuaMenuId);
 
-    if (MyToggleMacroBrowserCommand != nullptr)
-    {
-        XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Browse / Search All Macros...", MyToggleMacroBrowserCommand);
-    }
-    AppendForkedMacroPages(false, pageSize);
-    AppendForkedMacroPages(true, pageSize);
+    BuildMacrosSubmenuInside(false, pageSize);
+    BuildMacrosSubmenuInside(true, pageSize);
 
     // Diagnostic & engine items
     XPLMAppendMenuSeparator(FlyWithLuaMenuId);
