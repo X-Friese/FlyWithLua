@@ -1067,6 +1067,8 @@ FlyWithLua provides comprehensive alias coverage matching both standard Dear ImG
 | **Register Style Tag** | `imgui.RegisterStyleTag` | `imgui.register_style_tag` | `imgui.Markdown.RegisterStyleTag` | `imgui.RegisterMarkdownStyleTag` |
 | **Register Tag Alias** | `imgui.RegisterTagAlias` | `imgui.register_tag_alias` | `imgui.Markdown.RegisterTagAlias` | `imgui.RegisterMarkdownTagAlias` |
 | **Register Tag (Smart)**| `imgui.RegisterTag` | `imgui.register_tag` | `imgui.Markdown.RegisterTag` | `imgui.RegisterMarkdownTag` |
+| **Modifier Keys Query** | `imgui.GetModifierKeys` | `imgui.get_modifier_keys` | -- | -- |
+| **Toolkit Versions** | `imgui.IMGEE_VERSION` | `imgui.IMGEE_VERSION_NUM` | `imgui.IMGWINDOW_VERSION` | `imgui.IMGWINDOW_VERSION_NUM` |
 
 ---
 
