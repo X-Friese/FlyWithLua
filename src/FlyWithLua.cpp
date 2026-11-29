@@ -981,6 +981,7 @@ bool ReadPrefFile();
 XPLMCommandRef MyReloadScriptsCommand = nullptr;
 XPLMCommandRef MyToggleLuiGeeGuideCommand = nullptr;
 XPLMCommandRef MyToggleDevConsoleCommand = nullptr;
+XPLMCommandRef MyOpenDevConsolePromptCommand = nullptr;
 XPLMCommandRef MyToggleMacroBrowserCommand = nullptr;
 
 int MyReloadScriptsCommandHandler(XPLMCommandRef inCommand,
@@ -992,6 +993,9 @@ int MyToggleLuiGeeGuideCommandHandler(XPLMCommandRef inCommand,
 int MyToggleDevConsoleCommandHandler(XPLMCommandRef inCommand,
                                      XPLMCommandPhase inPhase,
                                      void* inRefcon);
+int MyOpenDevConsolePromptCommandHandler(XPLMCommandRef inCommand,
+                                         XPLMCommandPhase inPhase,
+                                         void* inRefcon);
 int MyToggleMacroBrowserCommandHandler(XPLMCommandRef inCommand,
                                        XPLMCommandPhase inPhase,
                                        void* inRefcon);
@@ -1328,8 +1332,6 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
     // get time before execution
     clock_t time_start = clock();
 
-    char buffer[LONGSTRING] = {"Lua stopped!"};
-
     // reload the scenery when triggered by flag and reactivate Lua system
     if (WeNeedToReloadTheScenery)
     {
@@ -1340,62 +1342,9 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
     // is Lua running?
     if (!LuaIsRunning)
     {
-
-        float ColorWanted[] = {1.0, 0.0, 0.0};         // RGB Red
-        XPLMGetScreenSize(&LAST_SCREEN_WIDTH, &LAST_SCREEN_HIGHT);
-        XPLMDrawString(ColorWanted, LAST_SCREEN_WIDTH - 100, LAST_SCREEN_HIGHT - 10, buffer, nullptr,
-                       xplmFont_Proportional);
-        int StackSize    = lua_gettop(FWLLua);
-        int NUMBER_OF_CR = 0;
-        if (StackSize > 0)
-        {
-            for (auto i = 1; i <= StackSize; i++)
-            {
-                if (lua_isstring(FWLLua, i))
-                {
-                    // get the string from the stack
-                    strncpy(buffer, lua_tostring(FWLLua, i), sizeof(buffer));
-
-#if LIN
-                    if (!fwlLinuxGlutEnsureReady())
-                    {
-                        float GreenColor[] = {0.0f, 1.0f, 0.0f};
-                        char* lineStart = buffer;
-                        while (lineStart && *lineStart != '\0')
-                        {
-                            char* nl = strchr(lineStart, '\n');
-                            if (nl)
-                                *nl = '\0';
-                            XPLMDrawString(GreenColor, 20, LAST_SCREEN_HIGHT - 20 * i - 15 * NUMBER_OF_CR - 20,
-                                           lineStart, nullptr, xplmFont_Proportional);
-                            if (!nl)
-                                break;
-                            ++NUMBER_OF_CR;
-                            lineStart = nl + 1;
-                        }
-                        continue;
-                    }
-#endif
-
-                    // set color and position to OpenGL
-                    XPLMSetGraphicsState(0, 0, 0, 0, 0, 0, 0);
-                    glColor4f(0.0, 1.0, 0.0, 1.0);
-                    glRasterPos2f(20, LAST_SCREEN_HIGHT - 20 * i - 15 * NUMBER_OF_CR - 20);
-
-                    // print each letter using a GLUT loop
-                    for (char c : buffer)
-                    {
-                        if (c == '\n')
-                        {
-                            glRasterPos2f(20, LAST_SCREEN_HIGHT - 20 * i - 15 * ++NUMBER_OF_CR - 20);
-                        } else
-                        {
-                            glutBitmapCharacter(GLUT_BITMAP_HELVETICA_12, c);
-                        }
-                    }
-                }
-            }
-        }
+        // Legacy red "Lua stopped!" and green GLUT windscreen stack smear removed:
+        // halt diagnostics & recovery controls are now presented cleanly in the
+        // native FlyWithLua Developer Console window.
         return 1;
     }
 
@@ -8466,6 +8415,10 @@ PLUGIN_API void XPluginDisable(void)
     {
         XPLMUnregisterCommandHandler(MyToggleDevConsoleCommand, MyToggleDevConsoleCommandHandler, 0, nullptr);
     }
+    if (MyOpenDevConsolePromptCommand != nullptr)
+    {
+        XPLMUnregisterCommandHandler(MyOpenDevConsolePromptCommand, MyOpenDevConsolePromptCommandHandler, 0, nullptr);
+    }
     if (MyToggleMacroBrowserCommand != nullptr)
     {
         XPLMUnregisterCommandHandler(MyToggleMacroBrowserCommand, MyToggleMacroBrowserCommandHandler, 0, nullptr);
@@ -8521,6 +8474,7 @@ PLUGIN_API int XPluginEnable(void)
     MyReloadScriptsCommand = XPLMCreateCommand("FlyWithLua/debugging/reload_scripts", "Reload all Lua script files.");
     MyToggleLuiGeeGuideCommand = XPLMCreateCommand("FlyWithLua/LuiGee/toggle_guide", "Toggle FlyWithLua LuiGee UX Guide window.");
     MyToggleDevConsoleCommand = XPLMCreateCommand("FlyWithLua/dev_console/toggle", "Toggle FlyWithLua Developer Console window.");
+    MyOpenDevConsolePromptCommand = XPLMCreateCommand("FlyWithLua/dev_console/open_prompt", "Open FlyWithLua Developer Console and focus Lua prompt.");
     MyToggleMacroBrowserCommand = XPLMCreateCommand("FlyWithLua/macros/browse", "Open searchable FlyWithLua Macros Browser window.");
 
 
@@ -8535,6 +8489,10 @@ PLUGIN_API int XPluginEnable(void)
                                nullptr);
     XPLMRegisterCommandHandler(MyToggleDevConsoleCommand,
                                MyToggleDevConsoleCommandHandler,
+                               0,
+                               nullptr);
+    XPLMRegisterCommandHandler(MyOpenDevConsolePromptCommand,
+                               MyOpenDevConsolePromptCommandHandler,
                                0,
                                nullptr);
     XPLMRegisterCommandHandler(MyToggleMacroBrowserCommand,
@@ -8886,6 +8844,12 @@ float MyFastLoopCallback(
         }
         DebugLua();
         luaL_dostring(FWLLua, "FLYWITHLUA_DEBUG()");
+        // Replace the legacy windscreen crash smear by opening the native Developer Console
+        // automatically whenever Lua halts with a crash/error (or Developer Mode / Auto-open is active)
+        if (dev_console_auto_open_on_error != 0 || developer_mode != 0 || StackSize > 0)
+        {
+            devcon::OpenWindow();
+        }
     }
 
     // get time after execution
@@ -9320,6 +9284,17 @@ int MyToggleDevConsoleCommandHandler(XPLMCommandRef /*inCommand*/,
     return 0;
 }
 
+int MyOpenDevConsolePromptCommandHandler(XPLMCommandRef /*inCommand*/,
+                                         XPLMCommandPhase inPhase,
+                                         void* /*inRefcon*/)
+{
+    if (inPhase == xplm_CommandBegin)
+    {
+        devcon::OpenWindowAndFocusPrompt();
+    }
+    return 0;
+}
+
 int MyToggleMacroBrowserCommandHandler(XPLMCommandRef /*inCommand*/,
                                        XPLMCommandPhase inPhase,
                                        void* /*inRefcon*/)
@@ -9385,11 +9360,17 @@ void FlyWithLuaMenuHandler(void* /*mRef*/, void* iRef)
         {
             XPLMCheckMenuItem(FlyWithLuaMenuId, DevModeCheckedPosition, 1);
             developer_mode = 0;
+            scu::UpdatePrefInIniFile("DeveloperMode", "0");
         }
         else
         {
             XPLMCheckMenuItem(FlyWithLuaMenuId, DevModeCheckedPosition, 2);
             developer_mode = 1;
+            scu::UpdatePrefInIniFile("DeveloperMode", "1");
+            // When enabling Developer Mode via Plugins menu, open the Developer Console
+            // immediately and enable auto-open on error so developers see live errors & quarantine controls.
+            dev_console_auto_open_on_error = 1;
+            devcon::OpenWindow();
         }
         return;
     }

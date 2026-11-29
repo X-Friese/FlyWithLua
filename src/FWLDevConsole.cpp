@@ -881,6 +881,10 @@ public:
         flywithlua::SaveWindowGeometryNow("DevCon", mChromeState, *this);
     }
 
+    void FocusPromptOnNextFrame() {
+        mRefocusRepl = true;
+    }
+
 protected:
     ImGuiWindowFlags_ beforeBegin() override {
         if (!mThemeApplied) {
@@ -1777,6 +1781,13 @@ void OpenWindow() {
         gConsoleWindow->BringWindowToFront();
     }
     SyncMenuCheckmark();
+}
+
+void OpenWindowAndFocusPrompt() {
+    OpenWindow();
+    if (gConsoleWindow) {
+        gConsoleWindow->FocusPromptOnNextFrame();
+    }
 }
 
 void CloseWindow() {

@@ -21,6 +21,7 @@ void OnFlightLoopTick();
 
 // Open, close, or toggle the native C++ Developer Console & Lua REPL window.
 void OpenWindow();
+void OpenWindowAndFocusPrompt();
 void CloseWindow();
 void ToggleWindow();
 bool IsWindowOpen();
