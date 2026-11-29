@@ -7559,12 +7559,45 @@ bool ReadScriptFile(const char* FileNameToRead, bool isSubfolder)
             logMsg(logToDevCon, std::string("FlyWithLua Error: Can't open script file: ").append(FileNameToRead));
             return false;
         }
-        std::string buffer = "local SCRIPT_DIRECTORY = SCRIPT_DIRECTORY; local CURRENT_SCRIPT_DIRECTORY = CURRENT_SCRIPT_DIRECTORY; " +
-                             std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        std::string chunkName = std::string("@") + FileNameToRead;
-        if (luaL_loadbuffer(FWLLua, buffer.data(), buffer.size(), chunkName.c_str()) || lua_pcall(FWLLua, 0, LUA_MULTRET, 0))
+        std::string rawContents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        file.close();
+
+        // Precompiled Lua/LuaJIT bytecode starts with ESC (0x1B) -- never prepend Lua source text to it
+        if (!rawContents.empty() && static_cast<unsigned char>(rawContents[0]) == 0x1B)
         {
-            loadResult = 1;
+            loadResult = luaL_dofile(FWLLua, FileNameToRead);
+        }
+        else
+        {
+            std::size_t offset = 0;
+            // Match luaL_loadfile() behavior: strip UTF-8 BOM (EF BB BF) before prepending local bindings
+            if (rawContents.size() >= 3 &&
+                static_cast<unsigned char>(rawContents[0]) == 0xEF &&
+                static_cast<unsigned char>(rawContents[1]) == 0xBB &&
+                static_cast<unsigned char>(rawContents[2]) == 0xBF)
+            {
+                offset = 3;
+            }
+            // Match luaL_loadfile() behavior: skip leading Unix #! shebang up to (not past) '\n'
+            // so Lua error line numbers stay 100% aligned with the original script file
+            if (offset < rawContents.size() && rawContents[offset] == '#')
+            {
+                std::size_t nl = rawContents.find('\n', offset);
+                offset = (nl != std::string::npos) ? nl : rawContents.size();
+            }
+
+            static constexpr const char* kSubfolderPrefix =
+                "local SCRIPT_DIRECTORY = SCRIPT_DIRECTORY; local CURRENT_SCRIPT_DIRECTORY = CURRENT_SCRIPT_DIRECTORY; ";
+            std::string buffer;
+            buffer.reserve(std::strlen(kSubfolderPrefix) + (rawContents.size() - offset));
+            buffer.append(kSubfolderPrefix);
+            buffer.append(rawContents, offset, std::string::npos);
+
+            std::string chunkName = std::string("@") + FileNameToRead;
+            if (luaL_loadbuffer(FWLLua, buffer.data(), buffer.size(), chunkName.c_str()) || lua_pcall(FWLLua, 0, LUA_MULTRET, 0))
+            {
+                loadResult = 1;
+            }
         }
     }
     else
@@ -7574,8 +7607,16 @@ bool ReadScriptFile(const char* FileNameToRead, bool isSubfolder)
 
     if (loadResult != 0)
     {
+        if (lua_gettop(FWLLua) > 0 && lua_isstring(FWLLua, -1))
+        {
+            const char* luaErr = lua_tostring(FWLLua, -1);
+            if (luaErr && luaErr[0] != '\0')
+            {
+                logMsg(logToDevCon, std::string("FlyWithLua Error: ").append(luaErr));
+            }
+        }
         logMsg(logToDevCon,
-               std::string("FlyWithLua Error: CopyDataRefsToLua() failed, can't execute script file: ").append(FileNameToRead));
+               std::string("FlyWithLua Error: Can't execute script file: ").append(FileNameToRead));
         return false;
     }
     CopyDataRefsToXPlane();
