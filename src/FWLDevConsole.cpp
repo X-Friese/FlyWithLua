@@ -1,5 +1,6 @@
 #include "FWLDevConsole.h"
 
+#include "FWLMacroBrowser.h"
 #include "FlyWithLua.h"
 #include "FlyWithLuaImGui.h"
 #include "FWLSkunkCrafts.h"
@@ -363,8 +364,41 @@ bool LooksLikeDataRefPath(const std::string& expr) {
     return true;
 }
 
-bool TryInspectDataRef(const std::string& drName) {
+bool SplitDataRefIndex(const std::string& expr, std::string& outBase, int& outIndex) {
+    outBase = expr;
+    outIndex = -1;
+    if (expr.size() < 4 || expr.back() != ']') {
+        return false;
+    }
+    const size_t openPos = expr.rfind('[');
+    if (openPos == std::string::npos || openPos == 0 || openPos + 1 >= expr.size() - 1) {
+        return false;
+    }
+    for (size_t i = openPos + 1; i < expr.size() - 1; ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(expr[i]))) {
+            return false;
+        }
+    }
+    outBase = expr.substr(0, openPos);
+    outIndex = std::atoi(expr.c_str() + openPos + 1);
+    return true;
+}
+
+bool TryInspectDataRef(const std::string& rawExpr) {
+    std::string drName = rawExpr;
+    int arrayIndex = -1;
     XPLMDataRef dr = XPLMFindDataRef(drName.c_str());
+    if (dr == nullptr) {
+        std::string baseName;
+        int parsedIdx = -1;
+        if (SplitDataRefIndex(rawExpr, baseName, parsedIdx)) {
+            dr = XPLMFindDataRef(baseName.c_str());
+            if (dr != nullptr) {
+                drName = baseName;
+                arrayIndex = parsedIdx;
+            }
+        }
+    }
     if (dr == nullptr) {
         return false;
     }
@@ -372,13 +406,67 @@ bool TryInspectDataRef(const std::string& drName) {
     XPLMDataTypeID types = XPLMGetDataRefTypes(dr);
     bool writable = (XPLMCanWriteDataRef(dr) != 0);
     std::ostringstream oss;
-    oss << drName << " [" << (writable ? "rw" : "ro") << "] = ";
+    oss << drName;
+    if (arrayIndex >= 0) {
+        oss << "[" << arrayIndex << "]";
+    }
+    oss << " [" << (writable ? "rw" : "ro") << "] = ";
 
     bool first = true;
     auto sep = [&]() {
         if (!first) oss << " | ";
         first = false;
     };
+
+    if (arrayIndex >= 0) {
+        bool handledArray = false;
+        if ((types & xplmType_IntArray) != 0) {
+            handledArray = true;
+            int count = XPLMGetDatavi(dr, nullptr, 0, 0);
+            sep();
+            if (arrayIndex < count) {
+                int val = 0;
+                XPLMGetDatavi(dr, &val, arrayIndex, 1);
+                oss << "int(" << val << ") [len=" << count << "]";
+            } else {
+                oss << "<index " << arrayIndex << " out of range; len=" << count << ">";
+            }
+        }
+        if ((types & xplmType_FloatArray) != 0) {
+            handledArray = true;
+            int count = XPLMGetDatavf(dr, nullptr, 0, 0);
+            sep();
+            if (arrayIndex < count) {
+                float val = 0.0f;
+                XPLMGetDatavf(dr, &val, arrayIndex, 1);
+                oss << "float(" << std::setprecision(6) << val << ") [len=" << count << "]";
+            } else {
+                oss << "<index " << arrayIndex << " out of range; len=" << count << ">";
+            }
+        }
+        if ((types & xplmType_Data) != 0) {
+            handledArray = true;
+            int count = XPLMGetDatab(dr, nullptr, 0, 0);
+            sep();
+            if (arrayIndex < count) {
+                unsigned char b = 0;
+                XPLMGetDatab(dr, &b, arrayIndex, 1);
+                char hexBuf[16];
+                std::snprintf(hexBuf, sizeof(hexBuf), "0x%02X", static_cast<unsigned int>(b));
+                oss << "byte(" << static_cast<int>(b) << " / " << hexBuf;
+                if (b >= 32 && b <= 126) {
+                    oss << " '" << static_cast<char>(b) << "'";
+                }
+                oss << ") [len=" << count << "]";
+            } else {
+                oss << "<index " << arrayIndex << " out of range; len=" << count << ">";
+            }
+        }
+        if (handledArray) {
+            AppendEntryInternal(oss.str(), LogSeverity::ReplOutput, false);
+            return true;
+        }
+    }
 
     if ((types & xplmType_Int) != 0) {
         sep();
@@ -451,6 +539,9 @@ bool TryInspectDataRef(const std::string& drName) {
     }
     if (first) {
         oss << "<unknown type>";
+    }
+    if (arrayIndex >= 0) {
+        oss << " (scalar; ignored [" << arrayIndex << "])";
     }
 
     AppendEntryInternal(oss.str(), LogSeverity::ReplOutput, false);
@@ -588,7 +679,7 @@ int ReplTracebackHandler(lua_State* L) {
 void PrintReplHelp() {
     AppendEntryInternal("Interactive Lua Prompt Commands & Shortcuts:", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  =<expr>         Evaluate & pretty-print a Lua expression (e.g. =SCREEN_WIDTH, =1+2)", LogSeverity::ReplOutput, false);
-    AppendEntryInternal("  sim/...         Inspect any X-Plane DataRef directly (with or without leading =; works even if Lua is halted)", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  path/to/dr[i]   Inspect any DataRef or array element (with or without =; works even if Lua is halted)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  <lua code>      Run any protected Lua statement (print() outputs directly here)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :reload         Reload all Lua scripts cleanly", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :qt             List scripts currently in Scripts (Quarantine)/", LogSeverity::ReplOutput, false);
@@ -850,6 +941,14 @@ protected:
                         "**Auto-Open Console on Lua Error**\n\n"
                         "Automatically pops open the Developer Console whenever a `FlyWithLua Error` occurs.\n\n"
                         "*Saved as `DevConsoleAutoOpenOnError` in `fwl_prefs.ini`.*");
+
+                    ImGui::SameLine(0.0f, 8.0f);
+                    ImGui::TextDisabled("|");
+                    ImGui::SameLine(0.0f, 8.0f);
+                    if (ImGui::ButtonLink("Macros##DevConOpenMacros")) {
+                        flywithlua::macrobrowser::OpenWindow();
+                    }
+                    ImGui::TimedTooltip::TextMD("Open or focus the **FlyWithLua Macros** window.");
                 })) {
             flywithlua::EndWindowChromeBody();
             if (bodyFont) ImGui::PopFont();
@@ -1050,16 +1149,19 @@ protected:
             char copyVisibleLabel[32];
             if (hasSelection) {
                 std::snprintf(copyVisibleLabel, sizeof(copyVisibleLabel), "Copy (%zu)", selectedCount);
+            } else if (!filtered.empty()) {
+                std::snprintf(copyVisibleLabel, sizeof(copyVisibleLabel), "Copy All (%zu)", filtered.size());
             } else {
                 std::snprintf(copyVisibleLabel, sizeof(copyVisibleLabel), "Copy All");
             }
 
-            // Center pair: [Copy All / Copy (N)] [Clear] (fixed width accommodates "Copied!" with zero twitch)
+            // Center pair: [Copy All (N) / Copy (N)] [Clear] (stable min width avoids twitching as log counts grow)
             const float copyScale = (fontSz > 0.0f) ? (fontSz / 14.0f) : 1.0f;
             const float iconW = 10.0f * copyScale;
             const float iconGap = 4.0f * copyScale;
+            const float minSteadyLabelW = std::max(ImGui::CalcTextSize("Copy All (99)").x, ImGui::CalcTextSize("Copied!").x);
             const float copyW = iconW + iconGap +
-                                std::max(ImGui::CalcTextSize(copyVisibleLabel).x, ImGui::CalcTextSize("Copied!").x) +
+                                std::max(ImGui::CalcTextSize(copyVisibleLabel).x, minSteadyLabelW) +
                                 std::max(14.0f * copyScale, st.FramePadding.x * 2.0f);
             const float copyH = ImGui::GetFrameHeight();
             const float clearW = ImGui::CalcTextSize("Clear").x + st.FramePadding.x * 2.0f;
@@ -1333,6 +1435,9 @@ protected:
                     ImGui::EndTable();
                 }
             } else {
+                // Match the exact same crisp blue selection & subtle hover highlight used in Wrap ON mode
+                ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.22f, 0.43f, 0.73f, 0.48f));
+                ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.22f, 0.43f, 0.73f, 0.65f));
                 ImGuiListClipper clipper;
                 clipper.Begin(filteredCount);
                 while (clipper.Step()) {
@@ -1342,17 +1447,21 @@ protected:
                         ImGui::PushID(row);
                         ImGui::TextDisabled("[%s]", e.timestamp.c_str());
                         ImGui::SameLine(0.0f, 6.0f);
+                        ImGui::PushStyleColor(
+                            ImGuiCol_HeaderHovered,
+                            isSelected ? ImVec4(0.26f, 0.49f, 0.80f, 0.58f) : ImVec4(1.0f, 1.0f, 1.0f, 0.09f));
                         ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
                         if (ImGui::Selectable(e.text.c_str(), isSelected, ImGuiSelectableFlags_AllowDoubleClick)) {
                             handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
                         }
-                        ImGui::PopStyleColor();
+                        ImGui::PopStyleColor(2);
                         if (ImGui::IsItemHovered()) {
                             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                         }
                         ImGui::PopID();
                     }
                 }
+                ImGui::PopStyleColor(2);
             }
 
             if (mAutoScroll && (logChanged || ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 8.0f)) {

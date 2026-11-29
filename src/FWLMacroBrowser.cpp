@@ -1,5 +1,6 @@
 #include "FWLMacroBrowser.h"
 
+#include "FWLDevConsole.h"
 #include "FlyWithLua.h"
 #include "FlyWithLuaImGui.h"
 #include "FWLSkunkCrafts.h"
@@ -117,7 +118,7 @@ public:
         SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, kMaxBrowserW, 1100);
         SetCaptureKeyboardOnMouseFocus(true);
         std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
-        mSortCol = std::clamp(flywithlua::macro_sort_order, 0, 2);
+        mSortCol = 0; // Always start in classic Load Order; sorting this table never mutates X-Plane's legacy menu
         mSortAscending = true;
         SetVisible(true);
     }
@@ -281,6 +282,7 @@ protected:
 
         const ImGuiTableFlags tableFlags =
             ImGuiTableFlags_Sortable |
+            ImGuiTableFlags_NoSavedSettings |
             ImGuiTableFlags_RowBg |
             ImGuiTableFlags_ScrollY |
             ImGuiTableFlags_BordersOuter |
@@ -291,19 +293,15 @@ protected:
         if (ImGui::BeginTable("##MacroTable", 3, tableFlags, ImVec2(0.0f, -footerH))) {
             ImGui::SetWindowFontScale(mChromeState.contentZoom);
 
-            const int defCol = std::clamp(flywithlua::macro_sort_order, 0, 2);
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("#",
-                                    ImGuiTableColumnFlags_WidthFixed |
-                                        (defCol == 0 ? ImGuiTableColumnFlags_DefaultSort : 0),
+                                    ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort,
                                     30.0f, 0);
             ImGui::TableSetupColumn("Macro",
-                                    ImGuiTableColumnFlags_WidthStretch |
-                                        (defCol == 1 ? ImGuiTableColumnFlags_DefaultSort : 0),
+                                    ImGuiTableColumnFlags_WidthStretch,
                                     0.0f, 1);
             ImGui::TableSetupColumn("Type",
-                                    ImGuiTableColumnFlags_WidthFixed |
-                                        (defCol == 2 ? ImGuiTableColumnFlags_DefaultSort : 0),
+                                    ImGuiTableColumnFlags_WidthFixed,
                                     54.0f, 2);
             const float hdrY0 = ImGui::GetCursorScreenPos().y;
             ImGui::TableHeadersRow();
@@ -317,26 +315,19 @@ protected:
             ImGui::TimedTooltip::TextMDProxy(
                 ImGui::GetID("##MacroTableHeadersTip"),
                 hdrHovered,
-                "**Click Column Headers to Sort**\n\n"
-                "* **`#`** -- Original script load order\n"
+                "**Click Column Headers to Sort This View**\n\n"
+                "* **`#`** -- Original script load order (default)\n"
                 "* **`Macro`** -- Alphabetical (`A-Z` / `Z-A`)\n"
                 "* **`Type`** -- Switches first, then actions\n\n"
-                "*Sorting here also updates the `Plugins -> FlyWithLua -> FlyWithLua Macros` menu order (saved in `fwl_prefs.ini`).*");
+                "*Sorting here only affects this window and leaves the `Plugins -> FlyWithLua -> FlyWithLua Macros` menu in its original order.*");
 
-            // Handle interactive header sort changes and sync ascending modes to legacy menu
+            // Handle interactive header sort changes locally (never mutate X-Plane's legacy menu order!)
             if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs()) {
                 if (specs->SpecsDirty && specs->SpecsCount > 0) {
                     const ImGuiTableColumnSortSpecs& s = specs->Specs[0];
                     mSortCol = static_cast<int>(s.ColumnUserID);
                     mSortAscending = (s.SortDirection == ImGuiSortDirection_Ascending);
                     specs->SpecsDirty = false;
-
-                    int menuSort = std::clamp(mSortCol, 0, 2);
-                    if (menuSort != flywithlua::macro_sort_order) {
-                        flywithlua::macro_sort_order = menuSort;
-                        flywithlua::scu::UpdatePrefInIniFile("MacroSortOrder", std::to_string(menuSort));
-                        gPendingRebuildMenus = true;
-                    }
                 }
             }
 
@@ -457,14 +448,24 @@ protected:
             ImGui::TextDisabled("Showing %zu of %zu macros", rows.size(), allMacros.size());
         }
 
-        const float reloadW = ImGui::CalcTextSize("Reload Scripts").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        const float rx = ImGui::GetWindowContentRegionMax().x - reloadW;
+        const float padX2 = ImGui::GetStyle().FramePadding.x * 2.0f;
+        const float consoleW = ImGui::CalcTextSize("Dev Console").x + padX2;
+        const float reloadW = ImGui::CalcTextSize("Reload Scripts").x + padX2;
+        const float btnGap = 6.0f;
+        const float rightGroupW = consoleW + btnGap + reloadW;
+        const float rx = ImGui::GetWindowContentRegionMax().x - rightGroupW;
         const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
         if (rx > leftEndX + 10.0f) {
             ImGui::SameLine(rx);
         } else {
             ImGui::SameLine();
         }
+        if (ImGui::ButtonLink("Dev Console")) {
+            flywithlua::devcon::OpenWindow();
+        }
+        ImGui::TimedTooltip::TextMD("Open or focus the **FlyWithLua Developer Console** window.");
+
+        ImGui::SameLine(0.0f, btnGap);
         if (ImGui::ButtonLink("Reload Scripts")) {
             gPendingReloadScripts = true;
         }
