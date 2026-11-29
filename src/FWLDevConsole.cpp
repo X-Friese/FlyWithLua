@@ -1276,15 +1276,12 @@ protected:
             const float afterFilterX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
             ImGui::SameLine(std::max(afterFilterX + 8.0f, rightStartX));
 
-            const double nowSec = ImGui::GetTime();
-            bool isRecentlyCopied = (nowSec < mCopyBtnFlashUntil);
-            if (isRecentlyCopied) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.11f, 0.36f, 0.18f, 0.92f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.14f, 0.44f, 0.22f, 0.96f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.10f, 0.32f, 0.16f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.55f, 0.28f, 0.95f));
-            }
-            if (ImGui::ButtonLink("##DevConCopyLog", ImVec2(copyW, copyH))) {
+            // Native ImGee v1.5.4 CopyButton with explicit custom idle tooltip + built-in "Copied!" flash
+            char copyFullLabel[64];
+            std::snprintf(copyFullLabel, sizeof(copyFullLabel), "%s##DevConCopyLog", copyVisibleLabel);
+
+            std::string copyPayload;
+            {
                 std::ostringstream oss;
                 auto appendLine = [&](const LogEntry& e, bool trailingNewline) {
                     if (mCopyTimestamps) {
@@ -1308,62 +1305,13 @@ protected:
                         appendLine(e, true);
                     }
                 }
-                const std::string payload = oss.str();
-                if (!payload.empty()) {
-                    ImGui::SetClipboardText(payload.c_str());
-                    mCopyBtnFlashUntil = nowSec + 1.5;
-                    isRecentlyCopied = true;
-                }
-                ImGui::TimedTooltip::ClearActiveTooltip();
+                copyPayload = oss.str();
             }
-            const ImVec2 cbMin = ImGui::GetItemRectMin();
-            const ImVec2 cbMax = ImGui::GetItemRectMax();
-            const bool cbHovered = ImGui::IsItemHovered();
-            if (isRecentlyCopied) {
-                ImGui::PopStyleColor(4);
-            }
-            if (ImGui::BeginPopupContextItem("##DevConCopyCtx")) {
-                if (ImGui::CheckboxLink("Include timestamps when copying##DevConCopyTS", &mCopyTimestamps)) {
-                    flywithlua::scu::UpdatePrefInIniFile("DevConCopyTimestamps", mCopyTimestamps ? "1" : "0");
-                }
-                ImGui::EndPopup();
-            }
-            {
-                ImDrawList* dl = ImGui::GetWindowDrawList();
-                const char* shownLbl = isRecentlyCopied ? "Copied!" : copyVisibleLabel;
-                const ImVec2 lblSz = ImGui::CalcTextSize(shownLbl);
-                const float totalInnerW = iconW + iconGap + lblSz.x;
-                const float startX = cbMin.x + (cbMax.x - cbMin.x - totalInnerW) * 0.5f;
-                const float iconY = cbMin.y + (cbMax.y - cbMin.y - 10.0f * copyScale) * 0.5f;
-                const ImU32 fgCol = isRecentlyCopied
-                                        ? IM_COL32(180, 250, 195, 255)
-                                        : (cbHovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(230, 234, 240, 235));
-                const ImU32 maskBg = ImGui::GetColorU32(cbHovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button);
-                if (isRecentlyCopied) {
-                    const ImVec2 chk[3] = {
-                        ImVec2(startX, iconY + 5.5f * copyScale),
-                        ImVec2(startX + 3.2f * copyScale, iconY + 8.5f * copyScale),
-                        ImVec2(startX + 9.0f * copyScale, iconY + 1.5f * copyScale)
-                    };
-                    dl->AddPolyline(chk, 3, fgCol, 0, 1.5f * copyScale);
-                } else {
-                    dl->AddRect(ImVec2(startX + 2.5f * copyScale, iconY),
-                                ImVec2(startX + 9.5f * copyScale, iconY + 7.5f * copyScale),
-                                fgCol, 1.0f * copyScale, 0, 1.0f * copyScale);
-                    dl->AddRectFilled(ImVec2(startX, iconY + 2.5f * copyScale),
-                                      ImVec2(startX + 7.0f * copyScale, iconY + 10.0f * copyScale),
-                                      maskBg, 1.0f * copyScale);
-                    dl->AddRect(ImVec2(startX, iconY + 2.5f * copyScale),
-                                ImVec2(startX + 7.0f * copyScale, iconY + 10.0f * copyScale),
-                                fgCol, 1.0f * copyScale, 0, 1.0f * copyScale);
-                }
-                dl->AddText(ImVec2(startX + iconW + iconGap, cbMin.y + (cbMax.y - cbMin.y - fontSz) * 0.5f),
-                            fgCol, shownLbl);
-            }
-            if (isRecentlyCopied) {
-                ImGui::TimedTooltip::TextMD("**Copied!**\n\nContents copied to the system clipboard.");
-            } else if (hasSelection) {
-                ImGui::TimedTooltip::TextMD(
+
+            char copyTipBuf[512];
+            if (hasSelection) {
+                std::snprintf(
+                    copyTipBuf, sizeof(copyTipBuf),
                     "**Copy Selected (%zu %s)**\n\n"
                     "Copies only the highlighted %s below. Click a selected line again or press `Esc` to clear selection.\n\n"
                     "*Right-click this button to toggle timestamps (currently **%s**).*",
@@ -1372,12 +1320,21 @@ protected:
                     selectedCount == 1 ? "line" : "lines",
                     mCopyTimestamps ? "ON" : "OFF");
             } else {
-                ImGui::TimedTooltip::TextMD(
+                std::snprintf(
+                    copyTipBuf, sizeof(copyTipBuf),
                     "**Copy All Visible Log Lines (%zu)**\n\n"
                     "Copies everything currently shown below (matching your active filters & search text, including Console I/O if checked).\n\n"
                     "*Tip: Click any line (or `Shift+Click` a range) to select specific lines. Right-click this button to toggle timestamps (currently **%s**).*",
                     filtered.size(),
                     mCopyTimestamps ? "ON" : "OFF");
+            }
+
+            ImGui::CopyButton(copyFullLabel, copyPayload, 1.5f, ImVec2(copyW, copyH), copyTipBuf);
+            if (ImGui::BeginPopupContextItem("##DevConCopyCtx")) {
+                if (ImGui::CheckboxLink("Include timestamps when copying##DevConCopyTS", &mCopyTimestamps)) {
+                    flywithlua::scu::UpdatePrefInIniFile("DevConCopyTimestamps", mCopyTimestamps ? "1" : "0");
+                }
+                ImGui::EndPopup();
             }
 
             ImGui::SameLine(0.0f, actionGap);
@@ -1737,7 +1694,6 @@ private:
     bool mRefocusRepl = false;
     uint64_t mLastSeenGen = 0;
     float mCopiedToastTimer = 0.0f;
-    double mCopyBtnFlashUntil = -10.0;
     int mSelStart = -1;
     int mSelEnd = -1;
     int mSelAnchor = -1;

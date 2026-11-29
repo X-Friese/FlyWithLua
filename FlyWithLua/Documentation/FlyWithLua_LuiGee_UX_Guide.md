@@ -1,11 +1,11 @@
 # FlyWithLua LuiGee Modern UI & Flight-Deck UX Guide
 
-**FlyWithLua 2.8.24+ -- ImGee v1.5.3 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
+**FlyWithLua 2.8.24+ -- ImGee v1.5.4 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
 *Illustrated Developer & User Manual for Markdown, TimedTooltip, Tactile Widgets, Menu Strips, Typography, and In-Sim Document Viewers*
 
 > **November 2026**  
 > **Author:** Steven L. Goldberg (`@slgoldberg`) and the Rogers  
-> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.3 / ImgWindow v2.5.1)  
+> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.4 / ImgWindow v2.5.1)  
 > **Visual Gallery & Live Browser Playground:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/) | [Live WASM Playground](https://slgoldberg.github.io/ImGee/playground/)
 
 ![LuiGee in Action: Turnkey DocumentViewer with 1.0x header toolbars, section-jump pulldown, opacity and theme controls, floated schematics, and GFM callouts](<images/fig_doc_viewer.png =540 center>)
@@ -548,8 +548,8 @@ end
 
 <img src="images/fig_copy_button.png" align="left" width="455" alt="CopyButton and CopyLastItemButton with transient Copied! state"/>
 
-- **`clicked, is_copied = imgui.CopyButton(str_id, text_to_copy, [duration], [w, h])`** (`CopyBufferButton`): 1-click clipboard copy button with anti-twitch geometry, transient green checkmark `"Copied!"` confirmation (`duration` defaults to `1.5` seconds), and built-in `TimedTooltip` integration.
-- **`clicked, is_copied = imgui.CopyLastItemButton(str_id, [duration], [w, h])`** (`CopyTextFieldButton`): Non-intrusive chaser copy button that attaches to the preceding `InputText` or label on the same line and copies its buffer.
+- **`clicked, is_copied = imgui.CopyButton(str_id, text_to_copy, [duration], [w, h], [tooltip])`** (`CopyBufferButton`): 1-click clipboard copy button with anti-twitch geometry, transient green checkmark `"Copied!"` confirmation (`duration` defaults to `1.5` seconds), and built-in `TimedTooltip` integration. Pass optional `tooltip` (`nil` = default, `""` = suppress, or custom Markdown text while keeping the `"Copied!"` flash).
+- **`clicked, is_copied = imgui.CopyLastItemButton(str_id, [duration], [w, h], [tooltip])`** (`CopyTextFieldButton`): Non-intrusive chaser copy button that attaches to the preceding `InputText` or label on the same line and copies its buffer.
 
 <br clear="all"/>
 

@@ -2482,9 +2482,10 @@ static int LuaCopyButton(lua_State* L) {
     float duration = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (float)lua_tonumber(L, 3) : 1.5f;
     float size_x = (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) ? (float)lua_tonumber(L, 4) : 0.0f;
     float size_y = (lua_gettop(L) >= 5 && !lua_isnil(L, 5)) ? (float)lua_tonumber(L, 5) : 0.0f;
+    const char* tooltip = (lua_gettop(L) >= 6 && lua_isstring(L, 6)) ? lua_tostring(L, 6) : nullptr;
 
     bool is_copied = false;
-    bool clicked = ImGui::CopyButtonEx(str_id, text_to_copy, duration, ImVec2(size_x, size_y), &is_copied);
+    bool clicked = ImGui::CopyButtonEx(str_id, text_to_copy, duration, ImVec2(size_x, size_y), &is_copied, tooltip);
 
     lua_pushboolean(L, clicked);
     lua_pushboolean(L, is_copied);
@@ -2496,9 +2497,10 @@ static int LuaCopyLastItemButton(lua_State* L) {
     float duration = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (float)lua_tonumber(L, 2) : 1.5f;
     float size_x = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (float)lua_tonumber(L, 3) : 0.0f;
     float size_y = (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) ? (float)lua_tonumber(L, 4) : 0.0f;
+    const char* tooltip = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : nullptr;
 
     bool is_copied = false;
-    bool clicked = ImGui::CopyLastItemButtonEx(str_id, duration, ImVec2(size_x, size_y), &is_copied);
+    bool clicked = ImGui::CopyLastItemButtonEx(str_id, duration, ImVec2(size_x, size_y), &is_copied, tooltip);
 
     lua_pushboolean(L, clicked);
     lua_pushboolean(L, is_copied);
