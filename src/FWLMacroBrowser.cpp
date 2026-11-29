@@ -313,23 +313,20 @@ protected:
             ImGui::TableSetupColumn("Type",
                                     ImGuiTableColumnFlags_WidthFixed,
                                     54.0f, 2);
-            const float hdrY0 = ImGui::GetCursorScreenPos().y;
-            ImGui::TableHeadersRow();
-            const float hdrY1 = ImGui::GetCursorScreenPos().y;
-            const ImVec2 tblPos = ImGui::GetWindowPos();
-            const bool hdrHovered =
-                ImGui::IsWindowHovered() &&
-                ImGui::IsMouseHoveringRect(
-                    ImVec2(tblPos.x, hdrY0),
-                    ImVec2(tblPos.x + ImGui::GetWindowWidth(), hdrY1));
-            ImGui::TimedTooltip::TextMDProxy(
-                ImGui::GetID("##MacroTableHeadersTip"),
-                hdrHovered,
-                "**Click Column Headers to Sort This View**\n\n"
-                "* **`#`** -- Original script load order (default)\n"
-                "* **`Macro`** -- Alphabetical (`A-Z` / `Z-A`)\n"
-                "* **`Type`** -- Switches first, then actions\n\n"
-                "*Sorting here only affects this window and leaves the `Plugins -> FlyWithLua -> FlyWithLua Macros` menu in its original order.*");
+            static const char* const kColHeaderTips[3] = {
+                "**Sort by Load Order (`#`)**\n\nClick to sort macros by the original order scripts registered them (ascending or descending).\n\n*Affects only this window -- X-Plane's Plugins menu order is unchanged.*",
+                "**Sort by Macro Name (`A-Z` / `Z-A`)**\n\nClick to sort macros alphabetically by name.\n\n*Affects only this window -- X-Plane's Plugins menu order is unchanged.*",
+                "**Sort by Macro Type**\n\nClick to group macros by type (`Switch`, `Cmd`, `Macro`, `ATC`).\n\n*Affects only this window -- X-Plane's Plugins menu order is unchanged.*"
+            };
+            ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+            for (int col = 0; col < 3; ++col) {
+                ImGui::TableSetColumnIndex(col);
+                ImGui::TableHeader(ImGui::TableGetColumnName(col));
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                }
+                ImGui::TimedTooltip::TextMD("%s", kColHeaderTips[col]);
+            }
 
             // Handle interactive header sort changes locally (never mutate X-Plane's legacy menu order!)
             if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs()) {

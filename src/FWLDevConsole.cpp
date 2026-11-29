@@ -1254,8 +1254,8 @@ protected:
             if (smallFont) ImGui::PopFont(); // Render filter input at crisp 16px bodyFont!
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.0f));
             ImGui::SetNextItemWidth(filterW);
-            ImGui::InputTextWithHint("##DevConSearch", "Type text to narrow log...", mSearchBuf, sizeof(mSearchBuf));
-            ImGui::TimedTooltip::TextMD("**Filter Log Text**\n\nType any word or script name to narrow the visible log lines below (case-insensitive).");
+            ImGui::InputTextWithHint("##DevConSearch", "Filter log entries below...", mSearchBuf, sizeof(mSearchBuf));
+            ImGui::TimedTooltip::TextMD("**Filter Log Entries**\n\nType any substring to filter the visible log lines below (case-insensitive).");
 
             ImGui::SameLine(0.0f, clearTxtGap);
             const bool hasSearchText = (mSearchBuf[0] != '\0');

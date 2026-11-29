@@ -2915,45 +2915,41 @@ int GetEffectiveMacrosPerMenu()
         return std::max(5, max_macros_per_menu);
     }
 
-    // Auto (-1): compute a conservative total-row budget from main monitor boxel height.
-    // X-Plane's XPLMGetScreenBoundsGlobal / XPLMGetScreenSize return boxels, which
-    // already account for 100%/150%/200% UI scaling. Empirically, the top bar +
-    // Plugins menu down to FlyWithLua Macros uses ~38% of screen height, leaving
-    // ~62% below (~21 boxels per X-Plane menu row). Using 0.60*boxelH - 24 leaves
-    // a clean ~2-row buffer at the bottom across 100%/150%/200% UI scales.
-    int scrL = 0, scrT = 0, scrR = 0, scrB = 0;
-    XPLMGetScreenBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
-    int boxelH = scrT - scrB;
+    // Auto (-1): compute a conservative total-row budget strictly from the MAIN monitor
+    // height in boxels (X-Plane only draws Plugins menus on the main monitor, never on
+    // secondary displays). XPLMGetScreenSize returns the main monitor/viewport in boxels
+    // already accounting for 100%/150%/200% UI scaling. Empirically, ~66% of main monitor
+    // height sits below Plugins -> FlyWithLua -> FlyWithLua Macros (~21 boxels/row),
+    // leaving a crisp ~2-row bottom safety margin across all UI scales.
+    int sw = 0, sh = 0;
+    XPLMGetScreenSize(&sw, &sh);
+    int boxelH = sh;
     if (boxelH <= 0)
     {
-        int sw = 0, sh = 0;
-        XPLMGetScreenSize(&sw, &sh);
-        boxelH = sh;
+        int scrL = 0, scrT = 0, scrR = 0, scrB = 0;
+        XPLMGetScreenBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
+        boxelH = scrT - scrB;
     }
     if (boxelH <= 0)
     {
-        return 20;
+        return 22;
     }
-    int available = static_cast<int>(boxelH * 0.60) - 24;
+    int available = static_cast<int>(boxelH * 0.66) - 18;
     int rows = available / 21;
     if (rows < 8) rows = 8;
-    if (rows > 34) rows = 34;
+    if (rows > 36) rows = 36;
     return rows;
 }
 
-static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC, int displayNumber = 0)
+static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC)
 {
-    std::string label = MacroTable[idx].MacroName;
-    if (displayNumber > 0)
-    {
-        label = std::to_string(displayNumber) + ". " + label;
-    }
+    const char* label = MacroTable[idx].MacroName.c_str();
     MacroTable[idx].MenuId = targetMenu;
     if (!MacroTable[idx].IsSwitch && MacroTable[idx].CommandRef != nullptr)
     {
         MacroTable[idx].XPLM_Index = XPLMAppendMenuItemWithCommand(
             targetMenu,
-            label.c_str(),
+            label,
             MacroTable[idx].CommandRef);
     }
     else
@@ -2961,7 +2957,7 @@ static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC, 
         // Encode index + 1 so nullptr (0) is unambiguously reserved for submenu headers
         MacroTable[idx].XPLM_Index = XPLMAppendMenuItem(
             targetMenu,
-            label.c_str(),
+            label,
             reinterpret_cast<void*>(static_cast<uintptr_t>(idx + 1)),
             isATC ? 1 : 0);
         if (MacroTable[idx].IsSwitch)
@@ -3019,7 +3015,7 @@ static void RebuildMacroSubmenuNow(bool isATC)
     {
         for (int idx : indices)
         {
-            AppendSingleMacroToMenu(rootMenu, idx, isATC, 0);
+            AppendSingleMacroToMenu(rootMenu, idx, isATC);
         }
         return;
     }
@@ -3124,7 +3120,7 @@ static void RebuildMacroSubmenuNow(bool isATC)
             menuList.push_back(subMenu);
             for (int k = start; k < end; ++k)
             {
-                AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC, k + 1);
+                AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC);
             }
         }
     }
@@ -3133,7 +3129,7 @@ static void RebuildMacroSubmenuNow(bool isATC)
 
     for (int k = 0; k < p1Count && k < total; ++k)
     {
-        AppendSingleMacroToMenu(rootMenu, indices[static_cast<std::size_t>(k)], isATC, k + 1);
+        AppendSingleMacroToMenu(rootMenu, indices[static_cast<std::size_t>(k)], isATC);
     }
 }
 
