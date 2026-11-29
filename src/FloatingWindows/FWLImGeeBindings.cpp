@@ -378,10 +378,10 @@ ScopedMarkdownWindowBaseDir::~ScopedMarkdownWindowBaseDir() {
 static ImGui::TimedTooltip::TooltipConfig& GetFWLTooltipConfig() {
     if (!s_FWLTooltipConfigInitialized) {
         s_FWLTooltipConfig = ImGui::TimedTooltip::GetCurrentTooltipConfig();
-        // Bump low-watermark hover delay by +15% (25 -> 29 cycles) for calmer cockpit hovers;
+        // Deliberate desktop-style hover delay (+35% over ImGee's built-in 25-cycle default -> 34 cycles);
         // high-watermark max_display_cycles (504) is independent and left untouched.
         s_FWLTooltipConfig.hover_delay_cycles =
-            static_cast<int>(std::lround(static_cast<float>(s_FWLTooltipConfig.hover_delay_cycles) * 1.15f));
+            static_cast<int>(std::lround(static_cast<float>(s_FWLTooltipConfig.hover_delay_cycles) * 1.35f));
         s_FWLTooltipConfigInitialized = true;
         ImGui::TimedTooltip::SetDefaultTooltipConfig(&s_FWLTooltipConfig);
     }
@@ -1277,7 +1277,7 @@ static int LuaTimedTooltipResetConfig(lua_State* L) {
     ImFont* prev_font = s_FWLTooltipConfig.font;
     s_FWLTooltipConfig = ImGui::TimedTooltip::TooltipConfig{};
     s_FWLTooltipConfig.hover_delay_cycles =
-        static_cast<int>(std::lround(static_cast<float>(s_FWLTooltipConfig.hover_delay_cycles) * 1.15f));
+        static_cast<int>(std::lround(static_cast<float>(s_FWLTooltipConfig.hover_delay_cycles) * 1.35f));
     s_FWLTooltipConfig.font = prev_font;
     s_FWLTooltipConfigInitialized = true;
     ImGui::TimedTooltip::SetDefaultTooltipConfig(&s_FWLTooltipConfig);

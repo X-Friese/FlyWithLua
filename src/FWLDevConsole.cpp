@@ -1014,55 +1014,107 @@ protected:
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
-        bool noQuarantine = (flywithlua::developer_mode != 0);
-        if (ImGui::ToggleButton("No Quarantine", &noQuarantine)) {
-            flywithlua::developer_mode = noQuarantine ? 1 : 0;
-            SyncDeveloperModeMenu();
-            bool saved = flywithlua::scu::UpdatePrefInIniFile("DeveloperMode", noQuarantine ? "1" : "0");
-            AppendEntryInternal(
-                std::string("Developer Mode (No Quarantine) ") +
-                    (noQuarantine ? "ENABLED" : "DISABLED") +
-                    (saved ? " -- saved to fwl_prefs.ini." : " -- active for this session."),
-                LogSeverity::Info, false);
-        }
-        ImGui::TimedTooltip::TextMD(
-            "**Disable Moving Bad Scripts to Quarantine (`DeveloperMode`)**\n\n"
-            "When **ON**, FlyWithLua leaves broken scripts in `Scripts/` instead of moving them to `Scripts (Quarantine)/`, "
-            "so you can edit and hit **Reload Scripts** immediately.\n\n"
-            "*Automatically saved to `fwl_prefs.ini`.*");
-
-        ImGui::SameLine();
-        const size_t qtCount = gQuarantinedFiles.size();
-        char qtLabel[64];
-        if (qtCount > 0) {
-            std::snprintf(qtLabel, sizeof(qtLabel), "Unquarantine (%zu)", qtCount);
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.42f, 0.08f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.52f, 0.12f, 1.0f));
-        } else {
-            std::snprintf(qtLabel, sizeof(qtLabel), "Unquarantine");
-        }
-        if (ImGui::ButtonLink(qtLabel)) {
-            gPendingAction = PendingAction::ReturnQuarantined;
-        }
-        if (qtCount > 0) {
-            ImGui::PopStyleColor(2);
-        }
+        // Unified Quarantine control button + popup (replaces separate "No Quarantine" + "Unquarantine")
         {
-            std::ostringstream tip;
-            tip << "**Return Quarantined Scripts**\n\nMoves all `.lua` files from `Scripts (Quarantine)/` back into `Scripts/` and reloads.";
+            const bool noQuarantine = (flywithlua::developer_mode != 0);
+            const size_t qtCount = gQuarantinedFiles.size();
+            char qtBtnLabel[64];
             if (qtCount > 0) {
-                tip << "\n\n**Currently quarantined (" << qtCount << "):**";
-                const size_t showN = std::min(qtCount, static_cast<size_t>(10));
-                for (size_t i = 0; i < showN; ++i) {
-                    tip << "\n* `" << gQuarantinedFiles[i] << "`";
-                }
-                if (qtCount > showN) {
-                    tip << "\n* *...and " << (qtCount - showN) << " more*";
-                }
+                std::snprintf(qtBtnLabel, sizeof(qtBtnLabel), "Quarantine (%zu)   ##QtMenuBtn", qtCount);
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.42f, 0.08f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.52f, 0.12f, 1.0f));
+            } else if (noQuarantine) {
+                std::snprintf(qtBtnLabel, sizeof(qtBtnLabel), "Quarantine: Off   ##QtMenuBtn");
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.36f, 0.28f, 0.90f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.45f, 0.35f, 0.95f));
             } else {
-                tip << "\n\n*(No scripts currently in Quarantine.)*";
+                std::snprintf(qtBtnLabel, sizeof(qtBtnLabel), "Quarantine: On   ##QtMenuBtn");
             }
-            ImGui::TimedTooltip::TextMD("%s", tip.str().c_str());
+
+            if (ImGui::ButtonLink(qtBtnLabel)) {
+                ImGui::OpenPopup("##DevConQuarantinePopup");
+            }
+            const ImVec2 qtBtnMin = ImGui::GetItemRectMin();
+            const ImVec2 qtBtnMax = ImGui::GetItemRectMax();
+            const bool qtBtnHov = ImGui::IsItemHovered();
+            // Crisp vector dropdown caret on right side of Quarantine button
+            {
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float cx = qtBtnMax.x - 9.0f;
+                const float cy = 0.5f * (qtBtnMin.y + qtBtnMax.y) + 0.5f;
+                const ImU32 caretCol = qtBtnHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 226, 234, 210);
+                dl->AddTriangleFilled(ImVec2(cx - 3.5f, cy - 2.0f),
+                                      ImVec2(cx + 3.5f, cy - 2.0f),
+                                      ImVec2(cx, cy + 2.5f),
+                                      caretCol);
+            }
+            if (qtCount > 0 || noQuarantine) {
+                ImGui::PopStyleColor(2);
+            }
+            {
+                std::ostringstream tip;
+                tip << "**Script Quarantine Control**  "
+                    << (noQuarantine ? "<pill bg=#2D6A4F fg=#FFFFFF>OFF (Dev Mode)</pill>"
+                                     : "<pill bg=#555B66 fg=#F0F2F5>ON (Auto)</pill>")
+                    << "\n\nClick to toggle auto-quarantine (`DeveloperMode`) or return quarantined `.lua` files back to `Scripts/`.";
+                if (qtCount > 0) {
+                    tip << "\n\n**Currently quarantined (" << qtCount << "):**";
+                    const size_t showN = std::min(qtCount, static_cast<size_t>(8));
+                    for (size_t i = 0; i < showN; ++i) {
+                        tip << "\n* `" << gQuarantinedFiles[i] << "`";
+                    }
+                    if (qtCount > showN) {
+                        tip << "\n* *...and " << (qtCount - showN) << " more*";
+                    }
+                } else {
+                    tip << "\n\n*(No scripts currently in Quarantine.)*";
+                }
+                ImGui::TimedTooltip::TextMD("%s", tip.str().c_str());
+            }
+
+            ImGui::SetNextWindowPos(ImVec2(qtBtnMin.x, qtBtnMax.y + 3.0f), ImGuiCond_Appearing);
+            if (ImGui::BeginPopup("##DevConQuarantinePopup")) {
+                if (smallFont) ImGui::PushFont(smallFont);
+                bool devNoQt = (flywithlua::developer_mode != 0);
+                if (ImGui::ToggleButton("Disable auto-quarantine (Developer Mode)##QtDevMode", &devNoQt)) {
+                    flywithlua::developer_mode = devNoQt ? 1 : 0;
+                    SyncDeveloperModeMenu();
+                    bool saved = flywithlua::scu::UpdatePrefInIniFile("DeveloperMode", devNoQt ? "1" : "0");
+                    AppendEntryInternal(
+                        std::string("Developer Mode (Auto-Quarantine OFF) ") +
+                            (devNoQt ? "ENABLED" : "DISABLED") +
+                            (saved ? " -- saved to fwl_prefs.ini." : " -- active for this session."),
+                        LogSeverity::Info, false);
+                }
+                ImGui::TextDisabled("Leaves broken scripts in Scripts/ so you can edit & reload immediately.");
+                ImGui::Separator();
+
+                char retLbl[64];
+                if (qtCount > 0) {
+                    std::snprintf(retLbl, sizeof(retLbl), "Return All Quarantined Scripts (%zu) & Reload", qtCount);
+                } else {
+                    std::snprintf(retLbl, sizeof(retLbl), "No Scripts Currently in Quarantine");
+                }
+                ImGui::BeginDisabled(qtCount == 0);
+                if (ImGui::ButtonLink(retLbl)) {
+                    gPendingAction = PendingAction::ReturnQuarantined;
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndDisabled();
+
+                if (qtCount > 0) {
+                    ImGui::Spacing();
+                    const size_t showN = std::min(qtCount, static_cast<size_t>(10));
+                    for (size_t i = 0; i < showN; ++i) {
+                        ImGui::BulletText("%s", gQuarantinedFiles[i].c_str());
+                    }
+                    if (qtCount > showN) {
+                        ImGui::TextDisabled("...and %zu more", qtCount - showN);
+                    }
+                }
+                if (smallFont) ImGui::PopFont();
+                ImGui::EndPopup();
+            }
         }
 
         // Right-aligned display mode toggles on Row 1: (*) Auto-scroll   (*) Wrap (flush right)
@@ -1115,13 +1167,13 @@ protected:
         }
 
         // --------------------------------------------------------------------
-        // TOOLBAR ROW 2 (Compact 13px):
-        //   Left:   Filter checkboxes (Errors, Warnings, Info, Console I/O)
-        //   Middle: Text filter input + [x] clear button (flows right after filters)
+        // TOOLBAR ROW 2:
+        //   Left:   Filter checkboxes (13px, unified 20px row height)
+        //   Middle: Readable 16px text filter box + [x] clear button (capped at 195px)
         //   Right:  [Copy All (N) / Copy (N)] [Clear] flush right
         // --------------------------------------------------------------------
         if (smallFont) ImGui::PushFont(smallFont);
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 3.5f));
 
         char errLabel[48];
         std::snprintf(errLabel, sizeof(errLabel), "Errors (%zu)##flt_err", errCount);
@@ -1192,13 +1244,15 @@ protected:
             const float rightGroupW = copyW + actionGap + clearLogW;
             const float rightStartX = contentMaxX - rightGroupW;
 
-            // Middle filter text box + [x] clear-text button directly after Console I/O
-            const float clearTxtW = 20.0f;
+            // Middle filter text box (crisp 16px bodyFont, easy to click, capped at 195px) + [x] clear button
+            const float clearTxtW = 22.0f;
             const float clearTxtGap = 3.0f;
             const float availMidW = rightStartX - (leftEndX + 10.0f) - 10.0f;
-            const float filterW = std::clamp(availMidW - clearTxtW - clearTxtGap, 96.0f, 280.0f);
+            const float filterW = std::clamp(availMidW - clearTxtW - clearTxtGap, 110.0f, 195.0f);
 
             ImGui::SameLine(0.0f, 10.0f);
+            if (smallFont) ImGui::PopFont(); // Render filter input at crisp 16px bodyFont!
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.0f));
             ImGui::SetNextItemWidth(filterW);
             ImGui::InputTextWithHint("##DevConSearch", "Type text to narrow log...", mSearchBuf, sizeof(mSearchBuf));
             ImGui::TimedTooltip::TextMD("**Filter Log Text**\n\nType any word or script name to narrow the visible log lines below (case-insensitive).");
@@ -1211,6 +1265,8 @@ protected:
             }
             ImGui::EndDisabled();
             ImGui::TimedTooltip::TextMD("Clear the log text filter (leaves checkbox filters unchanged).");
+            ImGui::PopStyleVar();
+            if (smallFont) ImGui::PushFont(smallFont);
 
             const float afterFilterX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
             ImGui::SameLine(std::max(afterFilterX + 8.0f, rightStartX));
@@ -1445,7 +1501,10 @@ protected:
                         const bool rowHovered = logHovered &&
                                                 ImGui::IsMouseHoveringRect(ImVec2(winLeft, rowY0), ImVec2(winRight, rowY1));
                         if (isSelected) {
-                            ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(55, 110, 185, 115));
+                            // Visually match what gets copied: full row when Copy Timestamps is ON, message column only when OFF
+                            ImGui::TableSetBgColor(
+                                mCopyTimestamps ? ImGuiTableBgTarget_RowBg1 : ImGuiTableBgTarget_CellBg,
+                                IM_COL32(55, 110, 185, 115));
                         } else if (rowHovered) {
                             ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(255, 255, 255, 22));
                         }
@@ -1462,9 +1521,10 @@ protected:
                     ImGui::EndTable();
                 }
             } else {
-                // Match the exact same crisp blue selection & subtle hover highlight used in Wrap ON mode
+                // Match the exact same crisp blue selection & timestamp-inclusion visual as Wrap ON mode
                 ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.22f, 0.43f, 0.73f, 0.48f));
                 ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.22f, 0.43f, 0.73f, 0.65f));
+                ImDrawList* dl = ImGui::GetWindowDrawList();
                 ImGuiListClipper clipper;
                 clipper.Begin(filteredCount);
                 while (clipper.Step()) {
@@ -1472,7 +1532,18 @@ protected:
                         const LogEntry& e = filtered[static_cast<size_t>(row)];
                         const bool isSelected = (mSelStart >= 0 && row >= mSelStart && row <= mSelEnd);
                         ImGui::PushID(row);
-                        ImGui::TextDisabled("[%s]", e.timestamp.c_str());
+                        const ImVec2 tsPos = ImGui::GetCursorScreenPos();
+                        char tsBuf[24];
+                        std::snprintf(tsBuf, sizeof(tsBuf), "[%s]", e.timestamp.c_str());
+                        const ImVec2 tsSz = ImGui::CalcTextSize(tsBuf);
+                        if (isSelected && mCopyTimestamps) {
+                            // Extend the blue selection highlight seamlessly across the timestamp prefix
+                            dl->AddRectFilled(
+                                ImVec2(tsPos.x - 2.0f, tsPos.y),
+                                ImVec2(tsPos.x + tsSz.x + 6.0f, tsPos.y + tsSz.y),
+                                IM_COL32(56, 110, 186, 122));
+                        }
+                        ImGui::TextDisabled("%s", tsBuf);
                         ImGui::SameLine(0.0f, 6.0f);
                         ImGui::PushStyleColor(
                             ImGuiCol_HeaderHovered,
@@ -1657,7 +1728,7 @@ private:
     bool mWrapLines = false;
     bool mAutoScroll = true;
     bool mMultilineRepl = false;
-    bool mCopyTimestamps = true;
+    bool mCopyTimestamps = false;
     bool mRefocusRepl = false;
     uint64_t mLastSeenGen = 0;
     float mCopiedToastTimer = 0.0f;

@@ -407,14 +407,12 @@ protected:
                             if (state) {
                                 ImGui::TimedTooltip::TextMD(
                                     "**%s**  <badge=success>ON</badge>\n\n"
-                                    "Click anywhere on this row or the switch to turn **OFF**.\n\n"
-                                    "*Synced with the X-Plane Plugins menu checkmark.*",
+                                    "Click anywhere on this row or the switch to turn **OFF**.",
                                     m.name.c_str());
                             } else {
                                 ImGui::TimedTooltip::TextMD(
                                     "**%s**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\n"
-                                    "Click anywhere on this row or the switch to turn **ON**.\n\n"
-                                    "*Synced with the X-Plane Plugins menu checkmark.*",
+                                    "Click anywhere on this row or the switch to turn **ON**.",
                                     m.name.c_str());
                             }
                         } else {
