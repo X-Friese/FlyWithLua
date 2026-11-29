@@ -2868,10 +2868,10 @@ int GetEffectiveMacrosPerMenu()
     // height in TRUE BOXELS (never XPLMGetScreenSize, which returns OpenGL pixels and
     // over-counts by 1.5x/2.0x whenever X-Plane UI scaling is > 100%).
     // ImgWindow::GetMainMonitorBoundsGlobal returns main-monitor global desktop boxels
-    // (ignoring secondary monitors and already divided by UI scale). Empirically, ~60%
-    // of main monitor boxel height sits safely below Plugins -> FlyWithLua -> Macros
-    // (~21 boxels/row), leaving a crisp ~3-row bottom margin across 100%/150%/200% UI
-    // scales and preventing X-Plane 12's overflow blank-submenu rendering bug.
+    // (ignoring secondary monitors and already divided by UI scale). Empirically, ~66%
+    // of main monitor boxel height sits below Plugins -> FlyWithLua -> Macros at ~22.6
+    // boxels/row; dividing by 23 and subtracting 1 gives a crisp ~2-row bottom safety
+    // margin across 100%/150%/200% UI scales with zero wasted space and zero overflow.
     int boxelH = macrobrowser::GetMainMonitorBoxelHeight();
     if (boxelH <= 0)
     {
@@ -2881,12 +2881,12 @@ int GetEffectiveMacrosPerMenu()
     }
     if (boxelH <= 0)
     {
-        return 20;
+        return 22;
     }
-    int available = static_cast<int>(boxelH * 0.60) - 24;
-    int rows = available / 21;
+    int available = static_cast<int>(boxelH * 0.66);
+    int rows = (available / 23) - 1;
     if (rows < 8) rows = 8;
-    if (rows > 34) rows = 34;
+    if (rows > 36) rows = 36;
     return rows;
 }
 
@@ -2958,8 +2958,8 @@ static void RebuildMacroSubmenuNow(bool isATC)
 
     const int pageSize = GetEffectiveMacrosPerMenu();
     const int total = static_cast<int>(indices.size());
-    // Account for Browse + separator overhead (~2 rows) when checking single-page fit
-    const int topOverheadNoOverflow = hasBrowseHeader ? 2 : 0;
+    // Account for Browse + hairline separator (~1.25 rows -> 1 row overhead) when checking single-page fit
+    const int topOverheadNoOverflow = hasBrowseHeader ? 1 : 0;
     if (pageSize <= 0 || total <= std::max(4, pageSize - topOverheadNoOverflow))
     {
         for (int idx : indices)
@@ -2970,17 +2970,17 @@ static void RebuildMacroSubmenuNow(bool isATC)
     }
 
     // Overflow inside FlyWithLua Macros / FlyWithLua ATC:
-    //   y = 0:     Browse / Search All Macros...          (Macros only)
-    //   y = 1:     -----------------------------          (~0.5 row)
-    //   y = 2+s:   More Macros (...)  >                   (Submenu s opens HERE!)
-    //   y = 2+K:   -----------------------------          (~0.5 row)
-    //   y = 3+K..: 1. Macro ...                           (Page 1 items)
+    //   y = 0:       Browse / Search All Macros...        (Macros only, 1.0 row)
+    //   y = 1.0:     -----------------------------        (hairline, ~0.25 row)
+    //   y = 1.25+s:  More Macros (...)  >                 (Submenu s opens HERE!)
+    //   y = 1.25+K:  -----------------------------        (hairline, ~0.25 row)
+    //   y = 1.5+K..: Macro ...                            (Page 1 items)
     //
-    // Exact per-submenu geometry: every menu & submenu starts at its own vertical
-    // offset (rootMenu at y=0 with header overhead K+2; submenu s at y=baseOffset+s),
-    // so each page gets an exact decreasing capacity cap[p] such that ALL menus end
-    // at or above the exact same bottom horizon (y <= pageSize) on screen!
-    const int subBaseOffset = hasBrowseHeader ? 2 : 0; // Browse + sep rows above submenu 0
+    // Exact per-submenu bottom-horizon geometry:
+    //   - Page 1 capacity:     pageSize - (2 + K)  (so visual bottom = pageSize - 0.5)
+    //   - Submenu s capacity:  pageSize - (2 + s)  (so visual bottom = pageSize - 0.75)
+    // Both Page 1 and every submenu end flush at the same ~2-row bottom safety margin!
+    const int subBaseOffset = hasBrowseHeader ? 2 : 1;
     std::vector<int> caps;
     int numSubmenus = 1;
     for (int k = 1; k <= 20; ++k)
@@ -3004,46 +3004,32 @@ static void RebuildMacroSubmenuNow(bool isATC)
         }
     }
 
-    // Distribute 'total' items proportionally across caps[] so:
-    //  1. No page or submenu EVER exceeds its exact bottom-horizon capacity cap[p]
-    //  2. All pages end cleanly at roughly the same vertical horizon (no 1-item orphans!)
+    // Fill each page cleanly up to its exact bottom-horizon capacity (no wasted vertical
+    // space on Page 1 or earlier submenus), with gentle orphan protection so the final
+    // submenu never ends up with just 1-4 lonely items.
     const int totalPages = numSubmenus + 1;
-    int sumCaps = 0;
-    for (int c : caps) sumCaps += c;
     std::vector<int> counts(static_cast<std::size_t>(totalPages), 0);
-    int assigned = 0;
-    if (sumCaps <= total)
+    int remaining = total;
+    for (int p = 0; p < totalPages && remaining > 0; ++p)
     {
-        // Extreme fallback (>20 submenus on tiny screen): fill caps and let last take remainder
-        for (int p = 0; p < totalPages; ++p)
-        {
-            counts[static_cast<std::size_t>(p)] = caps[static_cast<std::size_t>(p)];
-            assigned += counts[static_cast<std::size_t>(p)];
-        }
-        if (assigned < total)
-        {
-            counts.back() += (total - assigned);
-        }
+        int take = std::min(remaining, caps[static_cast<std::size_t>(p)]);
+        counts[static_cast<std::size_t>(p)] = take;
+        remaining -= take;
     }
-    else
+    if (remaining > 0)
     {
-        for (int p = 0; p < totalPages; ++p)
-        {
-            int c = (total * caps[static_cast<std::size_t>(p)]) / sumCaps;
-            if (c > caps[static_cast<std::size_t>(p)]) c = caps[static_cast<std::size_t>(p)];
-            counts[static_cast<std::size_t>(p)] = c;
-            assigned += c;
-        }
-        // Distribute rounding remainder cleanly across pages that still have headroom
-        int rem = total - assigned;
-        for (int p = 0; rem > 0 && p < totalPages; ++p)
-        {
-            if (counts[static_cast<std::size_t>(p)] < caps[static_cast<std::size_t>(p)])
-            {
-                ++counts[static_cast<std::size_t>(p)];
-                --rem;
-            }
-        }
+        // Extreme fallback (>20 submenus on tiny screen): append remainder to last submenu
+        counts.back() += remaining;
+    }
+    else if (totalPages >= 2 && counts.back() > 0 && counts.back() < 5)
+    {
+        // Borrow up to (5 - last) items from the previous page so the tail submenu isn't a tiny orphan
+        int need = 5 - counts.back();
+        int prevIdx = totalPages - 2;
+        int canGive = std::max(0, counts[static_cast<std::size_t>(prevIdx)] - 6);
+        int shift = std::min(need, canGive);
+        counts[static_cast<std::size_t>(prevIdx)] -= shift;
+        counts.back() += shift;
     }
 
     const int p1Count = counts[0];

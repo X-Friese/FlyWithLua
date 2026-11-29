@@ -244,6 +244,9 @@ protected:
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways,
             &FWLMacroBrowserWindow::SearchInputCallbackStub,
             this);
+        if (ImGui::IsItemActivated()) {
+            mLastClickedMacroIndex = -1;
+        }
         if (enterPressed) {
             // Re-focus immediately with cursor at the end so pressing Enter again toggles/re-runs cleanly
             mFocusSearch = true;
@@ -262,16 +265,21 @@ protected:
                 "**Reset Macro Filters**  <pill bg=#555B66 fg=#F0F2F5>IDLE</pill>\n\nNo filter text or **Switches** constraint is currently active. Once you filter macros, click here to reset both.")) {
             mSearchBuf[0] = '\0';
             mSwitchesOnly = false;
+            mLastClickedMacroIndex = -1;
             mFocusSearch = true;
         }
 
         ImGui::SameLine(0.0f, 10.0f);
-        ImGui::CheckboxLink("Switches##MacroSwOnly", &mSwitchesOnly);
+        if (ImGui::CheckboxLink("Switches##MacroSwOnly", &mSwitchesOnly)) {
+            mLastClickedMacroIndex = -1;
+        }
         ImGui::TimedTooltip::TextMD("Show only toggleable ON/OFF switch macros.");
 
         if (atcCount > 0) {
             ImGui::SameLine(0.0f, 8.0f);
-            ImGui::CheckboxLink(atcLbl, &mIncludeATC);
+            if (ImGui::CheckboxLink(atcLbl, &mIncludeATC)) {
+                mLastClickedMacroIndex = -1;
+            }
             ImGui::TimedTooltip::TextMD("Include macros registered via `add_ATC_macro()`.");
         }
 
@@ -341,6 +349,7 @@ protected:
                     const ImGuiTableColumnSortSpecs& s = specs->Specs[0];
                     mSortCol = static_cast<int>(s.ColumnUserID);
                     mSortAscending = (s.SortDirection == ImGuiSortDirection_Ascending);
+                    mLastClickedMacroIndex = -1;
                     specs->SpecsDirty = false;
                 }
             }
@@ -363,6 +372,7 @@ protected:
 
             if (enterPressed && !rows.empty()) {
                 gPendingTriggerIndex = rows.front().summary.index;
+                mLastClickedMacroIndex = rows.front().summary.index;
             }
 
             if (rows.empty()) {
@@ -375,17 +385,24 @@ protected:
                 }
             } else {
                 const float slotW = std::floor(ImGui::GetFontSize() * 0.78f * 1.90f + 0.5f) + 6.0f;
+                const float tableLeftX = ImGui::GetWindowPos().x;
+                ImDrawList* tblDL = ImGui::GetWindowDrawList();
                 ImGuiListClipper clipper;
                 clipper.Begin(static_cast<int>(rows.size()));
                 while (clipper.Step()) {
                     for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
                         const auto& item = rows[static_cast<size_t>(r)];
                         const auto& m = item.summary;
+                        const bool isBreadcrumb = (mLastClickedMacroIndex >= 0 && m.index == mLastClickedMacroIndex);
                         ImGui::TableNextRow();
+                        if (isBreadcrumb) {
+                            ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(60, 120, 200, 62));
+                        }
                         ImGui::PushID(m.index);
 
                         // Column 0: Load order #
                         ImGui::TableSetColumnIndex(0);
+                        const float rowY0 = ImGui::GetCursorScreenPos().y;
                         ImGui::TextDisabled("%d", item.loadOrder);
 
                         // Column 1: Inline toggle or play chevron + clickable macro name
@@ -394,6 +411,7 @@ protected:
                             bool state = m.isChecked;
                             if (ImGui::ToggleButton("##sw", &state)) {
                                 gPendingTriggerIndex = m.index;
+                                mLastClickedMacroIndex = m.index;
                             }
                             ImGui::SameLine(0.0f, 6.0f);
                             if (state) {
@@ -401,6 +419,7 @@ protected:
                             }
                             if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;
+                                mLastClickedMacroIndex = m.index;
                             }
                             if (state) {
                                 ImGui::PopStyleColor();
@@ -425,6 +444,7 @@ protected:
                             ImGui::SameLine(0.0f, 6.0f);
                             if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;
+                                mLastClickedMacroIndex = m.index;
                             }
                             if (ImGui::IsItemHovered()) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -443,6 +463,14 @@ protected:
                                     "**%s**  <pill bg=#555B66 fg=#F0F2F5>MACRO</pill>\n\nClick anywhere on this row to run this macro.",
                                     m.name.c_str());
                             }
+                        }
+
+                        if (isBreadcrumb) {
+                            const float rowY1 = ImGui::GetItemRectMax().y;
+                            tblDL->AddRectFilled(
+                                ImVec2(tableLeftX + 1.0f, rowY0 - 1.0f),
+                                ImVec2(tableLeftX + 3.5f, rowY1 + 1.0f),
+                                IM_COL32(100, 175, 255, 220));
                         }
 
                         // Column 2: Compact type label
@@ -498,6 +526,7 @@ protected:
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.46f, 0.72f, 1.0f, 0.85f));
         }
         if (ImGui::ButtonLink("Dev Console")) {
+            mLastClickedMacroIndex = -1;
             flywithlua::devcon::ToggleWindow();
         }
         if (devConOpen) {
@@ -510,6 +539,7 @@ protected:
 
         ImGui::SameLine(0.0f, btnGap);
         if (ImGui::ButtonLink("Reload Scripts")) {
+            mLastClickedMacroIndex = -1;
             gPendingReloadScripts = true;
         }
         ImGui::TimedTooltip::TextMD("Reload all Lua scripts and refresh the macro list.");
@@ -544,6 +574,7 @@ private:
     bool mSwitchesOnly = false;
     int mSortCol = 0;
     bool mSortAscending = true;
+    int mLastClickedMacroIndex = -1;
     char mSearchBuf[128] = {};
 };
 
