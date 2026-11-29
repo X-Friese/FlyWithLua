@@ -82,18 +82,13 @@ const char* TypeLabel(const flywithlua::MacroSummary& m) {
     return "Macro";
 }
 
-void DrawPlayTriangle(ImDrawList* dl, const ImVec2& center, float r, ImU32 col) {
-    ImVec2 a(center.x - r * 0.55f, center.y - r * 0.78f);
-    ImVec2 b(center.x + r * 0.85f, center.y);
-    ImVec2 c(center.x - r * 0.55f, center.y + r * 0.78f);
-    dl->AddTriangleFilled(a, b, c, col);
-}
-
 WindowGeometry MakeDefaultBrowserGeometry() {
     int scrL = 0, scrT = 0, scrR = 1920, scrB = 1080;
     ImgWindow::GetMainMonitorBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
-    int w = 500;
-    int h = 440;
+    const int macroCount = static_cast<int>(flywithlua::GetMacroSummaries().size());
+    const int fittedH = 148 + std::max(4, macroCount) * 20;
+    int w = 480;
+    int h = std::clamp(fittedH, 230, 520);
     int cx = (scrL + scrR) / 2;
     int cy = (scrB + scrT) / 2;
     int left = cx - w / 2;
@@ -109,7 +104,8 @@ WindowGeometry MakeDefaultBrowserGeometry() {
 class FWLMacroBrowserWindow : public ImgWindow {
 public:
     static constexpr int kMinBrowserW = 380;
-    static constexpr int kMinBrowserH = 240;
+    static constexpr int kMinBrowserH = 220;
+    static constexpr int kMaxBrowserW = 680;
 
     FWLMacroBrowserWindow()
         : ImgWindow(
@@ -118,7 +114,7 @@ public:
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
         SetWindowTitle("FlyWithLua -- Macros Browser");
-        SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, 1400, 1200);
+        SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, kMaxBrowserW, 1100);
         SetCaptureKeyboardOnMouseFocus(true);
         std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
         mSortCol = std::clamp(flywithlua::macro_sort_order, 0, 2);
@@ -268,9 +264,12 @@ protected:
         // --------------------------------------------------------------------
         // COMPACT SORTABLE MACRO TABLE (Click column headers to sort!)
         // --------------------------------------------------------------------
-        const float footerH = (smallFont ? 24.0f : 28.0f);
-
         if (smallFont) ImGui::PushFont(smallFont);
+        // Compute exact 1-line footer height in smallFont so zero dead gap remains at bottom
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
+        const float footerH = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
+        ImGui::PopStyleVar();
+
         ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f, 2.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f));
 
@@ -408,14 +407,8 @@ protected:
                                 "**%s** (`%s`)\n\nClick anywhere on this row or the switch to toggle. Synced with the X-Plane Plugins menu checkmark.",
                                 m.name.c_str(), state ? "ON" : "OFF");
                         } else {
-                            // Subtle play chevron aligned in the exact same left slot as ToggleButton
-                            const ImVec2 p = ImGui::GetCursorScreenPos();
-                            const float lineH = ImGui::GetFrameHeight();
-                            ImDrawList* dl = ImGui::GetWindowDrawList();
-                            const ImU32 arrowCol = m.isATC ? IM_COL32(120, 195, 255, 210) : IM_COL32(165, 178, 196, 170);
-                            DrawPlayTriangle(dl, ImVec2(p.x + slotW * 0.42f, p.y + lineH * 0.5f),
-                                             ImGui::GetFontSize() * 0.30f, arrowCol);
-                            ImGui::Dummy(ImVec2(slotW - 6.0f, lineH));
+                            // Leave toggle slot cleanly blank so all macro titles align in one crisp column
+                            ImGui::Dummy(ImVec2(slotW - 6.0f, ImGui::GetFrameHeight()));
                             ImGui::SameLine(0.0f, 6.0f);
                             if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;

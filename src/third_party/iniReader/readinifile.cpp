@@ -47,9 +47,12 @@ void flywithlua::process_read_ini_file()
   }
 
   // Max items per FlyWithLua Macros menu page before overflow submenus (-1 = Auto, 0 = flat/off)
+  max_macros_per_menu = -1;
   readOptionAsInt("MaxMacrosPerMenu", &max_macros_per_menu);
 
   // Macro & ATC menu sort order (0 = Load Order, 1 = A-Z, 2 = Switches First A-Z)
+  macro_sort_order = 0;
+  atc_macro_sort_order = 0;
   readOptionAsInt("MacroSortOrder", &macro_sort_order);
   readOptionAsInt("ATCMacroSortOrder", &atc_macro_sort_order);
 

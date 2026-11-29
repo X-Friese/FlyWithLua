@@ -807,6 +807,10 @@ protected:
         if (!monoFont) monoFont = flywithlua::GetFontByName("RobotoMono-Regular");
         if (!monoFont) monoFont = flywithlua::GetFontByName("ProggyForever");
 
+        // Match 16px body chrome height so the lua> input box aligns pixel-for-pixel with lua> and [Run]/[Multi]/[Help]
+        ImFont* replFont = flywithlua::GetFontByName("RobotoMono-Regular-16");
+        if (!replFont) replFont = monoFont;
+
         if (bodyFont) {
             ImGui::PushFont(bodyFont);
         }
@@ -1333,8 +1337,8 @@ protected:
         const float inputWidth = std::max(140.0f, ImGui::GetContentRegionAvail().x - runBtnWidth - multiBtnWidth - helpBtnWidth - spacing * 3.0f);
 
         bool submitted = false;
-        if (monoFont) {
-            ImGui::PushFont(monoFont);
+        if (replFont) {
+            ImGui::PushFont(replFont);
         }
         if (mRefocusRepl) {
             ImGui::SetKeyboardFocusHere();
@@ -1365,7 +1369,7 @@ protected:
                 &FWLDevConsoleWindow::ReplHistoryCallbackStub,
                 this);
         }
-        if (monoFont) {
+        if (replFont) {
             ImGui::PopFont();
         }
 
