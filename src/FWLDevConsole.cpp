@@ -1660,48 +1660,23 @@ protected:
             ImGui::PopFont();
         }
 
-        // Draw crisp smaller monospace hint + inline 3D Up-arrow keycap when 1-line prompt is empty
+        // Draw crisp 1-step-smaller monospace hint when 1-line prompt is empty (14.5px vs 16px typed text)
         if (!mMultilineRepl && mReplBuf[0] == '\0' && replRectMax.x > replRectMin.x) {
-            ImFont* hf = monoFont ? monoFont : replFont;
+            ImFont* hf = replFont ? replFont : monoFont;
             if (hf) ImGui::PushFont(hf);
-            const float hfSize = ImGui::GetFontSize();
+            const float hfSize = 14.5f;
             const ImGuiStyle& st = ImGui::GetStyle();
             const ImVec2 clipMin(replRectMin.x + st.FramePadding.x, replRectMin.y + 1.0f);
             const ImVec2 clipMax(replRectMax.x - st.FramePadding.x, replRectMax.y - 1.0f);
             const float textY = std::floor(0.5f * (replRectMin.y + replRectMax.y - hfSize) + 0.5f);
             ImDrawList* dl = ImGui::GetWindowDrawList();
-            const ImU32 hintCol = IM_COL32(168, 180, 198, 185);
-            const char* part1 = "Run Lua, =expr, path/to/dataref[i], or :help (";
-            const char* part2 = " for history)";
-            const ImVec2 p1Sz = ImGui::CalcTextSize(part1);
-
             dl->PushClipRect(clipMin, clipMax, true);
-            float curX = clipMin.x;
-            dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part1);
-            curX += p1Sz.x + 2.0f;
-
-            // Compact 3D ImGee-style keycap containing ImGee's crisp vector Up arrow
-            const float iconSz = 9.0f;
-            const float kPadX = 4.0f;
-            const float kPadY = 1.5f;
-            const float kBevel = 1.0f;
-            const float kW = iconSz + kPadX * 2.0f;
-            const float kH = iconSz + kPadY * 2.0f + kBevel;
-            const float kY = std::floor(0.5f * (replRectMin.y + replRectMax.y - kH) + 0.5f);
-            const ImVec2 kMin(curX, kY);
-            const ImVec2 kMax(curX + kW, kY + kH);
-            dl->AddRectFilled(ImVec2(kMin.x, kMin.y + kBevel), kMax, IM_COL32(16, 18, 24, 210), 3.0f);
-            dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(48, 54, 66, 215), 3.0f);
-            dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(124, 136, 156, 190), 3.0f, 0, 1.0f);
-            ImGui::DrawVectorIcon(
-                dl,
-                ImVec2(kMin.x + kPadX, kMin.y + kPadY),
-                iconSz,
-                IM_COL32(215, 224, 238, 225),
-                "caret-up");
-
-            curX += kW + 2.0f;
-            dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part2);
+            dl->AddText(
+                ImGui::GetFont(),
+                hfSize,
+                ImVec2(clipMin.x, textY),
+                IM_COL32(172, 184, 202, 188),
+                "Run Lua, =expr, path/to/dr[i], or :help (Up-arrow for history)");
             dl->PopClipRect();
             if (hf) ImGui::PopFont();
         }
@@ -1741,10 +1716,11 @@ protected:
                 "**Run Multiline Lua Block** (<kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd>)\n\n"
                 "Executes safely via `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts.");
         } else {
-            // Single-line mode: compact icon-only (i) pill (Enter submits directly!)
+            // Single-line mode: compact icon-only (i) pill (click toggles tooltip ON/OFF immediately!)
             const ImVec2 pMin = ImGui::GetCursorScreenPos();
             const ImVec2 pMax(pMin.x + actionSlotW, pMin.y + promptBtnH);
             ImGui::InvisibleButton("##DevConPromptInfoPill", ImVec2(actionSlotW, promptBtnH));
+            ImGui::Detail::RegisterItemTooltipToggle(true);
             const bool infoHov = ImGui::IsItemHovered();
             if (infoHov) {
                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -1774,7 +1750,7 @@ protected:
                 "**Protected Lua Prompt** (Press <kbd>Enter</kbd> to Run)\n\n"
                 "Everything typed here executes safely inside `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or move scripts to Quarantine.\n\n"
                 "* Press <kbd>Enter</kbd> to run (toggle **Multi** for a 4-line editor)\n"
-                "* Press <kbd>:arrow-up:</kbd> / <kbd>:arrow-down:</kbd> for persistent command history\n"
+                "* Press <kbd>Up</kbd> / <kbd>Down</kbd> for persistent command history\n"
                 "* Type `=expr` or any `path/to/dataref[i]` to inspect values directly (even when Lua is halted)");
         }
 

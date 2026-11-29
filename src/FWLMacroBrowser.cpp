@@ -117,7 +117,7 @@ public:
         SetWindowTitle("FlyWithLua -- Macros Browser");
         flywithlua::DisableImGuiIniPersistence();
         SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, kMaxBrowserW, 1400);
-        SetUnscaledChrome(46, 147);
+        SetUnscaledChrome(46, 141);
         SetCaptureKeyboardOnMouseFocus(true);
         std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
         mSortCol = 0; // Always start in classic Load Order; sorting this table never mutates X-Plane's legacy menu
@@ -287,8 +287,9 @@ protected:
         const float footerH = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
         ImGui::PopStyleVar();
 
-        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f, 2.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f));
+        const float zoom = mChromeState.contentZoom;
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f * zoom, 2.0f * zoom));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f * zoom, 1.0f * zoom));
 
         if (!flywithlua::LuaIsRunning) {
             ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
@@ -593,6 +594,12 @@ void ToggleWindow() {
 
 bool IsWindowOpen() {
     return gBrowserWindow && gBrowserWindow->GetVisible();
+}
+
+int GetMainMonitorBoxelHeight() {
+    int scrL = 0, scrT = 0, scrR = 0, scrB = 0;
+    ImgWindow::GetMainMonitorBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
+    return scrT - scrB;
 }
 
 void OnFlightLoopTick() {

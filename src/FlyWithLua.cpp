@@ -2865,14 +2865,14 @@ int GetEffectiveMacrosPerMenu()
     }
 
     // Auto (-1): compute a conservative total-row budget strictly from the MAIN monitor
-    // height in boxels (X-Plane only draws Plugins menus on the main monitor, never on
-    // secondary displays). XPLMGetScreenSize returns the main monitor/viewport in boxels
-    // already accounting for 100%/150%/200% UI scaling. Empirically, ~66% of main monitor
-    // height sits below Plugins -> FlyWithLua -> FlyWithLua Macros (~21 boxels/row),
-    // leaving a crisp ~2-row bottom safety margin across all UI scales.
-    int sw = 0, sh = 0;
-    XPLMGetScreenSize(&sw, &sh);
-    int boxelH = sh;
+    // height in TRUE BOXELS (never XPLMGetScreenSize, which returns OpenGL pixels and
+    // over-counts by 1.5x/2.0x whenever X-Plane UI scaling is > 100%).
+    // ImgWindow::GetMainMonitorBoundsGlobal returns main-monitor global desktop boxels
+    // (ignoring secondary monitors and already divided by UI scale). Empirically, ~60%
+    // of main monitor boxel height sits safely below Plugins -> FlyWithLua -> Macros
+    // (~21 boxels/row), leaving a crisp ~3-row bottom margin across 100%/150%/200% UI
+    // scales and preventing X-Plane 12's overflow blank-submenu rendering bug.
+    int boxelH = macrobrowser::GetMainMonitorBoxelHeight();
     if (boxelH <= 0)
     {
         int scrL = 0, scrT = 0, scrR = 0, scrB = 0;
@@ -2881,12 +2881,12 @@ int GetEffectiveMacrosPerMenu()
     }
     if (boxelH <= 0)
     {
-        return 22;
+        return 20;
     }
-    int available = static_cast<int>(boxelH * 0.66) - 18;
-    int rows = (available / 21) - 2;
+    int available = static_cast<int>(boxelH * 0.60) - 24;
+    int rows = available / 21;
     if (rows < 8) rows = 8;
-    if (rows > 36) rows = 36;
+    if (rows > 34) rows = 34;
     return rows;
 }
 

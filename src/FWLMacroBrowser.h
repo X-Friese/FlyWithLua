@@ -18,6 +18,10 @@ void CloseWindow();
 void ToggleWindow();
 bool IsWindowOpen();
 
+// Returns the height of X-Plane's Main Monitor strictly in global desktop boxels
+// (already accounting for 100%/150%/200% UI scaling and ignoring secondary monitors).
+int GetMainMonitorBoxelHeight();
+
 } // namespace macrobrowser
 } // namespace flywithlua
 

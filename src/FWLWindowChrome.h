@@ -24,6 +24,7 @@ struct FWLWindowChromeState {
     bool transparentHud = false;
     float hudOpacity = 0.80f;
     float contentZoom = 1.0f;
+    float committedWindowZoom = 1.0f;
     float priorNonDefaultZoom = 1.25f;
     bool hasPriorZoom = false;
     double lastZoomStepTime = -10.0;
@@ -140,6 +141,7 @@ inline void LoadWindowChromePrefs(const char* idPrefix, FWLWindowChromeState& st
             state.contentZoom = static_cast<float>(pct) / 100.0f;
         }
     }
+    state.committedWindowZoom = state.contentZoom;
     wnd.GetWindowGeometry(state.lastPersistedL, state.lastPersistedT,
                           state.lastPersistedR, state.lastPersistedB);
 }
@@ -548,6 +550,7 @@ inline bool BeginWindowChromeBody(
                 ImGui::SameLine(0.0f, 3.0f);
                 ImGui::SetNextItemWidth(sliderW);
                 ImGui::MouseWheelSlider("##ChromeZoom", &newZoomPct, 75, 200, "%d%%", 0, 5.0f);
+                const bool zoomSliderActive = ImGui::IsItemActive();
                 ImGui::TimedTooltip::TextMD("**Content Zoom (`75%%-200%%`)**\n\nScales the inner content area (and resizes the window proportionally around it) while keeping chrome crisp at `100%%`. Saved automatically.");
 
                 ImGui::SameLine(0.0f, 3.0f);
@@ -579,18 +582,23 @@ inline bool BeginWindowChromeBody(
                         : "**Reset Zoom to `100%%`**\n\nClick once to reset to `100%%`; click again to restore your previous zoom.");
 
                 if (newZoomPct != zoomPct) {
-                    const float oldZoom = state.contentZoom;
                     const float newZoom = static_cast<float>(newZoomPct) / 100.0f;
                     if (newZoomPct != 100) {
                         state.priorNonDefaultZoom = newZoom;
                         state.hasPriorZoom = true;
                     }
                     state.contentZoom = newZoom;
-                    if (cfg.scaleWindowOnZoom && std::fabs(newZoom - oldZoom) > 0.001f) {
-                        wnd.ScaleWindowGeometry(oldZoom, newZoom);
-                    }
                     flywithlua::scu::UpdatePrefInIniFile(
                         std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
+                }
+
+                // Defer proportional window resize until slider drag/click releases so widening
+                // the window never shifts the right-aligned slider out from under a held mouse button
+                // (wheel notches and -/+/Reset buttons have zoomSliderActive == false and resize immediately).
+                if (!zoomSliderActive && cfg.scaleWindowOnZoom &&
+                    std::fabs(state.contentZoom - state.committedWindowZoom) > 0.001f) {
+                    wnd.ScaleWindowGeometry(state.committedWindowZoom, state.contentZoom);
+                    state.committedWindowZoom = state.contentZoom;
                 }
             }
 
