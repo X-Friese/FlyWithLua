@@ -128,3 +128,4 @@ v2.8.24 Native Developer Console & Searchable Macros Browser + ImgWindow v2.5.1 
   - Synced ImgWindow v2.5.1 and ImGee v1.5.4 across LuiGee bindings (Find-in-Doc, Menu Strips, CopyButton custom tooltip override, XPLM modifier keys, version constants imgui.IMGEE_VERSION / IMGWINDOW_VERSION, click-only tooltips, and image alt-text tooltips).
   - Updated bundled CockpitNotes addon to v1.1.1 and hardened SkunkCrafts Updater channel detection to scan by channel| key.
   - Fixed subfolder script loading failing on files with a UTF-8 BOM, leading #! shebang, or compiled LuaJIT bytecode, and now logs the actual Lua error message before quarantining failed scripts.
+  - Fixed macOS startup CTD on external ExFAT/FAT32 drives caused by ImGui font auto-discovery attempting to load AppleDouble (._*.ttf) metadata sidecar files; added dotfile guards across directory scanners and TrueType/OpenType header validation before font loading.

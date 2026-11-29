@@ -323,6 +323,10 @@ void RefreshQuarantinedFiles(bool force) {
         if (!it->is_regular_file(ec)) {
             continue;
         }
+        std::string fname = it->path().filename().string();
+        if (fname.empty() || fname[0] == '.') {
+            continue;
+        }
         std::string ext = it->path().extension().string();
         std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
             return static_cast<char>(std::tolower(c));

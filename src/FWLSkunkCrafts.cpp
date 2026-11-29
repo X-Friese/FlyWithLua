@@ -698,6 +698,9 @@ void ShoreUpFlyWithLuaConfig(const std::string& pluginDir, const UpdaterAvailabi
                 continue;
             }
             std::string fname = entry.path().filename().string();
+            if (fname.empty() || fname[0] == '.') {
+                continue;
+            }
             if (!endsWithCI(fname, ".cfg.removed") && !endsWithCI(fname, ".cfg.withdrawn")) {
                 continue;
             }
@@ -874,6 +877,10 @@ std::string ResolveFollowedChannelURL(const std::string& pluginDir, bool& outIsB
                 }
                 if (!entry.is_regular_file(ec) || ec) {
                     ec.clear();
+                    continue;
+                }
+                std::string fname = entry.path().filename().string();
+                if (fname.empty() || fname[0] == '.') {
                     continue;
                 }
                 if (toLowerAscii(entry.path().extension().string()) != ".cfg") {
