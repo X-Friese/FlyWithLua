@@ -249,15 +249,19 @@ protected:
         }
 
         const bool anyFilterActive = (mSearchBuf[0] != '\0' || mSwitchesOnly);
+        const float filterRowH = ImGui::GetFrameHeight();
         ImGui::SameLine(0.0f, clearGap);
-        ImGui::BeginDisabled(!anyFilterActive);
-        if (ImGui::ButtonLink("x##ClearMacroFilter", ImVec2(clearW, 0.0f))) {
+        if (flywithlua::DrawClearFilterButton(
+                "##ClearMacroFilter",
+                anyFilterActive,
+                clearW,
+                filterRowH,
+                "**Reset Macro Filters**\n\nClears the filter text **and** turns off the **Switches** (toggle-only) constraint so all macros are shown.",
+                "**Reset Macro Filters**  <pill bg=#555B66 fg=#F0F2F5>IDLE</pill>\n\nNo filter text or **Switches** constraint is currently active. Once you filter macros, click here to reset both.")) {
             mSearchBuf[0] = '\0';
             mSwitchesOnly = false;
             mFocusSearch = true;
         }
-        ImGui::EndDisabled();
-        ImGui::TimedTooltip::TextMD("**Reset Macro Filter**\n\nClears the search text and resets the **Switches** filter.");
 
         ImGui::SameLine(0.0f, 10.0f);
         ImGui::CheckboxLink("Switches##MacroSwOnly", &mSwitchesOnly);

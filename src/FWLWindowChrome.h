@@ -158,6 +158,68 @@ inline void SaveWindowGeometryNow(const char* idPrefix, FWLWindowChromeState& st
     flywithlua::scu::UpdatePrefInIniFile(std::string(idPrefix) + "Rect", buf);
 }
 
+// Sleek vector clear-filter button (crisp circular badge with centered diagonal X,
+// Hand cursor when active, and TimedTooltip even when idle/inactive).
+inline bool DrawClearFilterButton(
+    const char* id,
+    bool active,
+    float width,
+    float height,
+    const char* activeTooltipMD,
+    const char* idleTooltipMD)
+{
+    bool clicked = false;
+    ImVec2 pMin, pMax;
+    bool hovered = false;
+
+    if (active) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.27f, 0.33f, 0.72f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.68f, 0.24f, 0.24f, 0.90f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.54f, 0.16f, 0.16f, 1.0f));
+        clicked = ImGui::ButtonLink(id, ImVec2(width, height));
+        pMin = ImGui::GetItemRectMin();
+        pMax = ImGui::GetItemRectMax();
+        hovered = ImGui::IsItemHovered();
+        ImGui::PopStyleColor(3);
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.18f, 0.22f, 0.40f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.18f, 0.22f, 0.40f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.16f, 0.18f, 0.22f, 0.40f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.38f, 0.42f, 0.48f, 0.32f));
+        ImGui::Button(id, ImVec2(width, height));
+        pMin = ImGui::GetItemRectMin();
+        pMax = ImGui::GetItemRectMax();
+        hovered = ImGui::IsItemHovered();
+        ImGui::PopStyleColor(4);
+    }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float cx = 0.5f * (pMin.x + pMax.x);
+    const float cy = 0.5f * (pMin.y + pMax.y);
+    const float r = std::min(pMax.x - pMin.x, pMax.y - pMin.y) * 0.31f;
+    const float xr = r * 0.52f;
+
+    if (active) {
+        const ImU32 circleCol = hovered ? IM_COL32(255, 255, 255, 50) : IM_COL32(255, 255, 255, 28);
+        const ImU32 crossCol = hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(226, 232, 240, 235);
+        dl->AddCircleFilled(ImVec2(cx, cy), r, circleCol, 16);
+        dl->AddLine(ImVec2(cx - xr, cy - xr), ImVec2(cx + xr, cy + xr), crossCol, 1.5f);
+        dl->AddLine(ImVec2(cx + xr, cy - xr), ImVec2(cx - xr, cy + xr), crossCol, 1.5f);
+    } else {
+        const ImU32 ghostCircle = IM_COL32(180, 188, 200, 40);
+        const ImU32 ghostCross = IM_COL32(160, 168, 180, 95);
+        dl->AddCircle(ImVec2(cx, cy), r, ghostCircle, 16, 1.0f);
+        dl->AddLine(ImVec2(cx - xr, cy - xr), ImVec2(cx + xr, cy + xr), ghostCross, 1.2f);
+        dl->AddLine(ImVec2(cx + xr, cy - xr), ImVec2(cx - xr, cy + xr), ghostCross, 1.2f);
+    }
+
+    const char* tip = active ? activeTooltipMD : (idleTooltipMD ? idleTooltipMD : activeTooltipMD);
+    if (tip && tip[0] != '\0') {
+        ImGui::TimedTooltip::TextMDProxy(ImGui::GetID(id), hovered, "%s", tip);
+    }
+    return clicked;
+}
+
 // Draw crisp vector X-Plane-style Pop-Out (overlapping window) / Pop-In (dock back) glyph
 inline void DrawPopOutGlyph(ImDrawList* dl, const ImVec2& pMin, const ImVec2& pMax, ImU32 col, bool isPoppedOut) {
     const float cx = 0.5f * (pMin.x + pMax.x);

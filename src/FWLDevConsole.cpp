@@ -1091,6 +1091,17 @@ protected:
                             (saved ? " -- saved to fwl_prefs.ini." : " -- active for this session."),
                         LogSeverity::Info, false);
                 }
+                if (devNoQt) {
+                    ImGui::TimedTooltip::TextMD(
+                        "**Auto-Quarantine is Currently OFF**  <badge=warning>DEV MODE</badge>\n\n"
+                        "Broken scripts stay in `Scripts/` so you can edit and hit **Reload Scripts** immediately, and reload TTS notices are silenced.\n\n"
+                        "Click to turn normal auto-quarantine protection back **ON**.");
+                } else {
+                    ImGui::TimedTooltip::TextMD(
+                        "**Auto-Quarantine is Currently ON**  <pill bg=#555B66 fg=#F0F2F5>NORMAL</pill>\n\n"
+                        "Crashing scripts are automatically moved to `Scripts (Quarantine)/` so remaining scripts keep running.\n\n"
+                        "Click to turn auto-quarantine **OFF** (Developer Mode) while developing or debugging scripts.");
+                }
                 ImGui::TextDisabled("Leaves broken scripts in Scripts/ so you can edit & reload immediately.");
                 ImGui::Separator();
 
@@ -1117,6 +1128,9 @@ protected:
                         ImGui::TextDisabled("...and %zu more", qtCount - showN);
                     }
                 }
+
+                ImGui::Separator();
+                ImGui::TextDisabled("Changes take effect and are saved immediately to fwl_prefs.ini.");
                 if (smallFont) ImGui::PopFont();
                 ImGui::EndPopup();
             }
@@ -1264,12 +1278,16 @@ protected:
 
             ImGui::SameLine(0.0f, clearTxtGap);
             const bool hasSearchText = (mSearchBuf[0] != '\0');
-            ImGui::BeginDisabled(!hasSearchText);
-            if (ImGui::ButtonLink("x##ClearDevConSearch", ImVec2(clearTxtW, 0.0f))) {
+            const float filterRowH = ImGui::GetFrameHeight();
+            if (flywithlua::DrawClearFilterButton(
+                    "##ClearDevConSearch",
+                    hasSearchText,
+                    clearTxtW,
+                    filterRowH,
+                    "**Clear Log Text Filter**\n\nClears the filter text so all lines matching your active checkbox filters are shown.",
+                    "**Clear Log Text Filter**  <pill bg=#555B66 fg=#F0F2F5>IDLE</pill>\n\nNo filter text is currently entered. Type in the box to the left to filter log lines, then click here to clear it.")) {
                 mSearchBuf[0] = '\0';
             }
-            ImGui::EndDisabled();
-            ImGui::TimedTooltip::TextMD("Clear the log text filter (leaves checkbox filters unchanged).");
             ImGui::PopStyleVar();
             if (smallFont) ImGui::PushFont(smallFont);
 
@@ -1309,24 +1327,28 @@ protected:
             }
 
             char copyTipBuf[512];
+            const char* tsBadge = mCopyTimestamps
+                                      ? "<badge=success>ON</badge>"
+                                      : "<pill bg=#555B66 fg=#F0F2F5>OFF</pill>";
             if (hasSelection) {
                 std::snprintf(
                     copyTipBuf, sizeof(copyTipBuf),
                     "**Copy Selected (%zu %s)**\n\n"
                     "Copies only the highlighted %s below. Click a selected line again or press `Esc` to clear selection.\n\n"
-                    "*Right-click this button to toggle timestamps (currently **%s**).*",
+                    "Right-click this button to toggle timestamps: %s",
                     selectedCount,
                     selectedCount == 1 ? "line" : "lines",
                     selectedCount == 1 ? "line" : "lines",
-                    mCopyTimestamps ? "ON" : "OFF");
+                    tsBadge);
             } else {
                 std::snprintf(
                     copyTipBuf, sizeof(copyTipBuf),
                     "**Copy All Visible Log Lines (%zu)**\n\n"
                     "Copies everything currently shown below (matching your active filters & search text, including Console I/O if checked).\n\n"
-                    "*Tip: Click any line (or `Shift+Click` a range) to select specific lines. Right-click this button to toggle timestamps (currently **%s**).*",
+                    "*Tip:* Click any line (or `Shift+Click` a range) to select specific lines.\n"
+                    "Right-click this button to toggle timestamps: %s",
                     filtered.size(),
-                    mCopyTimestamps ? "ON" : "OFF");
+                    tsBadge);
             }
 
             ImGui::CopyButton(copyFullLabel, copyPayload, 1.5f, ImVec2(copyW, copyH), copyTipBuf);
@@ -1552,11 +1574,19 @@ protected:
         }
         ImGui::SameLine();
 
-        const float runBtnWidth = 52.0f;
-        const float multiBtnWidth = 54.0f;
-        const float helpBtnWidth = 46.0f;
+        const float actionSlotW = 68.0f;
+        const float fontSzBody = ImGui::GetFontSize();
+        const float togScaleBody = (ImGui::ToggleButtonDetail::GetToggleConfig().scale > 0.0f)
+                                       ? ImGui::ToggleButtonDetail::GetToggleConfig().scale
+                                       : 0.78f;
+        const float multiPillH = std::floor(fontSzBody * togScaleBody + 0.5f);
+        const float multiPillW = std::floor(multiPillH * 1.90f + 0.5f);
+        const float multiToggleW = multiPillW + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Multi").x;
+        const float helpBtnWidth = 54.0f;
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
-        const float inputWidth = std::max(140.0f, ImGui::GetContentRegionAvail().x - runBtnWidth - multiBtnWidth - helpBtnWidth - spacing * 3.0f);
+        const float inputWidth = std::max(
+            140.0f,
+            ImGui::GetContentRegionAvail().x - actionSlotW - multiToggleW - helpBtnWidth - spacing * 3.0f);
 
         bool submitted = false;
         if (replFont) {
@@ -1584,7 +1614,7 @@ protected:
             ImGui::SetNextItemWidth(inputWidth);
             submitted = ImGui::InputTextWithHint(
                 "##DevConReplInput",
-                "Run Lua code, =expr, sim/... dataref, or :help (Up/Down for history)",
+                "Run Lua code, =expr, path/to/dataref[i], or :help (Up/Down for history)",
                 mReplBuf,
                 sizeof(mReplBuf),
                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory,
@@ -1595,31 +1625,107 @@ protected:
             ImGui::PopFont();
         }
 
+        const float promptBtnH = ImGui::GetFrameHeight();
         ImGui::SameLine();
-        if (ImGui::ButtonLink("Run", ImVec2(runBtnWidth, 0.0f))) {
-            submitted = true;
+        if (mMultilineRepl) {
+            // Multiline mode: crisp vector Return-arrow [ ↵ Run ] button
+            if (ImGui::ButtonLink("##DevConRunBtn", ImVec2(actionSlotW, promptBtnH))) {
+                submitted = true;
+            }
+            const ImVec2 bMin = ImGui::GetItemRectMin();
+            const ImVec2 bMax = ImGui::GetItemRectMax();
+            const bool bHov = ImGui::IsItemHovered();
+            {
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImVec2 lblSz = ImGui::CalcTextSize("Run");
+                const float arrowW = 11.0f;
+                const float gap = 5.0f;
+                const float startX = bMin.x + (bMax.x - bMin.x - (arrowW + gap + lblSz.x)) * 0.5f;
+                const float cy = 0.5f * (bMin.y + bMax.y);
+                const ImU32 col = bHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(230, 236, 242, 235);
+                // Vector carriage-return glyph (down-then-left with arrowhead)
+                const ImVec2 shaft[3] = {
+                    ImVec2(startX + arrowW - 1.0f, cy - 4.0f),
+                    ImVec2(startX + arrowW - 1.0f, cy + 2.0f),
+                    ImVec2(startX + 1.5f, cy + 2.0f)
+                };
+                dl->AddPolyline(shaft, 3, col, 0, 1.5f);
+                dl->AddTriangleFilled(
+                    ImVec2(startX, cy + 2.0f),
+                    ImVec2(startX + 4.0f, cy - 1.0f),
+                    ImVec2(startX + 4.0f, cy + 5.0f),
+                    col);
+                dl->AddText(ImVec2(startX + arrowW + gap, bMin.y + (bMax.y - bMin.y - lblSz.y) * 0.5f), col, "Run");
+            }
+            ImGui::TimedTooltip::TextMD(
+                "**Run Multiline Lua Block** (`Ctrl+Enter` / `Cmd+Enter`)\n\n"
+                "Executes safely via `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts.");
+        } else {
+            // Single-line mode: sleek BLU-fx-style (i) Info pill (Enter submits directly!)
+            const ImVec2 pMin = ImGui::GetCursorScreenPos();
+            const ImVec2 pMax(pMin.x + actionSlotW, pMin.y + promptBtnH);
+            ImGui::InvisibleButton("##DevConPromptInfoPill", ImVec2(actionSlotW, promptBtnH));
+            const bool infoHov = ImGui::IsItemHovered();
+            if (infoHov) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            }
+            {
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImU32 pillBg = infoHov ? IM_COL32(66, 74, 88, 225) : IM_COL32(48, 54, 65, 195);
+                const ImU32 pillBorder = infoHov ? IM_COL32(130, 145, 170, 170) : IM_COL32(95, 105, 122, 110);
+                const float rounding = promptBtnH * 0.42f;
+                dl->AddRectFilled(pMin, pMax, pillBg, rounding);
+                dl->AddRect(pMin, pMax, pillBorder, rounding, 0, 1.0f);
+
+                const float r = promptBtnH * 0.31f;
+                const ImVec2 lblSz = ImGui::CalcTextSize("Info");
+                const float gap = 5.0f;
+                const float totalW = r * 2.0f + gap + lblSz.x;
+                const float startX = pMin.x + (actionSlotW - totalW) * 0.5f;
+                const float cy = 0.5f * (pMin.y + pMax.y);
+                const float cx = startX + r;
+
+                // Crisp white filled circle with dark 'i' stem + dot (matching BLU-fx info pill)
+                dl->AddCircleFilled(ImVec2(cx, cy), r, IM_COL32(238, 242, 248, 245), 18);
+                dl->AddCircleFilled(ImVec2(cx, cy - r * 0.42f), std::max(1.1f, r * 0.16f), IM_COL32(36, 40, 48, 255), 10);
+                dl->AddRectFilled(
+                    ImVec2(cx - r * 0.14f, cy - r * 0.12f),
+                    ImVec2(cx + r * 0.14f, cy + r * 0.52f),
+                    IM_COL32(36, 40, 48, 255),
+                    0.5f);
+                dl->AddText(
+                    ImVec2(startX + r * 2.0f + gap, pMin.y + (promptBtnH - lblSz.y) * 0.5f),
+                    infoHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(222, 228, 236, 235),
+                    "Info");
+            }
+            ImGui::TimedTooltip::TextMD(
+                "**Protected Lua Prompt** (Press `Enter` to Run)\n\n"
+                "Everything typed here executes safely inside `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or move scripts to Quarantine.\n\n"
+                "* Press `Enter` to run (toggle **Multi** for a 4-line editor)\n"
+                "* Press `Up` / `Down` for persistent command history\n"
+                "* Type `=expr` or any `path/to/dataref[i]` to inspect values directly (even when Lua is halted)");
         }
-        ImGui::TimedTooltip::TextMD(
-            mMultilineRepl
-                ? "**Run Multiline Lua Block (`Ctrl+Enter` / `Cmd+Enter`)**\n\nExecutes via `lua_pcall` -- errors print in red and **never** halt Lua."
-                : "**Run Protected Lua Command (`Enter`)**\n\nExecutes via `lua_pcall` -- errors print in red and **never** halt Lua or quarantine scripts.");
 
         ImGui::SameLine();
-        if (ImGui::ButtonLink(mMultilineRepl ? "1-Line##ToggleMulti" : "Multi##ToggleMulti", ImVec2(multiBtnWidth, 0.0f))) {
-            mMultilineRepl = !mMultilineRepl;
+        if (ImGui::ToggleButton("Multi##ToggleMulti", &mMultilineRepl)) {
             flywithlua::scu::UpdatePrefInIniFile("DevConMultiline", mMultilineRepl ? "1" : "0");
             mRefocusRepl = true;
         }
         ImGui::TimedTooltip::TextMD(
             mMultilineRepl
-                ? "**Collapse to Single-Line Prompt**\n\nReturns to 1-line mode (`Enter` submits, `Up`/`Down` history)."
-                : "**Expand to Multiline Editor**\n\nOpens a 4-line Lua editor (`Enter` adds newlines, `Ctrl/Cmd+Enter` or **Run** executes).");
+                ? "**Multiline Editor Mode**  <badge=success>ON</badge>\n\n4-line Lua editor (`Enter` adds newlines; click **Run** or press `Ctrl/Cmd+Enter` to execute). Toggle OFF to return to 1-line mode."
+                : "**Multiline Editor Mode**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nSingle-line mode (`Enter` executes, `Up`/`Down` recalls history). Toggle ON to expand into a 4-line Lua editor.");
 
         ImGui::SameLine();
-        if (ImGui::ButtonLink("Help", ImVec2(helpBtnWidth, 0.0f))) {
-            PrintReplHelp();
+        if (replFont) ImGui::PushFont(replFont);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 1.0f, 1.0f));
+        if (ImGui::ButtonLink(":help##DevConHelpCmd", ImVec2(helpBtnWidth, promptBtnH))) {
+            ExecuteReplCommand(":help");
         }
-        ImGui::TimedTooltip::TextMD("Print interactive Lua prompt shortcuts (`=expr`, `sim/...`, `:reload`, `:qt`, `:clear`) into the console.");
+        ImGui::PopStyleColor();
+        if (replFont) ImGui::PopFont();
+        ImGui::TimedTooltip::TextMD(
+            "**Run `:help`**\n\nInjects `:help` into the console above to list prompt shortcuts (`=expr`, `path/to/dr[i]`, `:reload`, `:qt`, `:clear`).");
 
         if (submitted) {
             std::string cmd = Trim(mReplBuf);
@@ -1742,6 +1848,14 @@ void OpenWindow() {
 
 void OpenWindowAndFocusPrompt() {
     OpenWindow();
+    // Explain the redirect from legacy "Enter a line of code" directly in the console viewport
+    // (injected as Console I/O so it is never hidden by the Info filter and never pollutes Log.txt)
+    AppendEntryInternal(
+        "Notice: The legacy 'Enter a line of code' overlay has been retired in favor of this Developer Console.",
+        LogSeverity::ReplOutput, false);
+    AppendEntryInternal(
+        "  Type Lua code, =expr, path/to/dataref[i], or :help below -- or open directly via Plugins -> FlyWithLua -> Developer Console.",
+        LogSeverity::ReplOutput, false);
     if (gConsoleWindow) {
         gConsoleWindow->FocusPromptOnNextFrame();
     }
