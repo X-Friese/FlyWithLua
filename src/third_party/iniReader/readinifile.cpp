@@ -50,12 +50,6 @@ void flywithlua::process_read_ini_file()
   max_macros_per_menu = -1;
   readOptionAsInt("MaxMacrosPerMenu", &max_macros_per_menu);
 
-  // Macro & ATC menu sort order (0 = Load Order, 1 = A-Z, 2 = Switches First A-Z)
-  macro_sort_order = 0;
-  atc_macro_sort_order = 0;
-  readOptionAsInt("MacroSortOrder", &macro_sort_order);
-  readOptionAsInt("ATCMacroSortOrder", &atc_macro_sort_order);
-
   // Do we want to enable verbose logging mode?
   readOptionAsInt("VerboseMode", &verbose_logging_mode);
 

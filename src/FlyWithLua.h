@@ -61,8 +61,6 @@ extern void process_read_ini_file();
 extern int developer_mode;
 extern int dev_console_auto_open_on_error;
 extern int max_macros_per_menu;
-extern int macro_sort_order;
-extern int atc_macro_sort_order;
 extern int verbose_logging_mode;
 extern int imgui_debug_popup;
 extern int imgui_mouse_cursors;

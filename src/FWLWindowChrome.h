@@ -178,8 +178,18 @@ inline void DrawPopOutGlyph(ImDrawList* dl, const ImVec2& pMin, const ImVec2& pM
     }
 }
 
+// Permanently disable Dear ImGui's imgui.ini persistence for our context so all state
+// lives exclusively in FlyWithLua's own fwl_prefs.ini (call right after ImgWindow construction
+// before Frame 0 NewFrame() runs, as well as in beforeBegin()).
+inline void DisableImGuiIniPersistence() {
+    if (ImGui::GetCurrentContext() != nullptr) {
+        ImGui::GetIO().IniFilename = nullptr;
+    }
+}
+
 // Call from ImgWindow::beforeBegin()
 inline ImGuiWindowFlags_ ApplyWindowChromeStyle(ImgWindow& wnd, const FWLWindowChromeState& state) {
+    DisableImGuiIniPersistence();
     ImGuiStyle& st = ImGui::GetStyle();
     st.WindowRounding = 5.0f;
     st.WindowBorderSize = 1.0f;
@@ -199,11 +209,12 @@ inline ImGuiWindowFlags_ ApplyWindowChromeStyle(ImgWindow& wnd, const FWLWindowC
         st.Colors[ImGuiCol_TitleBg].w = 1.0f;
         st.Colors[ImGuiCol_TitleBgActive].w = 1.0f;
     }
-    // Fixed 1-page-app outer chrome: NEVER allow outer scrollbars or outer wheel scroll
+    // Fixed 1-page-app outer chrome: NEVER allow outer scrollbars, wheel scroll, or imgui.ini saves
     return static_cast<ImGuiWindowFlags_>(
         ImGuiWindowFlags_NoCollapse |
         ImGuiWindowFlags_NoScrollbar |
-        ImGuiWindowFlags_NoScrollWithMouse);
+        ImGuiWindowFlags_NoScrollWithMouse |
+        ImGuiWindowFlags_NoSavedSettings);
 }
 
 // Call from OnFlightLoopTick() outside ImGui draw callbacks

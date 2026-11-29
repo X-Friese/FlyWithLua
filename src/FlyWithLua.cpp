@@ -1119,8 +1119,6 @@ int found_bad_function_script = 0;
 int developer_mode = 0;
 int dev_console_auto_open_on_error = 0;
 int max_macros_per_menu = -1; // -1 = Auto (boxel height), 0 = Flat (Off), >=5 = fixed page size
-int macro_sort_order = 0;     // 0 = Load Order, 1 = A-Z (Name), 2 = Switches First (A-Z)
-int atc_macro_sort_order = 0; // 0 = Load Order, 1 = A-Z (Name)
 int verbose_logging_mode = 0;
 int imgui_debug_popup = 0;
 int imgui_mouse_cursors = 1;
@@ -2976,58 +2974,6 @@ static void AppendSingleMacroToMenu(XPLMMenuID targetMenu, int idx, bool isATC, 
     }
 }
 
-static bool MacroNameLessCI(const std::string& a, const std::string& b)
-{
-    const std::size_t n = std::min(a.size(), b.size());
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a[i])));
-        unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b[i])));
-        if (ca != cb)
-        {
-            return ca < cb;
-        }
-    }
-    return a.size() < b.size();
-}
-
-static char MacroLeadingLetter(const std::string& name)
-{
-    for (unsigned char c : name)
-    {
-        if (std::isalpha(c))
-        {
-            return static_cast<char>(std::toupper(c));
-        }
-        if (std::isdigit(c))
-        {
-            return '#';
-        }
-    }
-    return '#';
-}
-
-static void SortMacroIndices(std::vector<int>& indices, bool isATC)
-{
-    const int mode = isATC ? atc_macro_sort_order : macro_sort_order;
-    if (mode == 1)
-    {
-        std::stable_sort(indices.begin(), indices.end(), [](int a, int b) {
-            return MacroNameLessCI(MacroTable[a].MacroName, MacroTable[b].MacroName);
-        });
-    }
-    else if (mode == 2 && !isATC)
-    {
-        std::stable_sort(indices.begin(), indices.end(), [](int a, int b) {
-            if (MacroTable[a].IsSwitch != MacroTable[b].IsSwitch)
-            {
-                return MacroTable[a].IsSwitch && !MacroTable[b].IsSwitch;
-            }
-            return MacroNameLessCI(MacroTable[a].MacroName, MacroTable[b].MacroName);
-        });
-    }
-}
-
 static void RebuildMacroSubmenuNow(bool isATC)
 {
     if (isATC) s_ATCMenuDirty = false;
@@ -3043,6 +2989,7 @@ static void RebuildMacroSubmenuNow(bool isATC)
     DestroyChildOverflowSubmenus(isATC);
     XPLMClearAllMenuItems(rootMenu);
 
+    // Always preserve exact original script registration order in X-Plane's legacy menus
     std::vector<int> indices;
     for (int i = 0; i <= MacroTableLastElement; ++i)
     {
@@ -3051,7 +2998,6 @@ static void RebuildMacroSubmenuNow(bool isATC)
             indices.push_back(i);
         }
     }
-    SortMacroIndices(indices, isATC);
 
     // Pin the searchable Macros Browser at item #0 of FlyWithLua Macros so it
     // clearly headlines the structured Macros menu and is always above the fold.
@@ -3156,7 +3102,6 @@ static void RebuildMacroSubmenuNow(bool isATC)
     }
 
     const int p1Count = counts[0];
-    const bool useLetterLabels = ((isATC ? atc_macro_sort_order : macro_sort_order) == 1);
     auto& menuList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
 
     int cursor = p1Count;
@@ -3169,27 +3114,9 @@ static void RebuildMacroSubmenuNow(bool isATC)
         cursor = end;
 
         char label[64];
-        if (useLetterLabels)
-        {
-            char firstCh = MacroLeadingLetter(MacroTable[indices[static_cast<std::size_t>(start)]].MacroName);
-            char lastCh  = MacroLeadingLetter(MacroTable[indices[static_cast<std::size_t>(end - 1)]].MacroName);
-            if (firstCh == lastCh)
-            {
-                std::snprintf(label, sizeof(label), "%s (%c)",
-                              isATC ? "More ATC" : "More Macros", firstCh);
-            }
-            else
-            {
-                std::snprintf(label, sizeof(label), "%s (%c-%c)",
-                              isATC ? "More ATC" : "More Macros", firstCh, lastCh);
-            }
-        }
-        else
-        {
-            std::snprintf(label, sizeof(label), "%s (%d-%d)",
-                          isATC ? "More ATC" : "More Macros",
-                          start + 1, end);
-        }
+        std::snprintf(label, sizeof(label), "%s (%d-%d)",
+                      isATC ? "More ATC" : "More Macros",
+                      start + 1, end);
         int subIdx = XPLMAppendMenuItem(rootMenu, label, nullptr, 0);
         XPLMMenuID subMenu = XPLMCreateMenu(label, rootMenu, subIdx, MacroMenuHandler, nullptr);
         if (subMenu != nullptr)
@@ -3197,8 +3124,7 @@ static void RebuildMacroSubmenuNow(bool isATC)
             menuList.push_back(subMenu);
             for (int k = start; k < end; ++k)
             {
-                AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC,
-                                        useLetterLabels ? 0 : (k + 1));
+                AppendSingleMacroToMenu(subMenu, indices[static_cast<std::size_t>(k)], isATC, k + 1);
             }
         }
     }
@@ -3207,8 +3133,7 @@ static void RebuildMacroSubmenuNow(bool isATC)
 
     for (int k = 0; k < p1Count && k < total; ++k)
     {
-        AppendSingleMacroToMenu(rootMenu, indices[static_cast<std::size_t>(k)], isATC,
-                                useLetterLabels ? 0 : (k + 1));
+        AppendSingleMacroToMenu(rootMenu, indices[static_cast<std::size_t>(k)], isATC, k + 1);
     }
 }
 
@@ -3308,8 +3233,6 @@ std::vector<MacroSummary> GetMacroSummaries()
         if (MacroTable[i].IsATC) atcIndices.push_back(i);
         else regularIndices.push_back(i);
     }
-    SortMacroIndices(regularIndices, false);
-    SortMacroIndices(atcIndices, true);
 
     out.reserve(regularIndices.size() + atcIndices.size());
     auto append = [&](int idx) {

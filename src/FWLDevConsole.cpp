@@ -844,6 +844,7 @@ public:
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
         SetWindowTitle("FlyWithLua -- Developer Console");
+        flywithlua::DisableImGuiIniPersistence();
         SetWindowResizingLimits(kMinConsoleWidth, 320, 2400, 1600);
         SetCaptureKeyboardOnMouseFocus(true);
         auto loadBoolPref = [](const char* key, bool& dst) {
@@ -859,6 +860,7 @@ public:
         loadBoolPref("DevConShowInfo", mShowInfo);
         loadBoolPref("DevConShowRepl", mShowRepl);
         loadBoolPref("DevConMultiline", mMultilineRepl);
+        loadBoolPref("DevConCopyTimestamps", mCopyTimestamps);
         std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
         LoadReplHistoryFromDisk(mHistory);
         SetVisible(true);
@@ -1197,18 +1199,26 @@ protected:
             }
             if (ImGui::ButtonLink("##DevConCopyLog", ImVec2(copyW, copyH))) {
                 std::ostringstream oss;
+                auto appendLine = [&](const LogEntry& e, bool trailingNewline) {
+                    if (mCopyTimestamps) {
+                        oss << "[" << e.timestamp << "] ";
+                    }
+                    oss << e.text;
+                    if (trailingNewline) {
+                        oss << "\n";
+                    }
+                };
                 if (hasSelection) {
                     if (selectedCount == 1) {
-                        oss << filtered[static_cast<size_t>(mSelStart)].text;
+                        appendLine(filtered[static_cast<size_t>(mSelStart)], false);
                     } else {
                         for (int idx = mSelStart; idx <= mSelEnd; ++idx) {
-                            const auto& e = filtered[static_cast<size_t>(idx)];
-                            oss << "[" << e.timestamp << "] " << e.text << "\n";
+                            appendLine(filtered[static_cast<size_t>(idx)], true);
                         }
                     }
                 } else {
                     for (const auto& e : filtered) {
-                        oss << "[" << e.timestamp << "] " << e.text << "\n";
+                        appendLine(e, true);
                     }
                 }
                 const std::string payload = oss.str();
@@ -1224,6 +1234,12 @@ protected:
             const bool cbHovered = ImGui::IsItemHovered();
             if (isRecentlyCopied) {
                 ImGui::PopStyleColor(4);
+            }
+            if (ImGui::BeginPopupContextItem("##DevConCopyCtx")) {
+                if (ImGui::CheckboxLink("Include timestamps when copying##DevConCopyTS", &mCopyTimestamps)) {
+                    flywithlua::scu::UpdatePrefInIniFile("DevConCopyTimestamps", mCopyTimestamps ? "1" : "0");
+                }
+                ImGui::EndPopup();
             }
             {
                 ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1262,16 +1278,19 @@ protected:
             } else if (hasSelection) {
                 ImGui::TimedTooltip::TextMD(
                     "**Copy Selected (%zu %s)**\n\n"
-                    "Copies only the highlighted %s below. Click a selected line again or press `Esc` to clear selection.",
+                    "Copies only the highlighted %s below. Click a selected line again or press `Esc` to clear selection.\n\n"
+                    "*Right-click this button to toggle timestamps (currently **%s**).*",
                     selectedCount,
                     selectedCount == 1 ? "line" : "lines",
-                    selectedCount == 1 ? "line" : "lines");
+                    selectedCount == 1 ? "line" : "lines",
+                    mCopyTimestamps ? "ON" : "OFF");
             } else {
                 ImGui::TimedTooltip::TextMD(
                     "**Copy All Visible Log Lines (%zu)**\n\n"
                     "Copies everything currently shown below (matching your active filters & search text, including Lua I/O if checked).\n\n"
-                    "*Tip: Click any line (or `Shift+Click` a range) to select specific lines to copy.*",
-                    filtered.size());
+                    "*Tip: Click any line (or `Shift+Click` a range) to select specific lines. Right-click this button to toggle timestamps (currently **%s**).*",
+                    filtered.size(),
+                    mCopyTimestamps ? "ON" : "OFF");
             }
 
             ImGui::SameLine(0.0f, centerGap);
@@ -1377,12 +1396,14 @@ protected:
                     }
                 } else if ((io.KeyCtrl || io.KeySuper) && ImGui::IsKeyPressed(ImGuiKey_C) && mSelStart >= 0 && mSelEnd >= mSelStart) {
                     std::ostringstream oss;
-                    if (mSelStart == mSelEnd) {
-                        oss << filtered[static_cast<size_t>(mSelStart)].text;
-                    } else {
-                        for (int idx = mSelStart; idx <= mSelEnd && idx < filteredCount; ++idx) {
-                            const auto& e = filtered[static_cast<size_t>(idx)];
-                            oss << "[" << e.timestamp << "] " << e.text << "\n";
+                    for (int idx = mSelStart; idx <= mSelEnd && idx < filteredCount; ++idx) {
+                        const auto& e = filtered[static_cast<size_t>(idx)];
+                        if (mCopyTimestamps) {
+                            oss << "[" << e.timestamp << "] ";
+                        }
+                        oss << e.text;
+                        if (mSelStart != mSelEnd) {
+                            oss << "\n";
                         }
                     }
                     ImGui::SetClipboardText(oss.str().c_str());
@@ -1630,6 +1651,7 @@ private:
     bool mWrapLines = false;
     bool mAutoScroll = true;
     bool mMultilineRepl = false;
+    bool mCopyTimestamps = true;
     bool mRefocusRepl = false;
     uint64_t mLastSeenGen = 0;
     float mCopiedToastTimer = 0.0f;
