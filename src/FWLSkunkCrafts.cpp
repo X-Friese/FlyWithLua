@@ -668,11 +668,56 @@ void ShoreUpFlyWithLuaConfig(const std::string& pluginDir, const UpdaterAvailabi
     const std::string skDir = JoinPath(pluginDir, "skunkcrafts");
     const std::string chDir = JoinPath(skDir, "channels");
     const std::string channelCfg = JoinPath(skDir, "channel.cfg");
-    const std::string betaRemoved = JoinPath(chDir, "beta.cfg.removed");
-    const std::string betaWithdrawn = JoinPath(chDir, "beta.cfg.withdrawn");
-    const std::string latestRemoved = JoinPath(chDir, "Latest.cfg.removed");
-    const std::string latestWithdrawn = JoinPath(chDir, "Latest.cfg.withdrawn");
     const std::string legacyBetaCfg = JoinPath(pluginDir, "skunkcrafts_updater_beta.cfg");
+
+    auto hasTombstonedBetaChannel = [&]() -> bool {
+        std::error_code ec;
+        if (!std::filesystem::is_directory(chDir, ec) || ec) {
+            return false;
+        }
+        auto endsWithCI = [](const std::string& s, const char* suffix) -> bool {
+            size_t slen = std::char_traits<char>::length(suffix);
+            if (s.size() < slen) {
+                return false;
+            }
+            for (size_t i = 0; i < slen; ++i) {
+                char a = static_cast<char>(std::tolower(static_cast<unsigned char>(s[s.size() - slen + i])));
+                char b = static_cast<char>(std::tolower(static_cast<unsigned char>(suffix[i])));
+                if (a != b) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        for (const auto& entry : std::filesystem::directory_iterator(chDir, ec)) {
+            if (ec) {
+                break;
+            }
+            if (!entry.is_regular_file(ec) || ec) {
+                ec.clear();
+                continue;
+            }
+            std::string fname = entry.path().filename().string();
+            if (!endsWithCI(fname, ".cfg.removed") && !endsWithCI(fname, ".cfg.withdrawn")) {
+                continue;
+            }
+            std::string entryPath = entry.path().string();
+            std::string modURL = CfgValueFromFile(entryPath, "module");
+            if (modURL == kDepotBetaURL) {
+                return true;
+            }
+            std::string ch = CfgValueFromFile(entryPath, "channel");
+            std::string chLow;
+            chLow.reserve(ch.size());
+            for (char c : ch) {
+                chLow.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+            }
+            if (chLow == "latest" || chLow == "beta") {
+                return true;
+            }
+        }
+        return false;
+    };
 
     const bool hasSkDir = PathExists(skDir);
     const bool hasChannelCfg = PathExists(channelCfg);
@@ -680,8 +725,7 @@ void ShoreUpFlyWithLuaConfig(const std::string& pluginDir, const UpdaterAvailabi
     const bool legacyDisabled = hasLegacyBetaCfg &&
                                 CfgValueFromFile(legacyBetaCfg, "enabled") == "false";
     const bool shouldBootstrapLatest = !hasChannelCfg && !legacyDisabled &&
-                                       !PathExists(betaRemoved) && !PathExists(betaWithdrawn) &&
-                                       !PathExists(latestRemoved) && !PathExists(latestWithdrawn);
+                                       !hasTombstonedBetaChannel();
 
     // Helper: write pure v3 skunkcrafts_updater.cfg (zero v4 keys so SCU v4 cleanly migrates
     // skunkcrafts_updater_beta.cfg whenever the user eventually upgrades to v4).
@@ -812,16 +856,47 @@ std::string ResolveFollowedChannelURL(const std::string& pluginDir, bool& outIsB
 
     const std::string channelCfg = JoinPath(pluginDir, "skunkcrafts/channel.cfg");
     if (PathExists(channelCfg)) {
-        std::string chName = CfgValueFromFile(channelCfg, "channel");
+        std::string chName = TrimWhitespace(CfgValueFromFile(channelCfg, "channel"));
         if (isPrimaryChannelName(chName)) {
             return mainURL;
         }
-        const std::string chFile = JoinPath(pluginDir, "skunkcrafts/channels/" + chName + ".cfg");
-        if (PathExists(chFile)) {
-            std::string chURL = CfgValueFromFile(chFile, "module");
-            if (!chURL.empty()) {
+        // Per SCU 4.x contract, filenames under skunkcrafts/channels/ are internal
+        // (e.g. beta.cfg stays beta.cfg after a channel rename); the authoritative
+        // channel name is the channel| line inside each .cfg file.
+        const std::string chDir = JoinPath(pluginDir, "skunkcrafts/channels");
+        std::error_code ec;
+        if (std::filesystem::is_directory(chDir, ec) && !ec) {
+            std::string chNameLow = toLowerAscii(chName);
+            std::string ciFallbackURL;
+            for (const auto& entry : std::filesystem::directory_iterator(chDir, ec)) {
+                if (ec) {
+                    break;
+                }
+                if (!entry.is_regular_file(ec) || ec) {
+                    ec.clear();
+                    continue;
+                }
+                if (toLowerAscii(entry.path().extension().string()) != ".cfg") {
+                    continue;
+                }
+                std::string entryPath = entry.path().string();
+                std::string fileCh = TrimWhitespace(CfgValueFromFile(entryPath, "channel"));
+                if (fileCh.empty()) {
+                    continue;
+                }
+                if (fileCh == chName) {
+                    std::string chURL = CfgValueFromFile(entryPath, "module");
+                    if (!chURL.empty()) {
+                        outIsBeta = true;
+                        return chURL;
+                    }
+                } else if (ciFallbackURL.empty() && toLowerAscii(fileCh) == chNameLow) {
+                    ciFallbackURL = CfgValueFromFile(entryPath, "module");
+                }
+            }
+            if (!ciFallbackURL.empty()) {
                 outIsBeta = true;
-                return chURL;
+                return ciFallbackURL;
             }
         }
         std::string inlineURL = CfgValueFromFile(mainCfg, ("channel." + chName).c_str());

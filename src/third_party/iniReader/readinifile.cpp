@@ -37,6 +37,19 @@ void flywithlua::process_read_ini_file()
   // Do we want to enable developer mode?
   readOptionAsInt("DeveloperMode", &developer_mode);
 
+  // Do we want the Developer Console to auto-open on Lua errors?
+  // When DeveloperMode = 1 and DevConsoleAutoOpenOnError is not explicitly set,
+  // default to auto-open ON so developers immediately see script errors.
+  {
+    int explicitAutoOpen = -1;
+    readOptionAsInt("DevConsoleAutoOpenOnError", &explicitAutoOpen);
+    dev_console_auto_open_on_error = (explicitAutoOpen >= 0) ? explicitAutoOpen : (developer_mode != 0 ? 1 : 0);
+  }
+
+  // Max items per FlyWithLua Macros menu page before overflow submenus (-1 = Auto, 0 = flat/off)
+  max_macros_per_menu = -1;
+  readOptionAsInt("MaxMacrosPerMenu", &max_macros_per_menu);
+
   // Do we want to enable verbose logging mode?
   readOptionAsInt("VerboseMode", &verbose_logging_mode);
 

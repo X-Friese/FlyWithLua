@@ -5,6 +5,7 @@
 #include "SystemGL.h"
 
 #include <string>
+#include <vector>
 #include <lua.hpp>
 
 // Fmod insperation from Camille Bachmann
@@ -58,6 +59,8 @@ extern int found_bad_function_script;
 extern void DebugLua();
 extern void process_read_ini_file();
 extern int developer_mode;
+extern int dev_console_auto_open_on_error;
+extern int max_macros_per_menu;
 extern int verbose_logging_mode;
 extern int imgui_debug_popup;
 extern int imgui_mouse_cursors;
@@ -76,6 +79,21 @@ extern std::string imgui_custom_font2;
 extern std::string imgui_custom_font3;
 extern XPLMMenuID FlyWithLuaMenuId;
 extern int LuiGeeGuideCheckedPosition;
+extern int DevConsoleCheckedPosition;
+
+struct MacroSummary {
+    int index = -1;
+    std::string name;
+    bool isSwitch = false;
+    bool isATC = false;
+    bool isChecked = false;
+    bool hasCommandRef = false;
+};
+
+std::vector<MacroSummary> GetMacroSummaries();
+void TriggerMacroByIndex(int index);
+void RebuildAllMacroMenus();
+int GetEffectiveMacrosPerMenu();
 }
 
 #endif

@@ -121,3 +121,10 @@ v2.8.23 v2.8.23 ImgWindow v2.5 + LuiGee v1.1.0 Parity, Dynamic FMOD Loader (XP11
 v2.8.23.1 Hotfix: Fix CTD when opening LuiGee UX Guide or creating an ImGui window from inside an active Lua ImGui callback; sync ImgWindow v2.5.0 final release tag.
 
 v2.8.23.2 Hotfix: Rename SkunkCrafts Updater channels to Stable / Latest (avoiding legacy SGES beta.cfg collisions), add clean legacy SCU v3 fallback, and dynamically stamp version into packaged ZIP skunkcrafts_updater.cfg.
+
+v2.8.24 Native Developer Console & Searchable Macros Browser + ImgWindow v2.5.1 / ImGee v1.5.4 (LuiGee) Parity:
+  - Added native C++ FlyWithLua Developer Console with live severity/text filtering, selectable log lines + smart Copy, unified Quarantine dropdown (Developer Mode toggle + one-click Return Quarantined), Glass HUD / Pop-Out / proportional Zoom scaling, and a protected lua_pcall prompt with 1-line/4-line modes, DataRef inspection, and persistent history. Replaces legacy windscreen crash text and the 2013 Enter a line of code overlay.
+  - Added native Searchable Macros Browser (sortable, filterable, inline toggles, Enter-to-run, last-clicked breadcrumb) plus automatic main-monitor boxel bottom-horizon overflow pagination for legacy FlyWithLua Macros / ATC menus while preserving original script registration order.
+  - Synced ImgWindow v2.5.1 and ImGee v1.5.4 across LuiGee bindings (Find-in-Doc, Menu Strips, CopyButton custom tooltip override, XPLM modifier keys, version constants imgui.IMGEE_VERSION / IMGWINDOW_VERSION, click-only tooltips, and image alt-text tooltips).
+  - Updated bundled CockpitNotes addon to v1.1.1 and hardened SkunkCrafts Updater channel detection to scan by channel| key.
+  - Fixed subfolder script loading failing on files with a UTF-8 BOM, leading #! shebang, or compiled LuaJIT bytecode, and now logs the actual Lua error message before quarantining failed scripts.

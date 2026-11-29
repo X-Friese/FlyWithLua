@@ -7,6 +7,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "contrib.h"
+#include "contrib/imgee_demo.h"
 
 #include <string>
 #include <vector>
@@ -302,14 +303,24 @@ static void DefaultMarkdownLinkCallback(ImGui::MarkdownLinkCallbackData data) {
 }
 
 static void FWLMarkdownTooltipCallback(ImGui::MarkdownTooltipCallbackData data) {
-    if (!data.linkData.link || data.linkData.linkLength <= 0) return;
-    std::string link(data.linkData.link, (size_t)data.linkData.linkLength);
-    ImGuiID id = ImGui::GetID(link.c_str());
+    std::string link;
+    if (data.linkData.link && data.linkData.linkLength > 0) {
+        link.assign(data.linkData.link, (size_t)data.linkData.linkLength);
+    }
     if (data.linkData.isImage) {
-        ImGui::MarkdownDetail::ShowMarkdownTooltip(id, true, link.c_str());
+        std::string alt;
+        if (data.linkData.text && data.linkData.textLength > 0) {
+            alt.assign(data.linkData.text, (size_t)data.linkData.textLength);
+        }
+        const std::string& tip = !alt.empty() ? alt : link;
+        if (tip.empty()) return;
+        ImGuiID id = ImGui::GetID(!link.empty() ? link.c_str() : "##md_img_tip");
+        ImGui::MarkdownDetail::ShowMarkdownTooltip(id, true, tip.c_str());
     } else {
+        if (link.empty()) return;
+        ImGuiID id = ImGui::GetID(link.c_str());
         std::string tip;
-        if (!link.empty() && link[0] == '#') {
+        if (link[0] == '#') {
             tip = "**Jump to Section**\n\n`" + link + "`";
         } else if (link.rfind("file:", 0) == 0 || link.rfind("local:", 0) == 0 || link.find(".pdf") != std::string::npos) {
             tip = "**Open Document**\n\n`" + link + "`";
@@ -327,7 +338,6 @@ static void FWLMarkdownTooltipCallback(ImGui::MarkdownTooltipCallbackData data) 
 
 static ImGui::TimedTooltip::TooltipConfig s_FWLTooltipConfig;
 static bool s_FWLTooltipConfigInitialized = false;
-static std::vector<ImGuiID> s_ActiveLuaStationaryTooltips;
 static ImGui::MarkdownConfig s_FWLMarkdownConfig;
 static std::string s_FWLMarkdownLinkIcon;
 static std::string s_GlobalMarkdownBaseDir;
@@ -368,6 +378,10 @@ ScopedMarkdownWindowBaseDir::~ScopedMarkdownWindowBaseDir() {
 static ImGui::TimedTooltip::TooltipConfig& GetFWLTooltipConfig() {
     if (!s_FWLTooltipConfigInitialized) {
         s_FWLTooltipConfig = ImGui::TimedTooltip::GetCurrentTooltipConfig();
+        // Deliberate desktop-style hover delay (+35% over ImGee's built-in 25-cycle default -> 34 cycles);
+        // high-watermark max_display_cycles (504) is independent and left untouched.
+        s_FWLTooltipConfig.hover_delay_cycles =
+            static_cast<int>(std::lround(static_cast<float>(s_FWLTooltipConfig.hover_delay_cycles) * 1.35f));
         s_FWLTooltipConfigInitialized = true;
         ImGui::TimedTooltip::SetDefaultTooltipConfig(&s_FWLTooltipConfig);
     }
@@ -881,44 +895,184 @@ static int LuaRegisterMarkdownTag(lua_State* L) {
 // 2. TimedTooltip Extension Lua Bindings
 // ----------------------------------------------------------------------------
 
+static ImGui::TimedTooltip::TooltipFontScalePolicy ParseLuaTooltipFontScalePolicy(lua_State* L, int idx) {
+    ImGui::TimedTooltip::TooltipFontScalePolicy policy = ImGui::TimedTooltip::TooltipFontScale_Damped;
+    if (lua_type(L, idx) == LUA_TSTRING) {
+        std::string s = lua_tostring(L, idx);
+        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (s == "fixed" || s == "fixedchrome" || s == "fixed_chrome") {
+            policy = ImGui::TimedTooltip::TooltipFontScale_FixedChrome;
+        } else if (s == "linear" || s == "linearinherit" || s == "linear_inherit") {
+            policy = ImGui::TimedTooltip::TooltipFontScale_LinearInherit;
+        } else {
+            policy = ImGui::TimedTooltip::TooltipFontScale_Damped;
+        }
+    } else if (lua_type(L, idx) == LUA_TNUMBER) {
+        int raw = static_cast<int>(lua_tointeger(L, idx));
+        if (raw >= 0 && raw <= 2) {
+            policy = static_cast<ImGui::TimedTooltip::TooltipFontScalePolicy>(raw);
+        }
+    }
+    return policy;
+}
+
+static void ApplyLuaTooltipConfigTable(lua_State* L, int idx, ImGui::TimedTooltip::TooltipConfig& cfg) {
+    int abs_idx = (idx < 0) ? (lua_gettop(L) + idx + 1) : idx;
+    if (!lua_istable(L, abs_idx)) return;
+
+    auto readIntOpt = [&](const char* k1, const char* k2, int& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+    };
+    auto readFloatOpt = [&](const char* k1, const char* k2, float& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<float>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+    };
+    auto readBoolOpt = [&](const char* k1, const char* k2, bool& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (lua_isboolean(L, -1)) dst = (lua_toboolean(L, -1) != 0);
+        lua_pop(L, 1);
+    };
+    auto readVec2Opt = [&](const char* k1, const char* k2, ImVec2& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (lua_type(L, -1) == LUA_TNUMBER) {
+            float v = static_cast<float>(lua_tonumber(L, -1));
+            dst = ImVec2(v, v);
+        } else if (lua_istable(L, -1)) {
+            lua_rawgeti(L, -1, 1); if (lua_isnumber(L, -1)) dst.x = static_cast<float>(lua_tonumber(L, -1)); lua_pop(L, 1);
+            lua_rawgeti(L, -1, 2); if (lua_isnumber(L, -1)) dst.y = static_cast<float>(lua_tonumber(L, -1)); lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+    };
+    auto readColorOpt = [&](const char* k1, const char* k2, ImVec4& dst) {
+        lua_getfield(L, abs_idx, k1);
+        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, abs_idx, k2); }
+        if (!lua_isnil(L, -1)) {
+            ImVec4 parsed(0, 0, 0, 0);
+            if (ParseLuaColorVec4(L, lua_gettop(L), parsed)) dst = parsed;
+        }
+        lua_pop(L, 1);
+    };
+
+    readIntOpt("hover_delay_cycles", "hover_delay", cfg.hover_delay_cycles);
+    readIntOpt("max_display_cycles", "max_display", cfg.max_display_cycles);
+    readIntOpt("grace_period_cycles", "grace_period", cfg.grace_period_cycles);
+    readFloatOpt("size_skew_multiplier", "sizeSkewMultiplier", cfg.size_skew_multiplier);
+    readBoolOpt("enable_wiggle_latch", "wiggle_latch", cfg.enable_wiggle_latch);
+    readFloatOpt("default_wrap_width", "wrap_width", cfg.default_wrap_width);
+    readFloatOpt("min_wrap_width", "min_width", cfg.min_wrap_width);
+    readFloatOpt("max_wrap_width", "max_width", cfg.max_wrap_width);
+    readVec2Opt("padding", nullptr, cfg.padding);
+    readVec2Opt("item_spacing", "itemSpacing", cfg.item_spacing);
+    readVec2Opt("frame_padding", "framePadding", cfg.frame_padding);
+    readFloatOpt("indent_spacing", "indentSpacing", cfg.indent_spacing);
+    readFloatOpt("bullet_spacing", "bulletSpacing", cfg.bullet_spacing);
+    readFloatOpt("font_scale_multiplier", "fontScaleMultiplier", cfg.font_scale_multiplier);
+    readFloatOpt("font_scale", "fontScale", cfg.font_scale);
+    readColorOpt("bg_color", "bgColor", cfg.bg_color);
+    readColorOpt("border_color", "borderColor", cfg.border_color);
+    readColorOpt("text_color", "textColor", cfg.text_color);
+
+    lua_getfield(L, abs_idx, "font_scale_policy");
+    if (lua_isnil(L, -1)) { lua_pop(L, 1); lua_getfield(L, abs_idx, "fontScalePolicy"); }
+    if (!lua_isnil(L, -1)) {
+        cfg.font_scale_policy = ParseLuaTooltipFontScalePolicy(L, -1);
+    }
+    lua_pop(L, 1);
+}
+
 static int LuaTimedTooltipText(lua_State* L) {
-    std::string s = FormatLuaString(L);
-    bool shown = ImGui::TimedTooltip::Text("%s", s.c_str());
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        std::string s = FormatLuaStringFrom(L, 2);
+        shown = ImGui::TimedTooltip::Text(&cfg, "%s", s.c_str());
+    } else {
+        std::string s = FormatLuaString(L);
+        shown = ImGui::TimedTooltip::Text("%s", s.c_str());
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextMD(lua_State* L) {
-    std::string s = FormatLuaString(L);
-    bool shown = ImGui::TimedTooltip::TextMD(s);
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        std::string s = FormatLuaStringFrom(L, 2);
+        shown = ImGui::TimedTooltip::TextMD(&cfg, "%s", s.c_str());
+    } else {
+        std::string s = FormatLuaString(L);
+        shown = ImGui::TimedTooltip::TextMD(s);
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextUnformatted(lua_State* L) {
-    const char* s = luaL_checkstring(L, 1);
-    bool shown = ImGui::TimedTooltip::TextUnformatted(s ? s : "");
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        const char* s = luaL_checkstring(L, 2);
+        shown = ImGui::TimedTooltip::TextUnformatted(s ? s : "", &cfg);
+    } else {
+        const char* s = luaL_checkstring(L, 1);
+        shown = ImGui::TimedTooltip::TextUnformatted(s ? s : "");
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextMDUnformatted(lua_State* L) {
-    const char* s = luaL_checkstring(L, 1);
-    bool shown = ImGui::TimedTooltip::TextMDUnformatted(s ? s : "");
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        const char* s = luaL_checkstring(L, 2);
+        shown = ImGui::TimedTooltip::TextMDUnformatted(s ? s : "", &cfg);
+    } else {
+        const char* s = luaL_checkstring(L, 1);
+        shown = ImGui::TimedTooltip::TextMDUnformatted(s ? s : "");
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextLink(lua_State* L) {
-    std::string s = FormatLuaString(L);
-    bool shown = ImGui::TimedTooltip::TextLinkContrib("%s", s.c_str());
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        std::string s = FormatLuaStringFrom(L, 2);
+        shown = ImGui::TimedTooltip::TextLinkContrib(&cfg, "%s", s.c_str());
+    } else {
+        std::string s = FormatLuaString(L);
+        shown = ImGui::TimedTooltip::TextLinkContrib("%s", s.c_str());
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
 
 static int LuaTimedTooltipTextMDLink(lua_State* L) {
-    std::string s = FormatLuaString(L);
-    bool shown = ImGui::TimedTooltip::TextMDLink("%s", s.c_str());
+    bool shown = false;
+    if (lua_istable(L, 1)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 1, cfg);
+        std::string s = FormatLuaStringFrom(L, 2);
+        shown = ImGui::TimedTooltip::TextMDLink(&cfg, "%s", s.c_str());
+    } else {
+        std::string s = FormatLuaString(L);
+        shown = ImGui::TimedTooltip::TextMDLink("%s", s.c_str());
+    }
     lua_pushboolean(L, shown);
     return 1;
 }
@@ -1010,23 +1164,7 @@ static int LuaTimedTooltipSetColors(lua_State* L) {
 }
 
 static int LuaTimedTooltipSetFontScalePolicy(lua_State* L) {
-    ImGui::TimedTooltip::TooltipFontScalePolicy policy = ImGui::TimedTooltip::TooltipFontScale_Damped;
-    if (lua_type(L, 1) == LUA_TSTRING) {
-        std::string s = lua_tostring(L, 1);
-        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        if (s == "fixed" || s == "fixedchrome" || s == "fixed_chrome") {
-            policy = ImGui::TimedTooltip::TooltipFontScale_FixedChrome;
-        } else if (s == "linear" || s == "linearinherit" || s == "linear_inherit") {
-            policy = ImGui::TimedTooltip::TooltipFontScale_LinearInherit;
-        } else {
-            policy = ImGui::TimedTooltip::TooltipFontScale_Damped;
-        }
-    } else {
-        int raw = static_cast<int>(luaL_checkinteger(L, 1));
-        if (raw >= 0 && raw <= 2) {
-            policy = static_cast<ImGui::TimedTooltip::TooltipFontScalePolicy>(raw);
-        }
-    }
+    ImGui::TimedTooltip::TooltipFontScalePolicy policy = ParseLuaTooltipFontScalePolicy(L, 1);
     ImGui::TimedTooltip::SetDefaultFontScalePolicy(policy);
     GetFWLTooltipConfig().font_scale_policy = policy;
     return 0;
@@ -1065,9 +1203,13 @@ static ImGuiID ParseLuaTooltipHashID(lua_State* L, int idx) {
 
 static int LuaTimedTooltipBegin(lua_State* L) {
     ImGuiID id = ParseLuaTooltipHashID(L, 1);
-    bool open = ImGui::TimedTooltip::BeginStationaryTooltip(id, &GetFWLTooltipConfig());
-    if (open) {
-        s_ActiveLuaStationaryTooltips.push_back(id);
+    bool open = false;
+    if (lua_gettop(L) >= 2 && lua_istable(L, 2)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 2, cfg);
+        open = ImGui::TimedTooltip::BeginStationaryTooltip(id, &cfg);
+    } else {
+        open = ImGui::TimedTooltip::BeginStationaryTooltip(id, &GetFWLTooltipConfig());
     }
     lua_pushboolean(L, open);
     return 1;
@@ -1076,9 +1218,13 @@ static int LuaTimedTooltipBegin(lua_State* L) {
 static int LuaTimedTooltipBeginProxy(lua_State* L) {
     ImGuiID id = ParseLuaTooltipHashID(L, 1);
     bool is_hovered = lua_toboolean(L, 2) != 0;
-    bool open = ImGui::TimedTooltip::BeginStationaryTooltipProxy(id, is_hovered, &GetFWLTooltipConfig());
-    if (open) {
-        s_ActiveLuaStationaryTooltips.push_back(id);
+    bool open = false;
+    if (lua_gettop(L) >= 3 && lua_istable(L, 3)) {
+        ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
+        ApplyLuaTooltipConfigTable(L, 3, cfg);
+        open = ImGui::TimedTooltip::BeginStationaryTooltipProxy(id, is_hovered, &cfg);
+    } else {
+        open = ImGui::TimedTooltip::BeginStationaryTooltipProxy(id, is_hovered, &GetFWLTooltipConfig());
     }
     lua_pushboolean(L, open);
     return 1;
@@ -1086,15 +1232,15 @@ static int LuaTimedTooltipBeginProxy(lua_State* L) {
 
 static int LuaTimedTooltipEnd(lua_State* L) {
     if (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) {
-        ImGuiID id = ParseLuaTooltipHashID(L, 1);
-        if (!s_ActiveLuaStationaryTooltips.empty() && s_ActiveLuaStationaryTooltips.back() == id) {
-            s_ActiveLuaStationaryTooltips.pop_back();
+        if (lua_type(L, 1) == LUA_TNUMBER) {
+            ImGuiID id = static_cast<ImGuiID>(lua_tonumber(L, 1));
+            ImGui::TimedTooltip::EndStationaryTooltip(id);
+        } else {
+            const char* str_id = luaL_checkstring(L, 1);
+            ImGui::TimedTooltip::EndStationaryTooltip(str_id);
         }
-        ImGui::TimedTooltip::EndStationaryTooltip(id);
-    } else if (!s_ActiveLuaStationaryTooltips.empty()) {
-        ImGuiID id = s_ActiveLuaStationaryTooltips.back();
-        s_ActiveLuaStationaryTooltips.pop_back();
-        ImGui::TimedTooltip::EndStationaryTooltip(id);
+    } else {
+        ImGui::TimedTooltip::EndStationaryTooltip();
     }
     return 0;
 }
@@ -1102,74 +1248,8 @@ static int LuaTimedTooltipEnd(lua_State* L) {
 static int LuaTimedTooltipConfigure(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     auto& cfg = GetFWLTooltipConfig();
-
-    auto readIntOpt = [&](const char* k1, const char* k2, int& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<int>(lua_tointeger(L, -1));
-        lua_pop(L, 1);
-    };
-    auto readFloatOpt = [&](const char* k1, const char* k2, float& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<float>(lua_tonumber(L, -1));
-        lua_pop(L, 1);
-    };
-    auto readBoolOpt = [&](const char* k1, const char* k2, bool& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (lua_isboolean(L, -1)) dst = (lua_toboolean(L, -1) != 0);
-        lua_pop(L, 1);
-    };
-    auto readVec2Opt = [&](const char* k1, const char* k2, ImVec2& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (lua_type(L, -1) == LUA_TNUMBER) {
-            float v = static_cast<float>(lua_tonumber(L, -1));
-            dst = ImVec2(v, v);
-        } else if (lua_istable(L, -1)) {
-            lua_rawgeti(L, -1, 1); if (lua_isnumber(L, -1)) dst.x = static_cast<float>(lua_tonumber(L, -1)); lua_pop(L, 1);
-            lua_rawgeti(L, -1, 2); if (lua_isnumber(L, -1)) dst.y = static_cast<float>(lua_tonumber(L, -1)); lua_pop(L, 1);
-        }
-        lua_pop(L, 1);
-    };
-    auto readColorOpt = [&](const char* k1, const char* k2, ImVec4& dst) {
-        lua_getfield(L, 1, k1);
-        if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 1, k2); }
-        if (!lua_isnil(L, -1)) {
-            ImVec4 parsed(0, 0, 0, 0);
-            if (ParseLuaColorVec4(L, lua_gettop(L), parsed)) dst = parsed;
-        }
-        lua_pop(L, 1);
-    };
-
-    readIntOpt("hover_delay_cycles", "hover_delay", cfg.hover_delay_cycles);
-    readIntOpt("max_display_cycles", "max_display", cfg.max_display_cycles);
-    readIntOpt("grace_period_cycles", "grace_period", cfg.grace_period_cycles);
-    readFloatOpt("size_skew_multiplier", "sizeSkewMultiplier", cfg.size_skew_multiplier);
-    readBoolOpt("enable_wiggle_latch", "wiggle_latch", cfg.enable_wiggle_latch);
-    readFloatOpt("default_wrap_width", "wrap_width", cfg.default_wrap_width);
-    readFloatOpt("min_wrap_width", "min_width", cfg.min_wrap_width);
-    readFloatOpt("max_wrap_width", "max_width", cfg.max_wrap_width);
-    readVec2Opt("padding", nullptr, cfg.padding);
-    readVec2Opt("item_spacing", "itemSpacing", cfg.item_spacing);
-    readVec2Opt("frame_padding", "framePadding", cfg.frame_padding);
-    readFloatOpt("indent_spacing", "indentSpacing", cfg.indent_spacing);
-    readFloatOpt("bullet_spacing", "bulletSpacing", cfg.bullet_spacing);
-    readFloatOpt("font_scale_multiplier", "fontScaleMultiplier", cfg.font_scale_multiplier);
-    readFloatOpt("font_scale", "fontScale", cfg.font_scale);
-    readColorOpt("bg_color", "bgColor", cfg.bg_color);
-    readColorOpt("border_color", "borderColor", cfg.border_color);
-    readColorOpt("text_color", "textColor", cfg.text_color);
-
-    lua_getfield(L, 1, "font_scale_policy");
-    if (lua_isnil(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "fontScalePolicy"); }
-    if (!lua_isnil(L, -1)) {
-        lua_pushcfunction(L, LuaTimedTooltipSetFontScalePolicy);
-        lua_pushvalue(L, -2);
-        lua_call(L, 1, 0);
-    }
-    lua_pop(L, 1);
+    ApplyLuaTooltipConfigTable(L, 1, cfg);
+    ImGui::TimedTooltip::SetDefaultFontScalePolicy(cfg.font_scale_policy);
     return 0;
 }
 
@@ -1196,6 +1276,8 @@ static int LuaTimedTooltipResetConfig(lua_State* L) {
     (void)L;
     ImFont* prev_font = s_FWLTooltipConfig.font;
     s_FWLTooltipConfig = ImGui::TimedTooltip::TooltipConfig{};
+    s_FWLTooltipConfig.hover_delay_cycles =
+        static_cast<int>(std::lround(static_cast<float>(s_FWLTooltipConfig.hover_delay_cycles) * 1.35f));
     s_FWLTooltipConfig.font = prev_font;
     s_FWLTooltipConfigInitialized = true;
     ImGui::TimedTooltip::SetDefaultTooltipConfig(&s_FWLTooltipConfig);
@@ -2400,9 +2482,10 @@ static int LuaCopyButton(lua_State* L) {
     float duration = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (float)lua_tonumber(L, 3) : 1.5f;
     float size_x = (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) ? (float)lua_tonumber(L, 4) : 0.0f;
     float size_y = (lua_gettop(L) >= 5 && !lua_isnil(L, 5)) ? (float)lua_tonumber(L, 5) : 0.0f;
+    const char* tooltip = (lua_gettop(L) >= 6 && lua_isstring(L, 6)) ? lua_tostring(L, 6) : nullptr;
 
     bool is_copied = false;
-    bool clicked = ImGui::CopyButtonEx(str_id, text_to_copy, duration, ImVec2(size_x, size_y), &is_copied);
+    bool clicked = ImGui::CopyButtonEx(str_id, text_to_copy, duration, ImVec2(size_x, size_y), &is_copied, tooltip);
 
     lua_pushboolean(L, clicked);
     lua_pushboolean(L, is_copied);
@@ -2414,9 +2497,10 @@ static int LuaCopyLastItemButton(lua_State* L) {
     float duration = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (float)lua_tonumber(L, 2) : 1.5f;
     float size_x = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (float)lua_tonumber(L, 3) : 0.0f;
     float size_y = (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) ? (float)lua_tonumber(L, 4) : 0.0f;
+    const char* tooltip = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : nullptr;
 
     bool is_copied = false;
-    bool clicked = ImGui::CopyLastItemButtonEx(str_id, duration, ImVec2(size_x, size_y), &is_copied);
+    bool clicked = ImGui::CopyLastItemButtonEx(str_id, duration, ImVec2(size_x, size_y), &is_copied, tooltip);
 
     lua_pushboolean(L, clicked);
     lua_pushboolean(L, is_copied);
@@ -2926,6 +3010,112 @@ static int LuaGetLastPopupHeight(lua_State* L) {
 static int LuaGetLastPopupSize(lua_State* L) {
     const char* str_id = luaL_checkstring(L, 1);
     ImVec2 sz = ImGui::GetLastPopupSize(str_id);
+    lua_pushnumber(L, sz.x);
+    lua_pushnumber(L, sz.y);
+    return 2;
+}
+
+// --- Hover-Latching Menu Strip (ImGee v1.3.0) ---
+
+static int LuaBeginMenuStrip(lua_State* L) {
+    const char* str_id = luaL_checkstring(L, 1);
+    ImGui::MenuStripConfig cfg;
+    bool has_cfg = false;
+
+    if (lua_gettop(L) >= 2 && lua_istable(L, 2)) {
+        has_cfg = true;
+        auto readInt = [&](const char* k1, const char* k2, int& dst) {
+            lua_getfield(L, 2, k1);
+            if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 2, k2); }
+            if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<int>(lua_tointeger(L, -1));
+            lua_pop(L, 1);
+        };
+        auto readFloat = [&](const char* k1, const char* k2, float& dst) {
+            lua_getfield(L, 2, k1);
+            if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 2, k2); }
+            if (lua_type(L, -1) == LUA_TNUMBER) dst = static_cast<float>(lua_tonumber(L, -1));
+            lua_pop(L, 1);
+        };
+        auto readBool = [&](const char* k1, const char* k2, bool& dst) {
+            lua_getfield(L, 2, k1);
+            if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, 2, k2); }
+            if (lua_isboolean(L, -1)) dst = (lua_toboolean(L, -1) != 0);
+            lua_pop(L, 1);
+        };
+
+        int anchor_val = static_cast<int>(cfg.anchor);
+        int align_val  = static_cast<int>(cfg.align);
+        int flags_val  = static_cast<int>(cfg.popupFlags);
+        readInt("anchor", nullptr, anchor_val);
+        readInt("align", nullptr, align_val);
+        readInt("popup_flags", "popupFlags", flags_val);
+        cfg.anchor     = static_cast<ImGuiPopupAnchor>(anchor_val);
+        cfg.align      = static_cast<ImGuiPopupAlign>(align_val);
+        cfg.popupFlags = static_cast<ImGuiWindowFlags>(flags_val);
+
+        readBool("auto_same_line", "autoSameLine", cfg.autoSameLine);
+        readFloat("item_spacing_x", "itemSpacingX", cfg.itemSpacingX);
+        readBool("show_caret", "showCaret", cfg.showCaret);
+        readBool("flip_caret_on_open", "flipCaretOnOpen", cfg.flipCaretOnOpen);
+        readBool("match_trigger_width", "matchTriggerWidth", cfg.matchTriggerWidth);
+        readBool("dynamic_cursors", "dynamicCursors", cfg.dynamicCursors);
+    }
+
+    bool ok = ImGui::BeginMenuStrip(str_id, has_cfg ? &cfg : nullptr);
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+static int LuaBeginStripMenu(lua_State* L) {
+    const char* label = luaL_checkstring(L, 1);
+    const char* tooltip_md = nullptr;
+    bool enabled = true;
+    float width = 0.0f;
+    int anchor_override = -1;
+    int align_override = -1;
+
+    int top = lua_gettop(L);
+    if (top >= 2 && lua_type(L, 2) == LUA_TSTRING) {
+        const char* s = lua_tostring(L, 2);
+        if (s && s[0] != '\0') tooltip_md = s;
+    }
+    if (top >= 3 && !lua_isnil(L, 3)) {
+        enabled = (lua_toboolean(L, 3) != 0);
+    }
+    if (top >= 4 && lua_isnumber(L, 4)) {
+        width = static_cast<float>(lua_tonumber(L, 4));
+    }
+    if (top >= 5 && lua_isnumber(L, 5)) {
+        anchor_override = static_cast<int>(lua_tointeger(L, 5));
+    }
+    if (top >= 6 && lua_isnumber(L, 6)) {
+        align_override = static_cast<int>(lua_tointeger(L, 6));
+    }
+
+    bool open = ImGui::BeginStripMenu(label, tooltip_md, enabled, width, anchor_override, align_override);
+    lua_pushboolean(L, open);
+    return 1;
+}
+
+static int LuaEndStripMenu(lua_State*) {
+    ImGui::EndStripMenu();
+    return 0;
+}
+
+static int LuaEndMenuStrip(lua_State*) {
+    ImGui::EndMenuStrip();
+    return 0;
+}
+
+static int LuaIsMenuStripOpen(lua_State* L) {
+    const char* str_id = luaL_checkstring(L, 1);
+    lua_pushboolean(L, ImGui::IsMenuStripOpen(str_id));
+    return 1;
+}
+
+static int LuaGetMenuStripLastPopupSize(lua_State* L) {
+    const char* str_id = luaL_checkstring(L, 1);
+    ImVec2 sz = ImGui::GetMenuStripLastPopupSize(str_id);
     lua_pushnumber(L, sz.x);
     lua_pushnumber(L, sz.y);
     return 2;
@@ -3596,6 +3786,16 @@ static void SyncLuaTableToDocViewerState(lua_State* L, int idx, ImGui::DocumentV
     readFloat("window_opacity", st.window_opacity);
     readBool("dynamic_cursors_enabled", st.dynamic_cursors_enabled);
     readBool("is_open", st.is_open);
+    readBool("search_open", st.search_open);
+    readBool("search_case_sensitive", st.search_case_sensitive);
+    lua_getfield(L, abs_idx, "search_query");
+    if (lua_type(L, -1) == LUA_TSTRING) {
+        const char* q = lua_tostring(L, -1);
+        if (q) {
+            std::snprintf(st.search_query, sizeof(st.search_query), "%s", q);
+        }
+    }
+    lua_pop(L, 1);
 }
 
 static void SyncDocViewerStateToLuaTable(lua_State* L, int idx, const ImGui::DocumentViewerState& st) {
@@ -3611,6 +3811,12 @@ static void SyncDocViewerStateToLuaTable(lua_State* L, int idx, const ImGui::Doc
     lua_pushboolean(L, st.is_open);           lua_setfield(L, abs_idx, "is_open");
     lua_pushinteger(L, st.active_toc_index + 1); lua_setfield(L, abs_idx, "active_toc_index");
     lua_pushnumber(L, st.last_scroll_y);      lua_setfield(L, abs_idx, "scroll_y");
+    lua_pushboolean(L, st.search_open);       lua_setfield(L, abs_idx, "search_open");
+    lua_pushboolean(L, st.search_case_sensitive); lua_setfield(L, abs_idx, "search_case_sensitive");
+    lua_pushstring(L, st.search_query);       lua_setfield(L, abs_idx, "search_query");
+    lua_pushinteger(L, st.search_match_count); lua_setfield(L, abs_idx, "search_match_count");
+    lua_pushinteger(L, (st.search_match_count > 0) ? (st.search_active_index + 1) : 0);
+    lua_setfield(L, abs_idx, "search_active_index");
 }
 
 static ImGui::DocumentViewerState* ResolveLuaDocViewerState(lua_State* L, int idx, const char* fallback_id) {
@@ -3715,6 +3921,8 @@ static int LuaDocumentViewer(lua_State* L) {
         readBool("show_header_row1", "showHeaderRow1", cfg.showHeaderRow1);
         readBool("show_header_row2", "showHeaderRow2", cfg.showHeaderRow2);
         readBool("show_scroll_reset_button", "showScrollResetButton", cfg.showScrollResetButton);
+        readBool("show_search_button", "showSearchButton", cfg.showSearchButton);
+        readBool("enable_search_shortcut", "enableSearchShortcut", cfg.enableSearchShortcut);
         readBool("show_opacity_controls", "showOpacityControls", cfg.showOpacityControls);
         readBool("show_theme_picker", "showThemePicker", cfg.showThemePicker);
         readBool("show_footer", "showFooter", cfg.showFooter);
@@ -3807,6 +4015,29 @@ static int LuaToggleDocumentScrollReset(lua_State* L) {
     return 1;
 }
 
+static int LuaOpenDocumentSearch(lua_State* L) {
+    ImGui::DocumentViewerState* st = ResolveLuaDocViewerState(L, 1, "##default_doc_viewer");
+    ImGui::OpenDocumentSearch(*st);
+    if (lua_istable(L, 1)) SyncDocViewerStateToLuaTable(L, 1, *st);
+    return 0;
+}
+
+static int LuaCloseDocumentSearch(lua_State* L) {
+    ImGui::DocumentViewerState* st = ResolveLuaDocViewerState(L, 1, "##default_doc_viewer");
+    ImGui::CloseDocumentSearch(*st);
+    if (lua_istable(L, 1)) SyncDocViewerStateToLuaTable(L, 1, *st);
+    return 0;
+}
+
+static int LuaStepDocumentSearchMatch(lua_State* L) {
+    ImGui::DocumentViewerState* st = ResolveLuaDocViewerState(L, 1, "##default_doc_viewer");
+    int delta = (lua_gettop(L) >= 2 && lua_isnumber(L, 2)) ? static_cast<int>(lua_tointeger(L, 2)) : 1;
+    bool stepped = ImGui::StepDocumentSearchMatch(*st, delta);
+    if (lua_istable(L, 1)) SyncDocViewerStateToLuaTable(L, 1, *st);
+    lua_pushboolean(L, stepped);
+    return 1;
+}
+
 static int LuaApplyDocumentViewerTheme(lua_State* L) {
     int theme_idx = static_cast<int>(luaL_checkinteger(L, 1));
     bool trans = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : false;
@@ -3845,6 +4076,8 @@ static int LuaDocWindowCreate(lua_State* L) {
     bool has_scale_on_zoom = false; bool scale_on_zoom = true;
     bool has_auto_reload = false; bool auto_reload = true;
     bool has_drag_grip = false; bool enable_drag_grip = true;
+    bool has_show_search = false; bool show_search_btn = true;
+    bool has_search_shortcut = false; bool enable_search_sc = true;
 
     if (top >= 1 && lua_istable(L, 1)) {
         auto getStr = [&](const char* k1, const char* k2, std::string& dst) {
@@ -3893,6 +4126,16 @@ static int LuaDocWindowCreate(lua_State* L) {
         lua_getfield(L, 1, "enable_top_drag_grip");
         if (lua_isboolean(L, -1)) { has_drag_grip = true; enable_drag_grip = (lua_toboolean(L, -1) != 0); }
         lua_pop(L, 1);
+
+        lua_getfield(L, 1, "show_search_button");
+        if (lua_isnil(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "showSearchButton"); }
+        if (lua_isboolean(L, -1)) { has_show_search = true; show_search_btn = (lua_toboolean(L, -1) != 0); }
+        lua_pop(L, 1);
+
+        lua_getfield(L, 1, "enable_search_shortcut");
+        if (lua_isnil(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "enableSearchShortcut"); }
+        if (lua_isboolean(L, -1)) { has_search_shortcut = true; enable_search_sc = (lua_toboolean(L, -1) != 0); }
+        lua_pop(L, 1);
     } else {
         if (top >= 1 && lua_type(L, 1) == LUA_TSTRING) title = lua_tostring(L, 1);
         if (top >= 2 && lua_type(L, 2) == LUA_TSTRING) file_path = lua_tostring(L, 2);
@@ -3926,6 +4169,8 @@ static int LuaDocWindowCreate(lua_State* L) {
         if (has_scale_on_zoom) docWnd->SetScaleWindowOnZoom(scale_on_zoom);
         if (has_auto_reload)   docWnd->SetAutoReloadOnDiskChange(auto_reload);
         if (has_drag_grip)     docWnd->SetEnableTopDragGrip(enable_drag_grip);
+        if (has_show_search)   docWnd->GetViewerConfig().showSearchButton = show_search_btn;
+        if (has_search_shortcut) docWnd->GetViewerConfig().enableSearchShortcut = enable_search_sc;
         if (has_theme)         docWnd->SetTheme(init_theme);
         if (has_trans)         docWnd->SetTransparentHud(init_trans);
         if (has_opacity)       docWnd->SetWindowOpacity(init_opacity);
@@ -4126,6 +4371,26 @@ static int LuaDocWindowJumpToSection(lua_State* L) {
     return 1;
 }
 
+static int LuaDocWindowOpenSearch(lua_State* L) {
+    auto* docWnd = GetValidFWLDocWindow(L, 1);
+    if (docWnd) ImGui::OpenDocumentSearch(docWnd->GetViewerState());
+    return 0;
+}
+
+static int LuaDocWindowCloseSearch(lua_State* L) {
+    auto* docWnd = GetValidFWLDocWindow(L, 1);
+    if (docWnd) ImGui::CloseDocumentSearch(docWnd->GetViewerState());
+    return 0;
+}
+
+static int LuaDocWindowStepSearchMatch(lua_State* L) {
+    auto* docWnd = GetValidFWLDocWindow(L, 1);
+    int delta = (lua_gettop(L) >= 2 && lua_isnumber(L, 2)) ? static_cast<int>(lua_tointeger(L, 2)) : 1;
+    bool stepped = docWnd ? ImGui::StepDocumentSearchMatch(docWnd->GetViewerState(), delta) : false;
+    lua_pushboolean(L, stepped);
+    return 1;
+}
+
 static int LuaOpenBuiltInLuiGeeGuide(lua_State*) {
     flwnd::OpenBuiltInLuiGeeGuide();
     return 0;
@@ -4136,6 +4401,80 @@ static int LuaToggleBuiltInLuiGeeGuide(lua_State*) {
     return 0;
 }
 #endif // IMGUI_DOC_VIEWER_H
+
+#if defined(IMGEE_DEMO_H)
+// --- Opt-In ImGee Interactive Showcase Window (ImGee v1.4.0) ---
+
+struct ScopedShowcaseRobotoFont {
+    bool pushed = false;
+    ScopedShowcaseRobotoFont() {
+        if (!ImGui::GetCurrentContext()) return;
+        ImFont* cur = ImGui::GetFont();
+        ImFont* def = flywithlua::GetDefaultFont();
+        ImFont* proggyClean = flywithlua::GetFontByName("ProggyClean");
+        ImFont* proggyForever = flywithlua::GetFontByName("ProggyForever");
+        if (!cur || cur == def || cur == proggyClean || cur == proggyForever) {
+            ImFont* roboto = flywithlua::GetFontByName("Roboto-Regular-16");
+            if (!roboto) roboto = flywithlua::GetFontByName("Roboto-Regular");
+            if (roboto) {
+                ImGui::PushFont(roboto);
+                pushed = true;
+            }
+        }
+    }
+    ~ScopedShowcaseRobotoFont() {
+        if (pushed) {
+            ImGui::PopFont();
+        }
+    }
+};
+
+static int LuaShowImGeeDemoWindow(lua_State* L) {
+    ScopedShowcaseRobotoFont fontGuard;
+    if (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) {
+        bool open = (lua_toboolean(L, 1) != 0);
+        ImGui::ShowImGeeDemoWindow(&open);
+        lua_pushboolean(L, open);
+        return 1;
+    }
+    ImGui::ShowImGeeDemoWindow(nullptr);
+    return 0;
+}
+
+static int LuaShowImGeeDemoContent(lua_State* L) {
+    ScopedShowcaseRobotoFont fontGuard;
+    const char* str_id = (lua_gettop(L) >= 1 && lua_type(L, 1) == LUA_TSTRING)
+                             ? lua_tostring(L, 1)
+                             : "##ImGeeDemo";
+    ImGui::ShowImGeeDemoContent(str_id);
+    return 0;
+}
+
+static int LuaSetImGeeDemoTab(lua_State* L) {
+    int tab_idx = static_cast<int>(luaL_checkinteger(L, 1));
+    ImGui::SetImGeeDemoTab(tab_idx);
+    return 0;
+}
+
+static int LuaSetImGeeDemoTheme(lua_State* L) {
+    int theme_idx = static_cast<int>(luaL_checkinteger(L, 1));
+    ImGui::SetImGeeDemoTheme(theme_idx);
+    return 0;
+}
+#endif // IMGEE_DEMO_H
+
+// --- Live Hardware Modifier Key Query (ImgWindow::GetModifierKeys / XP 12.4.4+) ---
+// Returns: flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+static int LuaGetModifierKeys(lua_State* L) {
+    bool isLive = false;
+    XPLMKeyFlags flags = ImgWindow::GetModifierKeys(&isLive);
+    lua_pushinteger(L, static_cast<lua_Integer>(flags));
+    lua_pushboolean(L, (flags & xplm_ShiftFlag) != 0);
+    lua_pushboolean(L, (flags & xplm_ControlFlag) != 0);
+    lua_pushboolean(L, (flags & xplm_OptionAltFlag) != 0);
+    lua_pushboolean(L, isLive);
+    return 5;
+}
 
 // Statically embedded 16x16 avionics radio beacon icon (emerald radar pulse rings):
 static const unsigned char s_AvionicsBeaconPng[] = {
@@ -4160,7 +4499,6 @@ static const unsigned char s_AvionicsBeaconPng[] = {
 void InitImGeeSupport(lua_State* L) {
     s_CurrentLuaState = L;
     s_LuaCustomTagRefs.clear();
-    s_ActiveLuaStationaryTooltips.clear();
     s_FWLMarkdownLinkIcon.clear();
     s_GlobalMarkdownBaseDir.clear();
     s_HasGlobalMarkdownBaseDir = false;
@@ -4812,6 +5150,20 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaGetLastPopupSize);           lua_setfield(L, -2, "GetLastPopupSize");
     lua_pushcfunction(L, LuaGetLastPopupSize);           lua_setfield(L, -2, "get_last_popup_size");
 
+    // Hover-Latching Menu Strip (ImGee v1.3.0)
+    lua_pushcfunction(L, LuaBeginMenuStrip);             lua_setfield(L, -2, "BeginMenuStrip");
+    lua_pushcfunction(L, LuaBeginMenuStrip);             lua_setfield(L, -2, "begin_menu_strip");
+    lua_pushcfunction(L, LuaBeginStripMenu);             lua_setfield(L, -2, "BeginStripMenu");
+    lua_pushcfunction(L, LuaBeginStripMenu);             lua_setfield(L, -2, "begin_strip_menu");
+    lua_pushcfunction(L, LuaEndStripMenu);               lua_setfield(L, -2, "EndStripMenu");
+    lua_pushcfunction(L, LuaEndStripMenu);               lua_setfield(L, -2, "end_strip_menu");
+    lua_pushcfunction(L, LuaEndMenuStrip);               lua_setfield(L, -2, "EndMenuStrip");
+    lua_pushcfunction(L, LuaEndMenuStrip);               lua_setfield(L, -2, "end_menu_strip");
+    lua_pushcfunction(L, LuaIsMenuStripOpen);            lua_setfield(L, -2, "IsMenuStripOpen");
+    lua_pushcfunction(L, LuaIsMenuStripOpen);            lua_setfield(L, -2, "is_menu_strip_open");
+    lua_pushcfunction(L, LuaGetMenuStripLastPopupSize);  lua_setfield(L, -2, "GetMenuStripLastPopupSize");
+    lua_pushcfunction(L, LuaGetMenuStripLastPopupSize);  lua_setfield(L, -2, "get_menu_strip_last_popup_size");
+
     // PopupAnchor sub-table and constants
     lua_newtable(L);
     lua_pushinteger(L, ImGuiPopupAnchor_BelowItem); lua_setfield(L, -2, "BelowItem");
@@ -5003,6 +5355,12 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaJumpToDocumentHeading);      lua_setfield(L, -2, "jump_to_document_heading");
     lua_pushcfunction(L, LuaToggleDocumentScrollReset);  lua_setfield(L, -2, "ToggleDocumentScrollReset");
     lua_pushcfunction(L, LuaToggleDocumentScrollReset);  lua_setfield(L, -2, "toggle_document_scroll_reset");
+    lua_pushcfunction(L, LuaOpenDocumentSearch);         lua_setfield(L, -2, "OpenDocumentSearch");
+    lua_pushcfunction(L, LuaOpenDocumentSearch);         lua_setfield(L, -2, "open_document_search");
+    lua_pushcfunction(L, LuaCloseDocumentSearch);        lua_setfield(L, -2, "CloseDocumentSearch");
+    lua_pushcfunction(L, LuaCloseDocumentSearch);        lua_setfield(L, -2, "close_document_search");
+    lua_pushcfunction(L, LuaStepDocumentSearchMatch);    lua_setfield(L, -2, "StepDocumentSearchMatch");
+    lua_pushcfunction(L, LuaStepDocumentSearchMatch);    lua_setfield(L, -2, "step_document_search_match");
     lua_pushcfunction(L, LuaApplyDocumentViewerTheme);   lua_setfield(L, -2, "ApplyDocumentViewerTheme");
     lua_pushcfunction(L, LuaApplyDocumentViewerTheme);   lua_setfield(L, -2, "apply_document_viewer_theme");
     lua_pushcfunction(L, LuaDocWindowCreate);            lua_setfield(L, -2, "CreateDocWindow");
@@ -5033,6 +5391,12 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaJumpToDocumentHeading);      lua_setfield(L, -2, "jump_to_heading");
     lua_pushcfunction(L, LuaToggleDocumentScrollReset);  lua_setfield(L, -2, "ToggleScrollReset");
     lua_pushcfunction(L, LuaToggleDocumentScrollReset);  lua_setfield(L, -2, "toggle_scroll_reset");
+    lua_pushcfunction(L, LuaOpenDocumentSearch);         lua_setfield(L, -2, "OpenSearch");
+    lua_pushcfunction(L, LuaOpenDocumentSearch);         lua_setfield(L, -2, "open_search");
+    lua_pushcfunction(L, LuaCloseDocumentSearch);        lua_setfield(L, -2, "CloseSearch");
+    lua_pushcfunction(L, LuaCloseDocumentSearch);        lua_setfield(L, -2, "close_search");
+    lua_pushcfunction(L, LuaStepDocumentSearchMatch);    lua_setfield(L, -2, "StepSearchMatch");
+    lua_pushcfunction(L, LuaStepDocumentSearchMatch);    lua_setfield(L, -2, "step_search_match");
     lua_pushcfunction(L, LuaApplyDocumentViewerTheme);   lua_setfield(L, -2, "ApplyTheme");
     lua_pushcfunction(L, LuaApplyDocumentViewerTheme);   lua_setfield(L, -2, "apply_theme");
     lua_setfield(L, -2, "DocViewer");
@@ -5091,6 +5455,12 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaDocWindowJumpToAnchor);           lua_setfield(L, -2, "jump_to_anchor");
     lua_pushcfunction(L, LuaDocWindowJumpToSection);          lua_setfield(L, -2, "JumpToSection");
     lua_pushcfunction(L, LuaDocWindowJumpToSection);          lua_setfield(L, -2, "jump_to_section");
+    lua_pushcfunction(L, LuaDocWindowOpenSearch);             lua_setfield(L, -2, "OpenSearch");
+    lua_pushcfunction(L, LuaDocWindowOpenSearch);             lua_setfield(L, -2, "open_search");
+    lua_pushcfunction(L, LuaDocWindowCloseSearch);            lua_setfield(L, -2, "CloseSearch");
+    lua_pushcfunction(L, LuaDocWindowCloseSearch);            lua_setfield(L, -2, "close_search");
+    lua_pushcfunction(L, LuaDocWindowStepSearchMatch);        lua_setfield(L, -2, "StepSearchMatch");
+    lua_pushcfunction(L, LuaDocWindowStepSearchMatch);        lua_setfield(L, -2, "step_search_match");
     lua_pushcfunction(L, LuaOpenBuiltInLuiGeeGuide);          lua_setfield(L, -2, "OpenLuiGeeGuide");
     lua_pushcfunction(L, LuaOpenBuiltInLuiGeeGuide);          lua_setfield(L, -2, "open_luigee_guide");
     lua_pushcfunction(L, LuaToggleBuiltInLuiGeeGuide);        lua_setfield(L, -2, "ToggleLuiGeeGuide");
@@ -5107,6 +5477,36 @@ void InitImGeeSupport(lua_State* L) {
     lua_setglobal(L, "DocWindow");
     lua_getfield(L, -1, "DocViewer");
     lua_setglobal(L, "DocViewer");
+#endif
+
+#if defined(IMGEE_DEMO_H)
+    // 18. Opt-In ImGee Interactive Showcase (v1.4.0 / v1.5.0)
+    lua_pushcfunction(L, LuaShowImGeeDemoWindow);             lua_setfield(L, -2, "ShowImGeeDemoWindow");
+    lua_pushcfunction(L, LuaShowImGeeDemoWindow);             lua_setfield(L, -2, "show_imgee_demo_window");
+    lua_pushcfunction(L, LuaShowImGeeDemoContent);            lua_setfield(L, -2, "ShowImGeeDemoContent");
+    lua_pushcfunction(L, LuaShowImGeeDemoContent);            lua_setfield(L, -2, "show_imgee_demo_content");
+    lua_pushcfunction(L, LuaSetImGeeDemoTab);                 lua_setfield(L, -2, "SetImGeeDemoTab");
+    lua_pushcfunction(L, LuaSetImGeeDemoTab);                 lua_setfield(L, -2, "set_imgee_demo_tab");
+    lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "SetImGeeDemoTheme");
+    lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "set_imgee_demo_theme");
+#endif
+
+    // 19. Live Hardware Modifier Keys (XPLMGetModifierKeys / OS fallback)
+    lua_pushcfunction(L, LuaGetModifierKeys);                 lua_setfield(L, -2, "GetModifierKeys");
+    lua_pushcfunction(L, LuaGetModifierKeys);                 lua_setfield(L, -2, "get_modifier_keys");
+
+    // 20. Toolkit Version Constants (so Lua scripts never need to hardcode ImGee/ImgWindow versions)
+#ifdef IMGEE_VERSION
+    lua_pushstring(L, IMGEE_VERSION);                         lua_setfield(L, -2, "IMGEE_VERSION");
+#endif
+#ifdef IMGEE_VERSION_NUM
+    lua_pushinteger(L, IMGEE_VERSION_NUM);                    lua_setfield(L, -2, "IMGEE_VERSION_NUM");
+#endif
+#ifdef IMGWINDOW_VERSION
+    lua_pushstring(L, IMGWINDOW_VERSION);                     lua_setfield(L, -2, "IMGWINDOW_VERSION");
+#endif
+#ifdef IMGWINDOW_VERSION_NUM
+    lua_pushinteger(L, IMGWINDOW_VERSION_NUM);                lua_setfield(L, -2, "IMGWINDOW_VERSION_NUM");
 #endif
 
     // 7. Global convenience aliases (matching imgee-global.h in C++)
