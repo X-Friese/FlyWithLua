@@ -3079,43 +3079,90 @@ static void RebuildMacroSubmenuNow(bool isATC)
     }
 
     // Overflow inside FlyWithLua Macros / FlyWithLua ATC:
-    //   Browse / Search All Macros...          (1 row, Macros only)
-    //   -----------------------------          (~0.5 row)
-    //   More Macros (18-35)  >                 (K rows)
-    //   -----------------------------          (~0.5 row)
-    //   1. Macro ...                           (p1Count rows)
-    // Choose smallest K (number of overflow submenus) so Page 1's TOTAL visual rows
-    // (overhead + p1Count) AND every overflow submenu fit cleanly within pageSize!
+    //   y = 0:     Browse / Search All Macros...          (Macros only)
+    //   y = 1:     -----------------------------          (~0.5 row)
+    //   y = 2+s:   More Macros (...)  >                   (Submenu s opens HERE!)
+    //   y = 2+K:   -----------------------------          (~0.5 row)
+    //   y = 3+K..: 1. Macro ...                           (Page 1 items)
+    //
+    // Exact per-submenu geometry: every menu & submenu starts at its own vertical
+    // offset (rootMenu at y=0 with header overhead K+2; submenu s at y=baseOffset+s),
+    // so each page gets an exact decreasing capacity cap[p] such that ALL menus end
+    // at or above the exact same bottom horizon (y <= pageSize) on screen!
+    const int subBaseOffset = hasBrowseHeader ? 2 : 0; // Browse + sep rows above submenu 0
+    std::vector<int> caps;
     int numSubmenus = 1;
-    int p1Max = 4;
-    int subMax = 6;
     for (int k = 1; k <= 20; ++k)
     {
+        caps.clear();
+        caps.reserve(static_cast<std::size_t>(k + 1));
         const int p1Overhead = (hasBrowseHeader ? 2 : 1) + k;
-        p1Max = std::max(4, pageSize - p1Overhead);
-        // Submenu k opens a few rows below rootMenu's top, so leave cushion for it too
-        subMax = std::max(6, pageSize - std::min(k + 1, 6));
+        const int p1Cap = std::max(4, pageSize - p1Overhead);
+        caps.push_back(p1Cap);
+        int totalCap = p1Cap;
+        for (int s = 0; s < k; ++s)
+        {
+            const int subCap = std::max(4, pageSize - (subBaseOffset + s));
+            caps.push_back(subCap);
+            totalCap += subCap;
+        }
         numSubmenus = k;
-        if (p1Max + k * subMax >= total)
+        if (totalCap >= total)
         {
             break;
         }
     }
 
-    // Distribute items evenly across (1 + numSubmenus) pages while respecting p1Max
-    const int totalPages = 1 + numSubmenus;
-    const int p1Count = std::min(p1Max, (total + totalPages - 1) / totalPages);
-    const int rem = std::max(0, total - p1Count);
-    const int subBase = rem / numSubmenus;
-    const int subExtra = rem % numSubmenus;
+    // Distribute 'total' items proportionally across caps[] so:
+    //  1. No page or submenu EVER exceeds its exact bottom-horizon capacity cap[p]
+    //  2. All pages end cleanly at roughly the same vertical horizon (no 1-item orphans!)
+    const int totalPages = numSubmenus + 1;
+    int sumCaps = 0;
+    for (int c : caps) sumCaps += c;
+    std::vector<int> counts(static_cast<std::size_t>(totalPages), 0);
+    int assigned = 0;
+    if (sumCaps <= total)
+    {
+        // Extreme fallback (>20 submenus on tiny screen): fill caps and let last take remainder
+        for (int p = 0; p < totalPages; ++p)
+        {
+            counts[static_cast<std::size_t>(p)] = caps[static_cast<std::size_t>(p)];
+            assigned += counts[static_cast<std::size_t>(p)];
+        }
+        if (assigned < total)
+        {
+            counts.back() += (total - assigned);
+        }
+    }
+    else
+    {
+        for (int p = 0; p < totalPages; ++p)
+        {
+            int c = (total * caps[static_cast<std::size_t>(p)]) / sumCaps;
+            if (c > caps[static_cast<std::size_t>(p)]) c = caps[static_cast<std::size_t>(p)];
+            counts[static_cast<std::size_t>(p)] = c;
+            assigned += c;
+        }
+        // Distribute rounding remainder cleanly across pages that still have headroom
+        int rem = total - assigned;
+        for (int p = 0; rem > 0 && p < totalPages; ++p)
+        {
+            if (counts[static_cast<std::size_t>(p)] < caps[static_cast<std::size_t>(p)])
+            {
+                ++counts[static_cast<std::size_t>(p)];
+                --rem;
+            }
+        }
+    }
 
+    const int p1Count = counts[0];
     const bool useLetterLabels = ((isATC ? atc_macro_sort_order : macro_sort_order) == 1);
     auto& menuList = isATC ? s_ATCOverflowSubmenus : s_MacroOverflowSubmenus;
 
     int cursor = p1Count;
     for (int s = 0; s < numSubmenus && cursor < total; ++s)
     {
-        const int count = subBase + (s < subExtra ? 1 : 0);
+        const int count = counts[static_cast<std::size_t>(s + 1)];
         if (count <= 0) continue;
         const int start = cursor;
         const int end = std::min(start + count, total);

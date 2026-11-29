@@ -1024,6 +1024,18 @@ protected:
         }
         ImGui::TimedTooltip::TextMD("Show or hide commands you entered in the `lua>` prompt and their outputs in the log above (a.k.a. REPL).");
 
+        // Clamp active row selection to current filtered size
+        const int filteredCount = static_cast<int>(filtered.size());
+        if (filteredCount <= 0 || mSelStart < 0 || mSelStart >= filteredCount) {
+            mSelStart = mSelEnd = mSelAnchor = -1;
+        } else {
+            if (mSelEnd >= filteredCount) mSelEnd = filteredCount - 1;
+            if (mSelEnd < mSelStart) mSelEnd = mSelStart;
+            if (mSelAnchor >= filteredCount) mSelAnchor = mSelEnd;
+        }
+        const bool hasSelection = (mSelStart >= 0 && mSelEnd >= mSelStart && mSelEnd < filteredCount);
+        const size_t selectedCount = hasSelection ? static_cast<size_t>(mSelEnd - mSelStart + 1) : 0;
+
         // Exact widget width math matching ImGee's CopyButtonEx & ToggleButton internals
         {
             const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
@@ -1031,10 +1043,19 @@ protected:
             const float fontSz = ImGui::GetFontSize();
             const ImGuiStyle& st = ImGui::GetStyle();
 
-            // Center pair: [Copy] [Clear] (CopyButton reserves width for "Copied!" so it never twitches)
+            char copyVisibleLabel[32];
+            char copyFullLabel[64];
+            if (hasSelection) {
+                std::snprintf(copyVisibleLabel, sizeof(copyVisibleLabel), "Copy (%zu)", selectedCount);
+            } else {
+                std::snprintf(copyVisibleLabel, sizeof(copyVisibleLabel), "Copy All");
+            }
+            std::snprintf(copyFullLabel, sizeof(copyFullLabel), "%s##DevConCopyLog", copyVisibleLabel);
+
+            // Center pair: [Copy All / Copy (N)] [Clear]
             const float copyScale = (fontSz > 0.0f) ? (fontSz / 14.0f) : 1.0f;
             const float copyW = 10.0f * copyScale + 4.0f * copyScale +
-                                std::max(ImGui::CalcTextSize("Copy").x, ImGui::CalcTextSize("Copied!").x) +
+                                std::max(ImGui::CalcTextSize(copyVisibleLabel).x, ImGui::CalcTextSize("Copied!").x) +
                                 std::max(14.0f * copyScale, st.FramePadding.x * 2.0f);
             const float clearW = ImGui::CalcTextSize("Clear").x + st.FramePadding.x * 2.0f;
             const float centerGap = 6.0f;
@@ -1059,20 +1080,45 @@ protected:
             }
 
             ImGui::SameLine(centerX);
-            std::string allFilteredText;
+            std::string copyPayload;
             {
                 std::ostringstream oss;
-                for (const auto& e : filtered) {
-                    oss << "[" << e.timestamp << "] " << e.text << "\n";
+                if (hasSelection) {
+                    if (selectedCount == 1) {
+                        oss << filtered[static_cast<size_t>(mSelStart)].text;
+                    } else {
+                        for (int idx = mSelStart; idx <= mSelEnd; ++idx) {
+                            const auto& e = filtered[static_cast<size_t>(idx)];
+                            oss << "[" << e.timestamp << "] " << e.text << "\n";
+                        }
+                    }
+                } else {
+                    for (const auto& e : filtered) {
+                        oss << "[" << e.timestamp << "] " << e.text << "\n";
+                    }
                 }
-                allFilteredText = oss.str();
+                copyPayload = oss.str();
             }
-            ImGui::CopyButton("##DevConCopyLog", allFilteredText);
-            ImGui::TimedTooltip::TextMD("**Copy Filtered Log**\n\nCopies all currently visible log lines to the system clipboard.");
+            ImGui::CopyButton(copyFullLabel, copyPayload);
+            if (hasSelection) {
+                ImGui::TimedTooltip::TextMD(
+                    "**Copy Selected (%zu %s)**\n\n"
+                    "Copies only the highlighted %s below. Click a selected line again or press `Esc` to clear selection.",
+                    selectedCount,
+                    selectedCount == 1 ? "line" : "lines",
+                    selectedCount == 1 ? "line" : "lines");
+            } else {
+                ImGui::TimedTooltip::TextMD(
+                    "**Copy All Visible Log Lines (%zu)**\n\n"
+                    "Copies everything currently shown below (matching your active filters & search text, including Lua I/O if checked).\n\n"
+                    "*Tip: Click any line (or `Shift+Click` a range) to select specific lines to copy.*",
+                    filtered.size());
+            }
 
             ImGui::SameLine(0.0f, centerGap);
             if (ImGui::ButtonLink("Clear")) {
                 ClearEntriesInternal();
+                mSelStart = mSelEnd = mSelAnchor = -1;
             }
             ImGui::TimedTooltip::TextMD("Clear the in-memory Developer Console buffer (does not affect `Log.txt`).");
 
@@ -1129,17 +1175,79 @@ protected:
                 }
             };
 
+            auto handleRowSelection = [&](int row, const LogEntry& e, bool doubleClicked) {
+                if (doubleClicked) {
+                    ImGui::SetClipboardText(e.text.c_str());
+                    mCopiedToastTimer = 1.5f;
+                    mSelStart = mSelEnd = mSelAnchor = row;
+                    return;
+                }
+                const bool shift = ImGui::GetIO().KeyShift;
+                if (shift && mSelAnchor >= 0) {
+                    mSelStart = std::min(mSelAnchor, row);
+                    mSelEnd = std::max(mSelAnchor, row);
+                } else if (mSelStart == row && mSelEnd == row) {
+                    mSelStart = mSelEnd = mSelAnchor = -1;
+                } else {
+                    mSelStart = mSelEnd = mSelAnchor = row;
+                }
+            };
+
+            // Keyboard selection navigation ONLY when log viewport (not lua> prompt) has focus
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && filteredCount > 0) {
+                const ImGuiIO& io = ImGui::GetIO();
+                if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                    mSelStart = mSelEnd = mSelAnchor = -1;
+                } else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+                    int next = (mSelStart < 0) ? (filteredCount - 1) : std::max(0, mSelEnd - 1);
+                    if (io.KeyShift && mSelAnchor >= 0) {
+                        int cur = (mSelEnd == mSelAnchor) ? std::max(0, mSelStart - 1) : std::max(0, mSelEnd - 1);
+                        mSelStart = std::min(mSelAnchor, cur);
+                        mSelEnd = std::max(mSelAnchor, cur);
+                    } else {
+                        mSelStart = mSelEnd = mSelAnchor = next;
+                    }
+                } else if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+                    int next = (mSelStart < 0) ? 0 : std::min(filteredCount - 1, mSelEnd + 1);
+                    if (io.KeyShift && mSelAnchor >= 0) {
+                        int cur = std::min(filteredCount - 1, mSelEnd + 1);
+                        mSelStart = std::min(mSelAnchor, cur);
+                        mSelEnd = std::max(mSelAnchor, cur);
+                    } else {
+                        mSelStart = mSelEnd = mSelAnchor = next;
+                    }
+                } else if ((io.KeyCtrl || io.KeySuper) && ImGui::IsKeyPressed(ImGuiKey_C) && mSelStart >= 0 && mSelEnd >= mSelStart) {
+                    std::ostringstream oss;
+                    if (mSelStart == mSelEnd) {
+                        oss << filtered[static_cast<size_t>(mSelStart)].text;
+                    } else {
+                        for (int idx = mSelStart; idx <= mSelEnd && idx < filteredCount; ++idx) {
+                            const auto& e = filtered[static_cast<size_t>(idx)];
+                            oss << "[" << e.timestamp << "] " << e.text << "\n";
+                        }
+                    }
+                    ImGui::SetClipboardText(oss.str().c_str());
+                    mCopiedToastTimer = 1.5f;
+                }
+            }
+
             if (filtered.empty()) {
                 ImGui::TextDisabled("(No matching log entries -- type :help in the Lua prompt below to get started)");
             } else if (mWrapLines) {
-                // 2-column borderless table gives pixel-perfect hanging indent for wrapped lines
+                // 2-column borderless table gives pixel-perfect hanging indent + full-row selection highlight
+                const float winLeft = ImGui::GetWindowPos().x;
+                const float winRight = winLeft + ImGui::GetWindowWidth();
+                const bool logHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
                 if (ImGui::BeginTable("##DevConWrapTbl", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX)) {
                     ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed);
                     ImGui::TableSetupColumn("Msg", ImGuiTableColumnFlags_WidthStretch);
-                    for (int row = 0; row < static_cast<int>(filtered.size()); ++row) {
+                    for (int row = 0; row < filteredCount; ++row) {
                         const LogEntry& e = filtered[static_cast<size_t>(row)];
+                        const bool isSelected = (mSelStart >= 0 && row >= mSelStart && row <= mSelEnd);
                         ImGui::TableNextRow();
+
                         ImGui::TableSetColumnIndex(0);
+                        const float rowY0 = ImGui::GetCursorScreenPos().y;
                         ImGui::TextDisabled("[%s]", e.timestamp.c_str());
 
                         ImGui::TableSetColumnIndex(1);
@@ -1147,11 +1255,20 @@ protected:
                         ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
                         ImGui::TextWrapped("%s", e.text.c_str());
                         ImGui::PopStyleColor();
-                        if (ImGui::IsItemHovered()) {
+                        const float rowY1 = ImGui::GetItemRectMax().y;
+                        const bool rowHovered = logHovered &&
+                                                ImGui::IsMouseHoveringRect(ImVec2(winLeft, rowY0), ImVec2(winRight, rowY1));
+                        if (isSelected) {
+                            ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(55, 110, 185, 115));
+                        } else if (rowHovered) {
+                            ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(255, 255, 255, 22));
+                        }
+                        if (rowHovered) {
                             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                            if (ImGui::IsItemClicked()) {
-                                ImGui::SetClipboardText(e.text.c_str());
-                                mCopiedToastTimer = 1.5f;
+                            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                                handleRowSelection(row, e, true);
+                            } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                                handleRowSelection(row, e, false);
                             }
                         }
                         ImGui::PopID();
@@ -1160,17 +1277,17 @@ protected:
                 }
             } else {
                 ImGuiListClipper clipper;
-                clipper.Begin(static_cast<int>(filtered.size()));
+                clipper.Begin(filteredCount);
                 while (clipper.Step()) {
                     for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
                         const LogEntry& e = filtered[static_cast<size_t>(row)];
+                        const bool isSelected = (mSelStart >= 0 && row >= mSelStart && row <= mSelEnd);
                         ImGui::PushID(row);
                         ImGui::TextDisabled("[%s]", e.timestamp.c_str());
                         ImGui::SameLine(0.0f, 6.0f);
                         ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
-                        if (ImGui::Selectable(e.text.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick)) {
-                            ImGui::SetClipboardText(e.text.c_str());
-                            mCopiedToastTimer = 1.5f;
+                        if (ImGui::Selectable(e.text.c_str(), isSelected, ImGuiSelectableFlags_AllowDoubleClick)) {
+                            handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
                         }
                         ImGui::PopStyleColor();
                         if (ImGui::IsItemHovered()) {
@@ -1350,6 +1467,9 @@ private:
     bool mRefocusRepl = false;
     uint64_t mLastSeenGen = 0;
     float mCopiedToastTimer = 0.0f;
+    int mSelStart = -1;
+    int mSelEnd = -1;
+    int mSelAnchor = -1;
 
     char mSearchBuf[128] = {};
     char mReplBuf[4096] = {};

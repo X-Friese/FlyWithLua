@@ -17,7 +17,6 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -33,6 +32,7 @@ bool gPendingRebuildMenus = false;
 bool gPendingReloadScripts = false;
 int gLastMainMonitorBoxelH = 0;
 double gLastMonitorCheckTime = -100.0;
+char gPersistedSearchBuf[128] = {};
 
 struct ScopedRestoreImGuiContext {
     ImGuiContext* prev;
@@ -58,11 +58,42 @@ bool ContainsCaseInsensitive(const std::string& haystack, const std::string& nee
     return it != haystack.end();
 }
 
+bool NameLessCI(const std::string& a, const std::string& b) {
+    const size_t n = std::min(a.size(), b.size());
+    for (size_t i = 0; i < n; ++i) {
+        unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a[i])));
+        unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b[i])));
+        if (ca != cb) return ca < cb;
+    }
+    return a.size() < b.size();
+}
+
+int TypeRank(const flywithlua::MacroSummary& m) {
+    if (m.isSwitch) return 0;
+    if (m.isATC) return 3;
+    if (m.hasCommandRef) return 1;
+    return 2;
+}
+
+const char* TypeLabel(const flywithlua::MacroSummary& m) {
+    if (m.isSwitch) return "Switch";
+    if (m.isATC) return "ATC";
+    if (m.hasCommandRef) return "Cmd";
+    return "Macro";
+}
+
+void DrawPlayTriangle(ImDrawList* dl, const ImVec2& center, float r, ImU32 col) {
+    ImVec2 a(center.x - r * 0.55f, center.y - r * 0.78f);
+    ImVec2 b(center.x + r * 0.85f, center.y);
+    ImVec2 c(center.x - r * 0.55f, center.y + r * 0.78f);
+    dl->AddTriangleFilled(a, b, c, col);
+}
+
 WindowGeometry MakeDefaultBrowserGeometry() {
     int scrL = 0, scrT = 0, scrR = 1920, scrB = 1080;
     ImgWindow::GetMainMonitorBoundsGlobal(&scrL, &scrT, &scrR, &scrB);
-    int w = 620;
-    int h = 500;
+    int w = 500;
+    int h = 440;
     int cx = (scrL + scrR) / 2;
     int cy = (scrB + scrT) / 2;
     int left = cx - w / 2;
@@ -77,15 +108,21 @@ WindowGeometry MakeDefaultBrowserGeometry() {
 
 class FWLMacroBrowserWindow : public ImgWindow {
 public:
+    static constexpr int kMinBrowserW = 380;
+    static constexpr int kMinBrowserH = 240;
+
     FWLMacroBrowserWindow()
         : ImgWindow(
-              flywithlua::LoadPersistedWindowGeometry("MacroBrowser", MakeDefaultBrowserGeometry(), 460, 300),
+              flywithlua::LoadPersistedWindowGeometry("MacroBrowser", MakeDefaultBrowserGeometry(), kMinBrowserW, kMinBrowserH),
               xplm_WindowDecorationSelfDecoratedResizable,
               xplm_WindowLayerFloatingWindows,
               flywithlua::imgui_mouse_cursors != 0) {
         SetWindowTitle("FlyWithLua -- Macros Browser");
-        SetWindowResizingLimits(460, 300, 1400, 1200);
+        SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, 1400, 1200);
         SetCaptureKeyboardOnMouseFocus(true);
+        std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
+        mSortCol = std::clamp(flywithlua::macro_sort_order, 0, 2);
+        mSortAscending = true;
         SetVisible(true);
     }
 
@@ -104,6 +141,7 @@ public:
     }
 
     void SavePrefsBeforeClose() {
+        std::snprintf(gPersistedSearchBuf, sizeof(gPersistedSearchBuf), "%s", mSearchBuf);
         flywithlua::SaveWindowGeometryNow("MacroBrowser", mChromeState, *this);
     }
 
@@ -121,14 +159,17 @@ protected:
         if (!bodyFont) bodyFont = flywithlua::GetFontByName("Roboto-Regular");
         if (!bodyFont) bodyFont = flywithlua::GetDefaultFont();
 
+        ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
+        if (!smallFont) smallFont = bodyFont;
+
         if (bodyFont) {
             ImGui::PushFont(bodyFont);
         }
 
         flywithlua::FWLWindowChromeConfig chromeCfg;
         chromeCfg.idPrefix = "MacroBrowser";
-        chromeCfg.title = "FlyWithLua Macros Browser";
-        chromeCfg.subtitle = "Search, toggle & launch any registered macro";
+        chromeCfg.title = "FlyWithLua Macros";
+        chromeCfg.subtitle = "Search, toggle & run any registered macro";
         chromeCfg.showPopOut = true;
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
@@ -139,248 +180,248 @@ protected:
             return;
         }
 
+        // Gather all registered macros and stamp each with its 1-based load order
         std::vector<flywithlua::MacroSummary> allMacros = flywithlua::GetMacroSummaries();
-        int regularCount = 0;
         int atcCount = 0;
         for (const auto& m : allMacros) {
             if (m.isATC) ++atcCount;
-            else ++regularCount;
+        }
+
+        struct RowItem {
+            flywithlua::MacroSummary summary;
+            int loadOrder = 0;
+        };
+        std::vector<RowItem> rows;
+        rows.reserve(allMacros.size());
+        // Sort by raw registration index first to assign exact 1-based load order numbers
+        std::vector<const flywithlua::MacroSummary*> byReg;
+        byReg.reserve(allMacros.size());
+        for (const auto& m : allMacros) byReg.push_back(&m);
+        std::sort(byReg.begin(), byReg.end(), [](const auto* a, const auto* b) {
+            return a->index < b->index;
+        });
+        int seq = 0;
+        for (const auto* mp : byReg) {
+            ++seq;
+            if (mp->isATC && !mIncludeATC) continue;
+            if (mSwitchesOnly && !mp->isSwitch) continue;
+            if (mSearchBuf[0] != '\0' && !ContainsCaseInsensitive(mp->name, mSearchBuf)) continue;
+            RowItem item;
+            item.summary = *mp;
+            item.loadOrder = seq;
+            rows.push_back(std::move(item));
         }
 
         // --------------------------------------------------------------------
-        // ROW 1: Search Bar (auto-focused on open, Enter runs first match)
+        // SINGLE COMPACT SEARCH + QUICK-FILTER BAR
         // --------------------------------------------------------------------
-        const float clearBtnW = (mSearchBuf[0] != '\0') ? 28.0f : 0.0f;
-        const float availW = ImGui::GetContentRegionAvail().x;
-        ImGui::SetNextItemWidth(std::max(160.0f, availW - clearBtnW - (clearBtnW > 0.0f ? ImGui::GetStyle().ItemSpacing.x : 0.0f)));
+        if (smallFont) ImGui::PushFont(smallFont);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 3.0f));
+
+        const float cbBoxW = ImGui::GetFrameHeight() + 6.0f;
+        const float swFilterW = cbBoxW + ImGui::CalcTextSize("Switches").x;
+        char atcLbl[32] = {};
+        float atcFilterW = 0.0f;
+        if (atcCount > 0) {
+            std::snprintf(atcLbl, sizeof(atcLbl), "ATC (%d)", atcCount);
+            atcFilterW = cbBoxW + ImGui::CalcTextSize(atcLbl).x + 8.0f;
+        }
+        const float clearW = (mSearchBuf[0] != '\0') ? 22.0f : 0.0f;
+        const float clearGap = (clearW > 0.0f) ? 3.0f : 0.0f;
+        const float rightFiltersW = swFilterW + atcFilterW + 10.0f;
+        const float searchW = std::max(120.0f, ImGui::GetContentRegionAvail().x - rightFiltersW - clearW - clearGap);
+
+        ImGui::SetNextItemWidth(searchW);
         if (mFocusSearch) {
             ImGui::SetKeyboardFocusHere();
             mFocusSearch = false;
         }
         bool enterPressed = ImGui::InputTextWithHint(
             "##MacroBrowserSearch",
-            "Type to filter macros... (press Enter to run top match)",
+            "Search macros... (Enter runs top match)",
             mSearchBuf,
             sizeof(mSearchBuf),
             ImGuiInputTextFlags_EnterReturnsTrue);
 
         if (mSearchBuf[0] != '\0') {
-            ImGui::SameLine();
-            if (ImGui::ButtonLink("x##ClearMacroSearch", ImVec2(24.0f, 0.0f))) {
+            ImGui::SameLine(0.0f, 3.0f);
+            if (ImGui::ButtonLink("x##ClearMacroSearch", ImVec2(clearW, 0.0f))) {
                 mSearchBuf[0] = '\0';
                 mFocusSearch = true;
             }
-            ImGui::TimedTooltip::TextMD("Clear search filter.");
+            ImGui::TimedTooltip::TextMD("Clear search text.");
         }
 
-        // --------------------------------------------------------------------
-        // ROW 2 (Compact 13px): Filters, Sort Order & Live Menu Page Size
-        // --------------------------------------------------------------------
-        ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
-        if (smallFont) ImGui::PushFont(smallFont);
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
-
-        if (atcCount > 0) {
-            char atcLbl[48];
-            std::snprintf(atcLbl, sizeof(atcLbl), "ATC (%d)", atcCount);
-            ImGui::CheckboxLink(atcLbl, &mIncludeATC);
-            ImGui::TimedTooltip::TextMD("Include macros registered via `add_ATC_macro()`.");
-            ImGui::SameLine(0.0f, 8.0f);
-        }
-
-        ImGui::CheckboxLink("Switches only", &mSwitchesOnly);
+        ImGui::SameLine(0.0f, 10.0f);
+        ImGui::CheckboxLink("Switches##MacroSwOnly", &mSwitchesOnly);
         ImGui::TimedTooltip::TextMD("Show only toggleable ON/OFF switch macros.");
 
-        ImGui::SameLine(0.0f, 8.0f);
-        ImGui::TextDisabled("|");
-        ImGui::SameLine(0.0f, 8.0f);
-
-        // Macros Sort Order pulldown (applies to both this Browser and FlyWithLua Macros menu)
-        static const char* const kMacroSortNames[] = {
-            "Load Order",
-            "A-Z (Name)",
-            "Switches First (A-Z)"
-        };
-        static const char* const kMacroSortTips[] = {
-            "**Load Order (Default):** Keep exact order scripts registered macros.",
-            "**A-Z (Name):** Sort alphabetically and label overflow pages by letter range (e.g. `More Macros (M-Z)`).",
-            "**Switches First (A-Z):** Group ON/OFF switch toggles at the top, followed by actions (both sorted A-Z)."
-        };
-        int sortMode = flywithlua::macro_sort_order;
-        if (sortMode < 0 || sortMode > 2) sortMode = 0;
-
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Sort:");
-        ImGui::SameLine(0.0f, 4.0f);
-        if (ImGui::SelectPulldownMD("##MacroSortOrder", &sortMode, kMacroSortNames, 3, kMacroSortTips, 134.0f)) {
-            if (sortMode != flywithlua::macro_sort_order) {
-                flywithlua::macro_sort_order = sortMode;
-                flywithlua::scu::UpdatePrefInIniFile("MacroSortOrder", std::to_string(sortMode));
-                gPendingRebuildMenus = true;
-            }
-        }
-        ImGui::TimedTooltip::TextMD(
-            "**`FlyWithLua Macros` Sort Order (`MacroSortOrder`)**\n\n"
-            "Controls sorting in both this Macros Browser and the `Plugins -> FlyWithLua -> FlyWithLua Macros` menu. "
-            "In **A-Z** mode, overflow pages automatically display letter ranges (e.g. `More Macros (M-Z)`).\n\n"
-            "*Saved automatically in `fwl_prefs.ini`.*");
-
         if (atcCount > 0) {
-            static const char* const kATCSortNames[] = {
-                "Load Order",
-                "A-Z (Name)"
-            };
-            static const char* const kATCSortTips[] = {
-                "**Load Order (Default):** Keep exact order scripts registered ATC macros.",
-                "**A-Z (Name):** Sort `FlyWithLua ATC` alphabetically with letter-range overflow labels."
-            };
-            int atcSort = flywithlua::atc_macro_sort_order;
-            if (atcSort < 0 || atcSort > 1) atcSort = 0;
-
             ImGui::SameLine(0.0f, 8.0f);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("ATC:");
-            ImGui::SameLine(0.0f, 4.0f);
-            if (ImGui::SelectPulldownMD("##ATCMacroSortOrder", &atcSort, kATCSortNames, 2, kATCSortTips, 98.0f)) {
-                if (atcSort != flywithlua::atc_macro_sort_order) {
-                    flywithlua::atc_macro_sort_order = atcSort;
-                    flywithlua::scu::UpdatePrefInIniFile("ATCMacroSortOrder", std::to_string(atcSort));
-                    gPendingRebuildMenus = true;
-                }
-            }
-            ImGui::TimedTooltip::TextMD("**`FlyWithLua ATC` Sort Order (`ATCMacroSortOrder`)**\n\nIndependent sort order for the `FlyWithLua ATC` menu. Saved automatically.");
-        }
-
-        // Right-aligned Menu page size slider
-        {
-            int pageSize = flywithlua::max_macros_per_menu;
-            if (pageSize < -1) pageSize = -1;
-            if (pageSize > 40) pageSize = 40;
-
-            char fmtBuf[32];
-            if (pageSize < 0) {
-                std::snprintf(fmtBuf, sizeof(fmtBuf), "Auto (%d)", flywithlua::GetEffectiveMacrosPerMenu());
-            } else if (pageSize == 0) {
-                std::snprintf(fmtBuf, sizeof(fmtBuf), "Flat (Off)");
-            } else {
-                std::snprintf(fmtBuf, sizeof(fmtBuf), "%d / menu", pageSize);
-            }
-
-            const float sliderW = 94.0f;
-            const float pageLblW = ImGui::CalcTextSize("Page:").x;
-            const float pageBlockW = pageLblW + 4.0f + sliderW;
-            const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
-            const float desiredRightX = ImGui::GetWindowContentRegionMax().x - pageBlockW;
-            if (desiredRightX > leftEndX + 14.0f) {
-                ImGui::SameLine(desiredRightX);
-            } else {
-                ImGui::SameLine(0.0f, 8.0f);
-            }
-
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Page:");
-            ImGui::SameLine(0.0f, 4.0f);
-            ImGui::SetNextItemWidth(sliderW);
-            if (ImGui::MouseWheelSlider("##MaxMacrosPerMenu", &pageSize, -1, 40, fmtBuf, 0, 1.0f)) {
-                if (pageSize > 0 && pageSize < 5) {
-                    pageSize = (flywithlua::max_macros_per_menu <= 0) ? 5 : 0;
-                }
-                if (pageSize != flywithlua::max_macros_per_menu) {
-                    flywithlua::max_macros_per_menu = pageSize;
-                    flywithlua::scu::UpdatePrefInIniFile("MaxMacrosPerMenu", std::to_string(pageSize));
-                    gPendingRebuildMenus = true;
-                }
-            }
-            ImGui::TimedTooltip::TextMD(
-                "**Legacy `FlyWithLua Macros` Menu Pagination (`MaxMacrosPerMenu`)**\n\n"
-                "When your script count exceeds this limit, FlyWithLua groups extra items into balanced 1-level-deep "
-                "`More Macros (...)` submenus at the **top** of `FlyWithLua Macros` so nothing clips off the bottom of the screen.\n\n"
-                "* **Auto (-1):** Automatically sizes from your main monitor height in boxels and reflows on resize / UI-scale change\n"
-                "* **5-40:** Fixed items per menu page (updates immediately)\n"
-                "* **0 (Flat):** Disable pagination\n"
-                "* *Saved automatically in `fwl_prefs.ini`.*");
+            ImGui::CheckboxLink(atcLbl, &mIncludeATC);
+            ImGui::TimedTooltip::TextMD("Include macros registered via `add_ATC_macro()`.");
         }
 
         ImGui::PopStyleVar();
         if (smallFont) ImGui::PopFont();
 
-        ImGui::Separator();
+        // --------------------------------------------------------------------
+        // COMPACT SORTABLE MACRO TABLE (Click column headers to sort!)
+        // --------------------------------------------------------------------
+        const float footerH = (smallFont ? 24.0f : 28.0f);
 
-        // Filter macro list
-        std::vector<flywithlua::MacroSummary> filtered;
-        filtered.reserve(allMacros.size());
-        for (const auto& m : allMacros) {
-            if (m.isATC && !mIncludeATC) continue;
-            if (mSwitchesOnly && !m.isSwitch) continue;
-            if (mSearchBuf[0] != '\0' && !ContainsCaseInsensitive(m.name, mSearchBuf)) continue;
-            filtered.push_back(m);
+        if (smallFont) ImGui::PushFont(smallFont);
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f, 2.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f));
+
+        if (!flywithlua::LuaIsRunning) {
+            ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
+            ImGui::SameLine();
+            ImGui::TextDisabled("Lua engine is stopped -- click Reload Scripts below to restart.");
         }
 
-        if (enterPressed && !filtered.empty()) {
-            gPendingTriggerIndex = filtered.front().index;
-        }
+        const ImGuiTableFlags tableFlags =
+            ImGuiTableFlags_Sortable |
+            ImGuiTableFlags_RowBg |
+            ImGuiTableFlags_ScrollY |
+            ImGuiTableFlags_BordersOuter |
+            ImGuiTableFlags_BordersInnerV |
+            ImGuiTableFlags_SizingStretchProp |
+            ImGuiTableFlags_PadOuterX;
 
-        // --------------------------------------------------------------------
-        // SCROLLABLE VIRTUALIZED MACRO LIST
-        // --------------------------------------------------------------------
-        const float footerH = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 4.0f;
-        if (ImGui::BeginChild("##MacroBrowserList", ImVec2(0.0f, -footerH), true)) {
+        if (ImGui::BeginTable("##MacroTable", 3, tableFlags, ImVec2(0.0f, -footerH))) {
             ImGui::SetWindowFontScale(mChromeState.contentZoom);
-            if (!flywithlua::LuaIsRunning) {
-                ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
-                ImGui::SameLine();
-                ImGui::TextDisabled("Lua engine is stopped -- click Reload Scripts below to restart.");
-                ImGui::Separator();
+
+            const int defCol = std::clamp(flywithlua::macro_sort_order, 0, 2);
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableSetupColumn("#",
+                                    ImGuiTableColumnFlags_WidthFixed |
+                                        (defCol == 0 ? ImGuiTableColumnFlags_DefaultSort : 0),
+                                    30.0f, 0);
+            ImGui::TableSetupColumn("Macro",
+                                    ImGuiTableColumnFlags_WidthStretch |
+                                        (defCol == 1 ? ImGuiTableColumnFlags_DefaultSort : 0),
+                                    0.0f, 1);
+            ImGui::TableSetupColumn("Type",
+                                    ImGuiTableColumnFlags_WidthFixed |
+                                        (defCol == 2 ? ImGuiTableColumnFlags_DefaultSort : 0),
+                                    54.0f, 2);
+            const float hdrY0 = ImGui::GetCursorScreenPos().y;
+            ImGui::TableHeadersRow();
+            const float hdrY1 = ImGui::GetCursorScreenPos().y;
+            const ImVec2 tblPos = ImGui::GetWindowPos();
+            const bool hdrHovered =
+                ImGui::IsWindowHovered() &&
+                ImGui::IsMouseHoveringRect(
+                    ImVec2(tblPos.x, hdrY0),
+                    ImVec2(tblPos.x + ImGui::GetWindowWidth(), hdrY1));
+            ImGui::TimedTooltip::TextMDProxy(
+                ImGui::GetID("##MacroTableHeadersTip"),
+                hdrHovered,
+                "**Click Column Headers to Sort**\n\n"
+                "* **`#`** -- Original script load order\n"
+                "* **`Macro`** -- Alphabetical (`A-Z` / `Z-A`)\n"
+                "* **`Type`** -- Switches first, then actions\n\n"
+                "*Sorting here also updates the `Plugins -> FlyWithLua -> FlyWithLua Macros` menu order (saved in `fwl_prefs.ini`).*");
+
+            // Handle interactive header sort changes and sync ascending modes to legacy menu
+            if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs()) {
+                if (specs->SpecsDirty && specs->SpecsCount > 0) {
+                    const ImGuiTableColumnSortSpecs& s = specs->Specs[0];
+                    mSortCol = static_cast<int>(s.ColumnUserID);
+                    mSortAscending = (s.SortDirection == ImGuiSortDirection_Ascending);
+                    specs->SpecsDirty = false;
+
+                    int menuSort = std::clamp(mSortCol, 0, 2);
+                    if (menuSort != flywithlua::macro_sort_order) {
+                        flywithlua::macro_sort_order = menuSort;
+                        flywithlua::scu::UpdatePrefInIniFile("MacroSortOrder", std::to_string(menuSort));
+                        gPendingRebuildMenus = true;
+                    }
+                }
             }
 
-            if (filtered.empty()) {
+            // Apply active sort order to filtered rows
+            std::stable_sort(rows.begin(), rows.end(), [&](const RowItem& a, const RowItem& b) {
+                bool less = false;
+                if (mSortCol == 0) {
+                    less = a.loadOrder < b.loadOrder;
+                } else if (mSortCol == 1) {
+                    less = NameLessCI(a.summary.name, b.summary.name);
+                } else {
+                    int ra = TypeRank(a.summary);
+                    int rb = TypeRank(b.summary);
+                    if (ra != rb) less = ra < rb;
+                    else less = NameLessCI(a.summary.name, b.summary.name);
+                }
+                return mSortAscending ? less : !less;
+            });
+
+            if (enterPressed && !rows.empty()) {
+                gPendingTriggerIndex = rows.front().summary.index;
+            }
+
+            if (rows.empty()) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(1);
                 if (allMacros.empty()) {
-                    ImGui::TextDisabled("No FlyWithLua macros are currently registered by your active scripts.");
+                    ImGui::TextDisabled("No FlyWithLua macros registered.");
                 } else {
                     ImGui::TextDisabled("No macros match \"%s\".", mSearchBuf);
                 }
             } else {
-                const float rowWidth = ImGui::GetContentRegionAvail().x;
+                const float slotW = std::floor(ImGui::GetFontSize() * 0.78f * 1.90f + 0.5f) + 6.0f;
                 ImGuiListClipper clipper;
-                clipper.Begin(static_cast<int>(filtered.size()));
+                clipper.Begin(static_cast<int>(rows.size()));
                 while (clipper.Step()) {
-                    for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-                        const auto& m = filtered[static_cast<size_t>(row)];
+                    for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
+                        const auto& item = rows[static_cast<size_t>(r)];
+                        const auto& m = item.summary;
+                        ImGui::TableNextRow();
                         ImGui::PushID(m.index);
 
+                        // Column 0: Load order #
+                        ImGui::TableSetColumnIndex(0);
+                        ImGui::TextDisabled("%d", item.loadOrder);
+
+                        // Column 1: Inline toggle or play chevron + clickable macro name
+                        ImGui::TableSetColumnIndex(1);
                         if (m.isSwitch) {
                             bool state = m.isChecked;
                             if (ImGui::ToggleButton("##sw", &state)) {
                                 gPendingTriggerIndex = m.index;
                             }
-                            ImGui::SameLine();
-                            if (ImGui::Selectable(m.name.c_str(), state, 0, ImVec2(std::max(100.0f, rowWidth - 135.0f), 0.0f))) {
+                            ImGui::SameLine(0.0f, 6.0f);
+                            if (state) {
+                                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.94f, 0.65f, 1.0f));
+                            }
+                            if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;
+                            }
+                            if (state) {
+                                ImGui::PopStyleColor();
                             }
                             if (ImGui::IsItemHovered()) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                             }
-                            ImGui::SameLine(std::max(160.0f, rowWidth - 68.0f));
-                            ImGui::Badge(state ? "ON" : "OFF",
-                                         state ? ImGui::ImGuiBadgeVariant_Success : ImGui::ImGuiBadgeVariant_Default);
                             ImGui::TimedTooltip::TextMD(
-                                "**Toggle Switch Macro**\n\nClick to toggle **%s** (%s). Synced with the X-Plane Plugins menu checkmark.",
-                                m.name.c_str(), state ? "currently ON" : "currently OFF");
+                                "**%s** (`%s`)\n\nClick anywhere on this row or the switch to toggle. Synced with the X-Plane Plugins menu checkmark.",
+                                m.name.c_str(), state ? "ON" : "OFF");
                         } else {
-                            const float badgeW = m.isATC ? 50.0f : 52.0f;
-                            if (ImGui::ButtonLink("Run", ImVec2(46.0f, 0.0f))) {
-                                gPendingTriggerIndex = m.index;
-                            }
-                            ImGui::SameLine();
-                            if (ImGui::Selectable(m.name.c_str(), false, 0, ImVec2(std::max(100.0f, rowWidth - badgeW - 64.0f), 0.0f))) {
+                            // Subtle play chevron aligned in the exact same left slot as ToggleButton
+                            const ImVec2 p = ImGui::GetCursorScreenPos();
+                            const float lineH = ImGui::GetFrameHeight();
+                            ImDrawList* dl = ImGui::GetWindowDrawList();
+                            const ImU32 arrowCol = m.isATC ? IM_COL32(120, 195, 255, 210) : IM_COL32(165, 178, 196, 170);
+                            DrawPlayTriangle(dl, ImVec2(p.x + slotW * 0.42f, p.y + lineH * 0.5f),
+                                             ImGui::GetFontSize() * 0.30f, arrowCol);
+                            ImGui::Dummy(ImVec2(slotW - 6.0f, lineH));
+                            ImGui::SameLine(0.0f, 6.0f);
+                            if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;
                             }
                             if (ImGui::IsItemHovered()) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                            }
-                            if (m.isATC) {
-                                ImGui::SameLine(std::max(160.0f, rowWidth - 46.0f));
-                                ImGui::Badge("ATC", ImGui::ImGuiBadgeVariant_Info);
                             }
                             ImGui::TimedTooltip::TextMD(
                                 "**%s**\n\nClick to run this %s%s.",
@@ -389,32 +430,45 @@ protected:
                                 m.hasCommandRef ? " (backed by X-Plane command)" : "");
                         }
 
+                        // Column 2: Compact type label
+                        ImGui::TableSetColumnIndex(2);
+                        if (m.isSwitch) {
+                            ImGui::TextColored(
+                                m.isChecked ? ImVec4(0.45f, 0.90f, 0.58f, 1.0f) : ImVec4(0.62f, 0.66f, 0.72f, 0.85f),
+                                "%s", m.isChecked ? "On" : "Switch");
+                        } else if (m.isATC) {
+                            ImGui::TextColored(ImVec4(0.50f, 0.82f, 1.0f, 0.95f), "ATC");
+                        } else {
+                            ImGui::TextDisabled("%s", TypeLabel(m));
+                        }
+
                         ImGui::PopID();
                     }
                 }
             }
+
             ImGui::SetWindowFontScale(1.0f);
+            ImGui::EndTable();
         }
-        ImGui::EndChild();
+
+        ImGui::PopStyleVar(2);
 
         // --------------------------------------------------------------------
-        // FOOTER BAR
+        // LEAN SINGLE-LINE FOOTER
         // --------------------------------------------------------------------
-        ImGui::Separator();
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
         ImGui::AlignTextToFramePadding();
-        const int effPageSize = flywithlua::GetEffectiveMacrosPerMenu();
-        if (effPageSize > 0 && regularCount > effPageSize) {
-            int pages = (regularCount + effPageSize - 1) / effPageSize;
-            ImGui::TextDisabled("Showing %zu of %zu macros  |  Menu split into %d pages (%d/page)",
-                                filtered.size(), allMacros.size(), pages, effPageSize);
+        if (rows.size() == allMacros.size()) {
+            ImGui::TextDisabled("%zu macros", allMacros.size());
         } else {
-            ImGui::TextDisabled("Showing %zu of %zu macros", filtered.size(), allMacros.size());
+            ImGui::TextDisabled("Showing %zu of %zu macros", rows.size(), allMacros.size());
         }
 
-        const float rightButtonsW = 186.0f;
-        float rightX = ImGui::GetWindowWidth() - rightButtonsW - ImGui::GetStyle().WindowPadding.x;
-        if (rightX > ImGui::GetCursorPosX() + 12.0f) {
-            ImGui::SameLine(rightX);
+        const float reloadW = ImGui::CalcTextSize("Reload Scripts").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const float rx = ImGui::GetWindowContentRegionMax().x - reloadW;
+        const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+        if (rx > leftEndX + 10.0f) {
+            ImGui::SameLine(rx);
         } else {
             ImGui::SameLine();
         }
@@ -422,12 +476,9 @@ protected:
             gPendingReloadScripts = true;
         }
         ImGui::TimedTooltip::TextMD("Reload all Lua scripts and refresh the macro list.");
+        ImGui::PopStyleVar();
 
-        ImGui::SameLine();
-        if (ImGui::ButtonLink("Close")) {
-            SavePrefsBeforeClose();
-            SetVisible(false);
-        }
+        if (smallFont) ImGui::PopFont();
 
         flywithlua::EndWindowChromeBody();
 
@@ -442,6 +493,8 @@ private:
     bool mFocusSearch = true;
     bool mIncludeATC = true;
     bool mSwitchesOnly = false;
+    int mSortCol = 0;
+    bool mSortAscending = true;
     char mSearchBuf[128] = {};
 };
 
