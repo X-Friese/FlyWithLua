@@ -1079,6 +1079,9 @@ protected:
 
             ImGui::SetNextWindowPos(ImVec2(qtBtnMin.x, qtBtnMax.y + 3.0f), ImGuiCond_Appearing);
             if (ImGui::BeginPopup("##DevConQuarantinePopup")) {
+                if (ImGui::IsWindowAppearing()) {
+                    ImGui::TimedTooltip::ClearActiveTooltip();
+                }
                 if (smallFont) ImGui::PushFont(smallFont);
                 bool devNoQt = (flywithlua::developer_mode != 0);
                 if (ImGui::ToggleButton("Disable auto-quarantine (Developer Mode)##QtDevMode", &devNoQt)) {
@@ -1353,6 +1356,9 @@ protected:
 
             ImGui::CopyButton(copyFullLabel, copyPayload, 1.5f, ImVec2(copyW, copyH), copyTipBuf);
             if (ImGui::BeginPopupContextItem("##DevConCopyCtx")) {
+                if (ImGui::IsWindowAppearing()) {
+                    ImGui::TimedTooltip::ClearActiveTooltip();
+                }
                 if (ImGui::CheckboxLink("Include timestamps when copying##DevConCopyTS", &mCopyTimestamps)) {
                     flywithlua::scu::UpdatePrefInIniFile("DevConCopyTimestamps", mCopyTimestamps ? "1" : "0");
                 }

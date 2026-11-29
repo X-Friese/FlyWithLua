@@ -155,8 +155,11 @@ local function resize_window_to_zoom(target_zoom)
     end
 end
 
-local about_luigee_markdown = [[# About FlyWithLua LuiGee
-<pill color=#f39c12>v1.5.4</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v2.5.1</pill>
+local imgee_ver     = (imgui and imgui.IMGEE_VERSION) or "1.5.4"
+local imgwindow_ver = (imgui and imgui.IMGWINDOW_VERSION) or "2.5.1"
+
+local about_luigee_markdown = "# About FlyWithLua LuiGee\n" ..
+    "<pill color=#f39c12>v" .. imgee_ver .. "</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v" .. imgwindow_ver .. "</pill>\n" .. [[
 
 **LuiGee** -- *The Lua Companion to ImGee* -- is the turnkey Dear ImGui avionics & flight-deck UI toolkit bundled with **FlyWithLua**.
 
@@ -277,7 +280,7 @@ function open_imgee_showcase_window()
         return
     end
     imgee_showcase_wnd = float_wnd_create(900, 660, 1, true)
-    float_wnd_set_title(imgee_showcase_wnd, "ImGee Interactive Showcase (v1.5.4)")
+    float_wnd_set_title(imgee_showcase_wnd, "ImGee Interactive Showcase (v" .. imgee_ver .. ")")
     float_wnd_set_imgui_builder(imgee_showcase_wnd, "imgee_showcase_on_build")
     float_wnd_set_onclose(imgee_showcase_wnd, "imgee_showcase_on_close")
     if float_wnd_set_resizing_limits then
@@ -1811,7 +1814,7 @@ imgui.MD.Text("Status: <pill icon=live_radar color=#3498db>ONLINE</pill>")
                         if launch_showcase then
                             open_imgee_showcase_window()
                         end
-                        imgui.TimedTooltip.TextMD("Opens a dedicated X-Plane floating window running `imgui.ShowImGeeDemoContent()` (`ImGee v1.5.4`), mirroring `ImGui::ShowDemoWindow`.")
+                        imgui.TimedTooltip.TextMD("Opens a dedicated X-Plane floating window running `imgui.ShowImGeeDemoContent()` (`ImGee v" .. imgee_ver .. "`), mirroring `ImGui::ShowDemoWindow`.")
                     end
 
                     imgui.Spacing()

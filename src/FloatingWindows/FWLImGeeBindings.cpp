@@ -5495,6 +5495,20 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaGetModifierKeys);                 lua_setfield(L, -2, "GetModifierKeys");
     lua_pushcfunction(L, LuaGetModifierKeys);                 lua_setfield(L, -2, "get_modifier_keys");
 
+    // 20. Toolkit Version Constants (so Lua scripts never need to hardcode ImGee/ImgWindow versions)
+#ifdef IMGEE_VERSION
+    lua_pushstring(L, IMGEE_VERSION);                         lua_setfield(L, -2, "IMGEE_VERSION");
+#endif
+#ifdef IMGEE_VERSION_NUM
+    lua_pushinteger(L, IMGEE_VERSION_NUM);                    lua_setfield(L, -2, "IMGEE_VERSION_NUM");
+#endif
+#ifdef IMGWINDOW_VERSION
+    lua_pushstring(L, IMGWINDOW_VERSION);                     lua_setfield(L, -2, "IMGWINDOW_VERSION");
+#endif
+#ifdef IMGWINDOW_VERSION_NUM
+    lua_pushinteger(L, IMGWINDOW_VERSION_NUM);                lua_setfield(L, -2, "IMGWINDOW_VERSION_NUM");
+#endif
+
     // 7. Global convenience aliases (matching imgee-global.h in C++)
     lua_getfield(L, -1, "TimedTooltip");
     lua_setglobal(L, "TimedTooltip");
