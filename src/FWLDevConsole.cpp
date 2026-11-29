@@ -1048,19 +1048,20 @@ protected:
             const ImGuiStyle& st = ImGui::GetStyle();
 
             char copyVisibleLabel[32];
-            char copyFullLabel[64];
             if (hasSelection) {
                 std::snprintf(copyVisibleLabel, sizeof(copyVisibleLabel), "Copy (%zu)", selectedCount);
             } else {
                 std::snprintf(copyVisibleLabel, sizeof(copyVisibleLabel), "Copy All");
             }
-            std::snprintf(copyFullLabel, sizeof(copyFullLabel), "%s##DevConCopyLog", copyVisibleLabel);
 
-            // Center pair: [Copy All / Copy (N)] [Clear]
+            // Center pair: [Copy All / Copy (N)] [Clear] (fixed width accommodates "Copied!" with zero twitch)
             const float copyScale = (fontSz > 0.0f) ? (fontSz / 14.0f) : 1.0f;
-            const float copyW = 10.0f * copyScale + 4.0f * copyScale +
+            const float iconW = 10.0f * copyScale;
+            const float iconGap = 4.0f * copyScale;
+            const float copyW = iconW + iconGap +
                                 std::max(ImGui::CalcTextSize(copyVisibleLabel).x, ImGui::CalcTextSize("Copied!").x) +
                                 std::max(14.0f * copyScale, st.FramePadding.x * 2.0f);
+            const float copyH = ImGui::GetFrameHeight();
             const float clearW = ImGui::CalcTextSize("Clear").x + st.FramePadding.x * 2.0f;
             const float centerGap = 6.0f;
             const float centerGroupW = copyW + centerGap + clearW;
@@ -1084,8 +1085,15 @@ protected:
             }
 
             ImGui::SameLine(centerX);
-            std::string copyPayload;
-            {
+            const double nowSec = ImGui::GetTime();
+            bool isRecentlyCopied = (nowSec < mCopyBtnFlashUntil);
+            if (isRecentlyCopied) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.11f, 0.36f, 0.18f, 0.92f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.14f, 0.44f, 0.22f, 0.96f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.10f, 0.32f, 0.16f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.55f, 0.28f, 0.95f));
+            }
+            if (ImGui::ButtonLink("##DevConCopyLog", ImVec2(copyW, copyH))) {
                 std::ostringstream oss;
                 if (hasSelection) {
                     if (selectedCount == 1) {
@@ -1101,10 +1109,55 @@ protected:
                         oss << "[" << e.timestamp << "] " << e.text << "\n";
                     }
                 }
-                copyPayload = oss.str();
+                const std::string payload = oss.str();
+                if (!payload.empty()) {
+                    ImGui::SetClipboardText(payload.c_str());
+                    mCopyBtnFlashUntil = nowSec + 1.5;
+                    isRecentlyCopied = true;
+                }
+                ImGui::TimedTooltip::ClearActiveTooltip();
             }
-            ImGui::CopyButton(copyFullLabel, copyPayload);
-            if (hasSelection) {
+            const ImVec2 cbMin = ImGui::GetItemRectMin();
+            const ImVec2 cbMax = ImGui::GetItemRectMax();
+            const bool cbHovered = ImGui::IsItemHovered();
+            if (isRecentlyCopied) {
+                ImGui::PopStyleColor(4);
+            }
+            {
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const char* shownLbl = isRecentlyCopied ? "Copied!" : copyVisibleLabel;
+                const ImVec2 lblSz = ImGui::CalcTextSize(shownLbl);
+                const float totalInnerW = iconW + iconGap + lblSz.x;
+                const float startX = cbMin.x + (cbMax.x - cbMin.x - totalInnerW) * 0.5f;
+                const float iconY = cbMin.y + (cbMax.y - cbMin.y - 10.0f * copyScale) * 0.5f;
+                const ImU32 fgCol = isRecentlyCopied
+                                        ? IM_COL32(180, 250, 195, 255)
+                                        : (cbHovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(230, 234, 240, 235));
+                const ImU32 maskBg = ImGui::GetColorU32(cbHovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button);
+                if (isRecentlyCopied) {
+                    const ImVec2 chk[3] = {
+                        ImVec2(startX, iconY + 5.5f * copyScale),
+                        ImVec2(startX + 3.2f * copyScale, iconY + 8.5f * copyScale),
+                        ImVec2(startX + 9.0f * copyScale, iconY + 1.5f * copyScale)
+                    };
+                    dl->AddPolyline(chk, 3, fgCol, 0, 1.5f * copyScale);
+                } else {
+                    dl->AddRect(ImVec2(startX + 2.5f * copyScale, iconY),
+                                ImVec2(startX + 9.5f * copyScale, iconY + 7.5f * copyScale),
+                                fgCol, 1.0f * copyScale, 0, 1.0f * copyScale);
+                    dl->AddRectFilled(ImVec2(startX, iconY + 2.5f * copyScale),
+                                      ImVec2(startX + 7.0f * copyScale, iconY + 10.0f * copyScale),
+                                      maskBg, 1.0f * copyScale);
+                    dl->AddRect(ImVec2(startX, iconY + 2.5f * copyScale),
+                                ImVec2(startX + 7.0f * copyScale, iconY + 10.0f * copyScale),
+                                fgCol, 1.0f * copyScale, 0, 1.0f * copyScale);
+                }
+                dl->AddText(ImVec2(startX + iconW + iconGap, cbMin.y + (cbMax.y - cbMin.y - fontSz) * 0.5f),
+                            fgCol, shownLbl);
+            }
+            if (isRecentlyCopied) {
+                ImGui::TimedTooltip::TextMD("**Copied!**\n\nContents copied to the system clipboard.");
+            } else if (hasSelection) {
                 ImGui::TimedTooltip::TextMD(
                     "**Copy Selected (%zu %s)**\n\n"
                     "Copies only the highlighted %s below. Click a selected line again or press `Esc` to clear selection.",
@@ -1471,6 +1524,7 @@ private:
     bool mRefocusRepl = false;
     uint64_t mLastSeenGen = 0;
     float mCopiedToastTimer = 0.0f;
+    double mCopyBtnFlashUntil = -10.0;
     int mSelStart = -1;
     int mSelEnd = -1;
     int mSelAnchor = -1;
