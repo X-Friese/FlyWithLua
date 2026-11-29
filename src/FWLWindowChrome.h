@@ -22,7 +22,7 @@ namespace flywithlua {
 
 struct FWLWindowChromeState {
     bool transparentHud = false;
-    float hudOpacity = 0.72f;
+    float hudOpacity = 0.80f;
     float contentZoom = 1.0f;
     float priorNonDefaultZoom = 1.25f;
     bool hasPriorZoom = false;
@@ -540,6 +540,12 @@ inline bool BeginWindowChromeBody(
                 if (ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud)) {
                     flywithlua::scu::UpdatePrefInIniFile(
                         std::string(cfg.idPrefix) + "Glass", state.transparentHud ? "1" : "0");
+                    // Nudge low opacity back up to 80% when enabling Glass so the window & slider stay clearly visible
+                    if (state.transparentHud && state.hudOpacity < 0.80f) {
+                        state.hudOpacity = 0.80f;
+                        flywithlua::scu::UpdatePrefInIniFile(
+                            std::string(cfg.idPrefix) + "Opacity", "80");
+                    }
                 }
                 ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay. Saved automatically.");
                 if (state.transparentHud) {

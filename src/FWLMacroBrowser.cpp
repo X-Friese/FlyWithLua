@@ -224,8 +224,8 @@ protected:
             std::snprintf(atcLbl, sizeof(atcLbl), "ATC (%d)", atcCount);
             atcFilterW = cbBoxW + ImGui::CalcTextSize(atcLbl).x + 8.0f;
         }
-        const float clearW = (mSearchBuf[0] != '\0') ? 22.0f : 0.0f;
-        const float clearGap = (clearW > 0.0f) ? 3.0f : 0.0f;
+        const float clearW = 22.0f;
+        const float clearGap = 3.0f;
         const float rightFiltersW = swFilterW + atcFilterW + 10.0f;
         const float searchW = std::max(120.0f, ImGui::GetContentRegionAvail().x - rightFiltersW - clearW - clearGap);
 
@@ -236,19 +236,28 @@ protected:
         }
         bool enterPressed = ImGui::InputTextWithHint(
             "##MacroBrowserSearch",
-            "Search macros... (Enter runs top match)",
+            "Type to filter macros... (Enter runs top match)",
             mSearchBuf,
             sizeof(mSearchBuf),
-            ImGuiInputTextFlags_EnterReturnsTrue);
-
-        if (mSearchBuf[0] != '\0') {
-            ImGui::SameLine(0.0f, 3.0f);
-            if (ImGui::ButtonLink("x##ClearMacroSearch", ImVec2(clearW, 0.0f))) {
-                mSearchBuf[0] = '\0';
-                mFocusSearch = true;
-            }
-            ImGui::TimedTooltip::TextMD("Clear search text.");
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways,
+            &FWLMacroBrowserWindow::SearchInputCallbackStub,
+            this);
+        if (enterPressed) {
+            // Re-focus immediately with cursor at the end so pressing Enter again toggles/re-runs cleanly
+            mFocusSearch = true;
+            mMoveCursorToEnd = true;
         }
+
+        const bool anyFilterActive = (mSearchBuf[0] != '\0' || mSwitchesOnly);
+        ImGui::SameLine(0.0f, clearGap);
+        ImGui::BeginDisabled(!anyFilterActive);
+        if (ImGui::ButtonLink("x##ClearMacroFilter", ImVec2(clearW, 0.0f))) {
+            mSearchBuf[0] = '\0';
+            mSwitchesOnly = false;
+            mFocusSearch = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::TimedTooltip::TextMD("**Reset Macro Filter**\n\nClears the search text and resets the **Switches** filter.");
 
         ImGui::SameLine(0.0f, 10.0f);
         ImGui::CheckboxLink("Switches##MacroSwOnly", &mSwitchesOnly);
@@ -395,9 +404,19 @@ protected:
                             if (ImGui::IsItemHovered()) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                             }
-                            ImGui::TimedTooltip::TextMD(
-                                "**%s** (`%s`)\n\nClick anywhere on this row or the switch to toggle. Synced with the X-Plane Plugins menu checkmark.",
-                                m.name.c_str(), state ? "ON" : "OFF");
+                            if (state) {
+                                ImGui::TimedTooltip::TextMD(
+                                    "**%s**  <badge=success>ON</badge>\n\n"
+                                    "Click anywhere on this row or the switch to turn **OFF**.\n\n"
+                                    "*Synced with the X-Plane Plugins menu checkmark.*",
+                                    m.name.c_str());
+                            } else {
+                                ImGui::TimedTooltip::TextMD(
+                                    "**%s**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\n"
+                                    "Click anywhere on this row or the switch to turn **ON**.\n\n"
+                                    "*Synced with the X-Plane Plugins menu checkmark.*",
+                                    m.name.c_str());
+                            }
                         } else {
                             // Leave toggle slot cleanly blank so all macro titles align in one crisp column
                             ImGui::Dummy(ImVec2(slotW - 6.0f, ImGui::GetFrameHeight()));
@@ -408,11 +427,20 @@ protected:
                             if (ImGui::IsItemHovered()) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                             }
-                            ImGui::TimedTooltip::TextMD(
-                                "**%s**\n\nClick to run this %s%s.",
-                                m.name.c_str(),
-                                m.isATC ? "ATC macro" : "macro",
-                                m.hasCommandRef ? " (backed by X-Plane command)" : "");
+                            if (m.isATC) {
+                                ImGui::TimedTooltip::TextMD(
+                                    "**%s**  <badge=info>ATC</badge>\n\nClick anywhere on this row to run this ATC macro%s.",
+                                    m.name.c_str(),
+                                    m.hasCommandRef ? " (backed by X-Plane command)" : "");
+                            } else if (m.hasCommandRef) {
+                                ImGui::TimedTooltip::TextMD(
+                                    "**%s**  <pill bg=#2563EB fg=#FFFFFF>CMD</pill>\n\nClick anywhere on this row to trigger this X-Plane command.",
+                                    m.name.c_str());
+                            } else {
+                                ImGui::TimedTooltip::TextMD(
+                                    "**%s**  <pill bg=#555B66 fg=#F0F2F5>MACRO</pill>\n\nClick anywhere on this row to run this macro.",
+                                    m.name.c_str());
+                            }
                         }
 
                         // Column 2: Compact type label
@@ -483,9 +511,21 @@ protected:
     }
 
 private:
+    static int SearchInputCallbackStub(ImGuiInputTextCallbackData* data) {
+        auto* self = static_cast<FWLMacroBrowserWindow*>(data->UserData);
+        if (self && self->mMoveCursorToEnd) {
+            data->CursorPos = data->BufTextLen;
+            data->SelectionStart = data->BufTextLen;
+            data->SelectionEnd = data->BufTextLen;
+            self->mMoveCursorToEnd = false;
+        }
+        return 0;
+    }
+
     bool mThemeApplied = false;
     flywithlua::FWLWindowChromeState mChromeState;
     bool mFocusSearch = true;
+    bool mMoveCursorToEnd = false;
     bool mIncludeATC = true;
     bool mSwitchesOnly = false;
     int mSortCol = 0;
