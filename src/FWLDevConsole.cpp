@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -846,6 +847,7 @@ public:
         SetWindowTitle("FlyWithLua -- Developer Console");
         flywithlua::DisableImGuiIniPersistence();
         SetWindowResizingLimits(kMinConsoleWidth, 320, 2400, 1600);
+        SetUnscaledChrome(46, 187);
         SetCaptureKeyboardOnMouseFocus(true);
         auto loadBoolPref = [](const char* key, bool& dst) {
             std::string val = flywithlua::ChromeDetail::ReadPrefFromIni(key);
@@ -914,6 +916,9 @@ protected:
 
         ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
 
+        // Keep unscaled chrome dimensions exact for ImgWindow::ScaleWindowGeometry (1-line vs 4-line prompt)
+        SetUnscaledChrome(46, mMultilineRepl ? 243 : 187);
+
         flywithlua::FWLWindowChromeConfig chromeCfg;
         chromeCfg.idPrefix = "DevCon";
         chromeCfg.title = "FlyWithLua Developer Console";
@@ -921,6 +926,7 @@ protected:
         chromeCfg.showPopOut = true;
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
+        chromeCfg.scaleWindowOnZoom = true;
 
         if (!flywithlua::BeginWindowChromeBody(
                 *this,
@@ -951,10 +957,22 @@ protected:
                     ImGui::SameLine(0.0f, 8.0f);
                     ImGui::TextDisabled("|");
                     ImGui::SameLine(0.0f, 8.0f);
-                    if (ImGui::ButtonLink("Macros##DevConOpenMacros")) {
-                        flywithlua::macrobrowser::OpenWindow();
+                    const bool macrosOpen = flywithlua::macrobrowser::IsWindowOpen();
+                    if (macrosOpen) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.40f, 0.64f, 0.85f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.50f, 0.78f, 0.95f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.46f, 0.72f, 1.0f, 0.85f));
                     }
-                    ImGui::TimedTooltip::TextMD("Open or focus the **FlyWithLua Macros** window.");
+                    if (ImGui::ButtonLink("Macros##DevConOpenMacros")) {
+                        flywithlua::macrobrowser::ToggleWindow();
+                    }
+                    if (macrosOpen) {
+                        ImGui::PopStyleColor(3);
+                    }
+                    ImGui::TimedTooltip::TextMD(
+                        macrosOpen
+                            ? "**FlyWithLua Macros**  <badge=success>OPEN</badge>\n\nClick to close the Macros Browser window."
+                            : "**FlyWithLua Macros**  <pill bg=#555B66 fg=#F0F2F5>CLOSED</pill>\n\nClick to open the searchable Macros Browser window.");
                 })) {
             flywithlua::EndWindowChromeBody();
             if (bodyFont) ImGui::PopFont();
@@ -1275,8 +1293,12 @@ protected:
             ImGui::SameLine(0.0f, 10.0f);
             if (smallFont) ImGui::PopFont(); // Render filter input at crisp 16px bodyFont!
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.0f));
-            ImGui::SetNextItemWidth(filterW);
-            ImGui::InputTextWithHint("##DevConSearch", "Filter log entries below...", mSearchBuf, sizeof(mSearchBuf));
+            flywithlua::DrawFilterInputWithHint(
+                "##DevConSearch",
+                "Filter log entries below...",
+                mSearchBuf,
+                sizeof(mSearchBuf),
+                filterW);
             ImGui::TimedTooltip::TextMD("**Filter Log Entries**\n\nType any substring to filter the visible log lines below (case-insensitive).");
 
             ImGui::SameLine(0.0f, clearTxtGap);
@@ -1580,7 +1602,8 @@ protected:
         }
         ImGui::SameLine();
 
-        const float actionSlotW = 68.0f;
+        const float promptBtnH = ImGui::GetFrameHeight();
+        const float actionSlotW = mMultilineRepl ? 68.0f : (promptBtnH + 4.0f);
         const float fontSzBody = ImGui::GetFontSize();
         const float togScaleBody = (ImGui::ToggleButtonDetail::GetToggleConfig().scale > 0.0f)
                                        ? ImGui::ToggleButtonDetail::GetToggleConfig().scale
@@ -1595,9 +1618,13 @@ protected:
             ImGui::GetContentRegionAvail().x - actionSlotW - multiToggleW - helpBtnWidth - spacing * 3.0f);
 
         bool submitted = false;
+        ImVec2 replRectMin(0.0f, 0.0f);
+        ImVec2 replRectMax(0.0f, 0.0f);
         if (replFont) {
             ImGui::PushFont(replFont);
         }
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.60f, 0.66f, 0.76f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.14f, 0.17f, 0.22f, 0.94f));
         if (mRefocusRepl) {
             ImGui::SetKeyboardFocusHere();
             mRefocusRepl = false;
@@ -1618,20 +1645,67 @@ protected:
             }
         } else {
             ImGui::SetNextItemWidth(inputWidth);
-            submitted = ImGui::InputTextWithHint(
+            submitted = ImGui::InputText(
                 "##DevConReplInput",
-                "Run Lua code, =expr, path/to/dataref[i], or :help (Up/Down for history)",
                 mReplBuf,
                 sizeof(mReplBuf),
                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory,
                 &FWLDevConsoleWindow::ReplHistoryCallbackStub,
                 this);
+            replRectMin = ImGui::GetItemRectMin();
+            replRectMax = ImGui::GetItemRectMax();
         }
+        ImGui::PopStyleColor(2);
         if (replFont) {
             ImGui::PopFont();
         }
 
-        const float promptBtnH = ImGui::GetFrameHeight();
+        // Draw crisp smaller monospace hint + inline 3D Up-arrow keycap when 1-line prompt is empty
+        if (!mMultilineRepl && mReplBuf[0] == '\0' && replRectMax.x > replRectMin.x) {
+            ImFont* hf = monoFont ? monoFont : replFont;
+            if (hf) ImGui::PushFont(hf);
+            const float hfSize = ImGui::GetFontSize();
+            const ImGuiStyle& st = ImGui::GetStyle();
+            const ImVec2 clipMin(replRectMin.x + st.FramePadding.x, replRectMin.y + 1.0f);
+            const ImVec2 clipMax(replRectMax.x - st.FramePadding.x, replRectMax.y - 1.0f);
+            const float textY = std::floor(0.5f * (replRectMin.y + replRectMax.y - hfSize) + 0.5f);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImU32 hintCol = IM_COL32(168, 180, 198, 185);
+            const char* part1 = "Run Lua, =expr, path/to/dataref[i], or :help (";
+            const char* part2 = " for history)";
+            const ImVec2 p1Sz = ImGui::CalcTextSize(part1);
+
+            dl->PushClipRect(clipMin, clipMax, true);
+            float curX = clipMin.x;
+            dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part1);
+            curX += p1Sz.x + 2.0f;
+
+            // Compact 3D ImGee-style keycap containing ImGee's crisp vector Up arrow
+            const float iconSz = 9.0f;
+            const float kPadX = 4.0f;
+            const float kPadY = 1.5f;
+            const float kBevel = 1.0f;
+            const float kW = iconSz + kPadX * 2.0f;
+            const float kH = iconSz + kPadY * 2.0f + kBevel;
+            const float kY = std::floor(0.5f * (replRectMin.y + replRectMax.y - kH) + 0.5f);
+            const ImVec2 kMin(curX, kY);
+            const ImVec2 kMax(curX + kW, kY + kH);
+            dl->AddRectFilled(ImVec2(kMin.x, kMin.y + kBevel), kMax, IM_COL32(16, 18, 24, 210), 3.0f);
+            dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(48, 54, 66, 215), 3.0f);
+            dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(124, 136, 156, 190), 3.0f, 0, 1.0f);
+            ImGui::DrawVectorIcon(
+                dl,
+                ImVec2(kMin.x + kPadX, kMin.y + kPadY),
+                iconSz,
+                IM_COL32(215, 224, 238, 225),
+                "caret-up");
+
+            curX += kW + 2.0f;
+            dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part2);
+            dl->PopClipRect();
+            if (hf) ImGui::PopFont();
+        }
+
         ImGui::SameLine();
         if (mMultilineRepl) {
             // Multiline mode: crisp vector Return-arrow [ ↵ Run ] button
@@ -1664,10 +1738,10 @@ protected:
                 dl->AddText(ImVec2(startX + arrowW + gap, bMin.y + (bMax.y - bMin.y - lblSz.y) * 0.5f), col, "Run");
             }
             ImGui::TimedTooltip::TextMD(
-                "**Run Multiline Lua Block** (`Ctrl+Enter` / `Cmd+Enter`)\n\n"
+                "**Run Multiline Lua Block** (<kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd>)\n\n"
                 "Executes safely via `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts.");
         } else {
-            // Single-line mode: sleek BLU-fx-style (i) Info pill (Enter submits directly!)
+            // Single-line mode: compact icon-only (i) pill (Enter submits directly!)
             const ImVec2 pMin = ImGui::GetCursorScreenPos();
             const ImVec2 pMax(pMin.x + actionSlotW, pMin.y + promptBtnH);
             ImGui::InvisibleButton("##DevConPromptInfoPill", ImVec2(actionSlotW, promptBtnH));
@@ -1678,37 +1752,29 @@ protected:
             {
                 ImDrawList* dl = ImGui::GetWindowDrawList();
                 const ImU32 pillBg = infoHov ? IM_COL32(66, 74, 88, 225) : IM_COL32(48, 54, 65, 195);
-                const ImU32 pillBorder = infoHov ? IM_COL32(130, 145, 170, 170) : IM_COL32(95, 105, 122, 110);
+                const ImU32 pillBorder = infoHov ? IM_COL32(138, 154, 180, 185) : IM_COL32(102, 114, 134, 130);
                 const float rounding = promptBtnH * 0.42f;
                 dl->AddRectFilled(pMin, pMax, pillBg, rounding);
                 dl->AddRect(pMin, pMax, pillBorder, rounding, 0, 1.0f);
 
-                const float r = promptBtnH * 0.31f;
-                const ImVec2 lblSz = ImGui::CalcTextSize("Info");
-                const float gap = 5.0f;
-                const float totalW = r * 2.0f + gap + lblSz.x;
-                const float startX = pMin.x + (actionSlotW - totalW) * 0.5f;
-                const float cy = 0.5f * (pMin.y + pMax.y);
-                const float cx = startX + r;
+                const float cx = std::floor(0.5f * (pMin.x + pMax.x)) + 0.5f;
+                const float cy = std::floor(0.5f * (pMin.y + pMax.y)) + 0.5f;
+                const float r = std::max(6.0f, std::floor(promptBtnH * 0.33f));
 
-                // Crisp white filled circle with dark 'i' stem + dot (matching BLU-fx info pill)
-                dl->AddCircleFilled(ImVec2(cx, cy), r, IM_COL32(238, 242, 248, 245), 18);
-                dl->AddCircleFilled(ImVec2(cx, cy - r * 0.42f), std::max(1.1f, r * 0.16f), IM_COL32(36, 40, 48, 255), 10);
+                // Crisp white filled circle with dark 'i' stem + dot (pixel-snapped)
+                dl->AddCircleFilled(ImVec2(cx, cy), r, infoHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(236, 240, 246, 240), 24);
+                dl->AddCircleFilled(ImVec2(cx, cy - r * 0.42f), std::max(1.1f, r * 0.16f), IM_COL32(34, 38, 46, 255), 12);
                 dl->AddRectFilled(
-                    ImVec2(cx - r * 0.14f, cy - r * 0.12f),
-                    ImVec2(cx + r * 0.14f, cy + r * 0.52f),
-                    IM_COL32(36, 40, 48, 255),
+                    ImVec2(cx - r * 0.15f, cy - r * 0.12f),
+                    ImVec2(cx + r * 0.15f, cy + r * 0.52f),
+                    IM_COL32(34, 38, 46, 255),
                     0.5f);
-                dl->AddText(
-                    ImVec2(startX + r * 2.0f + gap, pMin.y + (promptBtnH - lblSz.y) * 0.5f),
-                    infoHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(222, 228, 236, 235),
-                    "Info");
             }
             ImGui::TimedTooltip::TextMD(
-                "**Protected Lua Prompt** (Press `Enter` to Run)\n\n"
+                "**Protected Lua Prompt** (Press <kbd>Enter</kbd> to Run)\n\n"
                 "Everything typed here executes safely inside `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or move scripts to Quarantine.\n\n"
-                "* Press `Enter` to run (toggle **Multi** for a 4-line editor)\n"
-                "* Press `Up` / `Down` for persistent command history\n"
+                "* Press <kbd>Enter</kbd> to run (toggle **Multi** for a 4-line editor)\n"
+                "* Press <kbd>:arrow-up:</kbd> / <kbd>:arrow-down:</kbd> for persistent command history\n"
                 "* Type `=expr` or any `path/to/dataref[i]` to inspect values directly (even when Lua is halted)");
         }
 
@@ -1856,12 +1922,17 @@ void OpenWindowAndFocusPrompt() {
     OpenWindow();
     // Explain the redirect from legacy "Enter a line of code" directly in the console viewport
     // (injected as Console I/O so it is never hidden by the Info filter and never pollutes Log.txt)
+    AppendEntryInternal("---", LogSeverity::ReplOutput, false);
     AppendEntryInternal(
-        "Notice: The legacy 'Enter a line of code' overlay has been retired in favor of this Developer Console.",
+        "Notice: The 'Enter a line of code.lua' overlay has been replaced with this Developer Console!",
         LogSeverity::ReplOutput, false);
     AppendEntryInternal(
-        "  Type Lua code, =expr, path/to/dataref[i], or :help below -- or open directly via Plugins -> FlyWithLua -> Developer Console.",
+        "You can now *safely* enter a line of Lua (even multiple lines if you desire!) directly below!",
         LogSeverity::ReplOutput, false);
+    AppendEntryInternal(
+        "You can open this window with a keyboard shortcut or via the plugin menu, Plugins > FlyWithLua > Developer Console!",
+        LogSeverity::ReplOutput, false);
+    AppendEntryInternal("---", LogSeverity::ReplOutput, false);
     if (gConsoleWindow) {
         gConsoleWindow->FocusPromptOnNextFrame();
     }

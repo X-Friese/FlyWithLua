@@ -106,7 +106,7 @@ class FWLMacroBrowserWindow : public ImgWindow {
 public:
     static constexpr int kMinBrowserW = 380;
     static constexpr int kMinBrowserH = 220;
-    static constexpr int kMaxBrowserW = 680;
+    static constexpr int kMaxBrowserW = 1200;
 
     FWLMacroBrowserWindow()
         : ImgWindow(
@@ -116,7 +116,8 @@ public:
               flywithlua::imgui_mouse_cursors != 0) {
         SetWindowTitle("FlyWithLua -- Macros Browser");
         flywithlua::DisableImGuiIniPersistence();
-        SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, kMaxBrowserW, 1100);
+        SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, kMaxBrowserW, 1400);
+        SetUnscaledChrome(46, 147);
         SetCaptureKeyboardOnMouseFocus(true);
         std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
         mSortCol = 0; // Always start in classic Load Order; sorting this table never mutates X-Plane's legacy menu
@@ -171,6 +172,7 @@ protected:
         chromeCfg.showPopOut = true;
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
+        chromeCfg.scaleWindowOnZoom = true;
 
         if (!flywithlua::BeginWindowChromeBody(*this, mChromeState, chromeCfg)) {
             flywithlua::EndWindowChromeBody();
@@ -229,16 +231,16 @@ protected:
         const float rightFiltersW = swFilterW + atcFilterW + 10.0f;
         const float searchW = std::max(120.0f, ImGui::GetContentRegionAvail().x - rightFiltersW - clearW - clearGap);
 
-        ImGui::SetNextItemWidth(searchW);
         if (mFocusSearch) {
             ImGui::SetKeyboardFocusHere();
             mFocusSearch = false;
         }
-        bool enterPressed = ImGui::InputTextWithHint(
+        bool enterPressed = flywithlua::DrawFilterInputWithHint(
             "##MacroBrowserSearch",
             "Type to filter macros... (Enter runs top match)",
             mSearchBuf,
             sizeof(mSearchBuf),
+            searchW,
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways,
             &FWLMacroBrowserWindow::SearchInputCallbackStub,
             this);
@@ -310,13 +312,13 @@ protected:
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("#",
                                     ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort,
-                                    30.0f, 0);
+                                    30.0f * mChromeState.contentZoom, 0);
             ImGui::TableSetupColumn("Macro",
                                     ImGuiTableColumnFlags_WidthStretch,
                                     0.0f, 1);
             ImGui::TableSetupColumn("Type",
                                     ImGuiTableColumnFlags_WidthFixed,
-                                    54.0f, 2);
+                                    54.0f * mChromeState.contentZoom, 2);
             static const char* const kColHeaderTips[3] = {
                 "**Sort by Load Order (`#`)**\n\nClick to sort macros by the original order scripts registered them (ascending or descending).\n\n*Affects only this window -- X-Plane's Plugins menu order is unchanged.*",
                 "**Sort by Macro Name (`A-Z` / `Z-A`)**\n\nClick to sort macros alphabetically by name.\n\n*Affects only this window -- X-Plane's Plugins menu order is unchanged.*",
@@ -488,10 +490,22 @@ protected:
         } else {
             ImGui::SameLine();
         }
-        if (ImGui::ButtonLink("Dev Console")) {
-            flywithlua::devcon::OpenWindow();
+        const bool devConOpen = flywithlua::devcon::IsWindowOpen();
+        if (devConOpen) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.40f, 0.64f, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.50f, 0.78f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.46f, 0.72f, 1.0f, 0.85f));
         }
-        ImGui::TimedTooltip::TextMD("Open or focus the **FlyWithLua Developer Console** window.");
+        if (ImGui::ButtonLink("Dev Console")) {
+            flywithlua::devcon::ToggleWindow();
+        }
+        if (devConOpen) {
+            ImGui::PopStyleColor(3);
+        }
+        ImGui::TimedTooltip::TextMD(
+            devConOpen
+                ? "**FlyWithLua Developer Console**  <badge=success>OPEN</badge>\n\nClick to close the Developer Console window."
+                : "**FlyWithLua Developer Console**  <pill bg=#555B66 fg=#F0F2F5>CLOSED</pill>\n\nClick to open the Developer Console window.");
 
         ImGui::SameLine(0.0f, btnGap);
         if (ImGui::ButtonLink("Reload Scripts")) {

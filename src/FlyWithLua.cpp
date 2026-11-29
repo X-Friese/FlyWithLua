@@ -2884,7 +2884,7 @@ int GetEffectiveMacrosPerMenu()
         return 22;
     }
     int available = static_cast<int>(boxelH * 0.66) - 18;
-    int rows = available / 21;
+    int rows = (available / 21) - 2;
     if (rows < 8) rows = 8;
     if (rows > 36) rows = 36;
     return rows;

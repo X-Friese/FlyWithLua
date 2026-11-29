@@ -51,6 +51,7 @@ struct FWLWindowChromeConfig {
     bool showPopOut = true;
     bool showGlass = true;
     bool showZoom = true;
+    bool scaleWindowOnZoom = true;
 };
 
 namespace ChromeDetail {
@@ -158,8 +159,49 @@ inline void SaveWindowGeometryNow(const char* idPrefix, FWLWindowChromeState& st
     flywithlua::scu::UpdatePrefInIniFile(std::string(idPrefix) + "Rect", buf);
 }
 
-// Sleek vector clear-filter button (crisp circular badge with centered diagonal X,
-// Hand cursor when active, and TimedTooltip even when idle/inactive).
+// Filter text input with crisp visible border and smaller italic placeholder text when empty
+// (typed text renders in the caller's active regular font at full size).
+inline bool DrawFilterInputWithHint(
+    const char* id,
+    const char* hint,
+    char* buf,
+    size_t bufSize,
+    float width,
+    ImGuiInputTextFlags flags = 0,
+    ImGuiInputTextCallback callback = nullptr,
+    void* userData = nullptr,
+    ImFont* hintFont = nullptr)
+{
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.62f, 0.68f, 0.78f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.15f, 0.18f, 0.23f, 0.92f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.20f, 0.24f, 0.30f, 0.96f));
+    ImGui::SetNextItemWidth(width);
+    const bool result = ImGui::InputText(id, buf, bufSize, flags, callback, userData);
+    const ImVec2 rMin = ImGui::GetItemRectMin();
+    const ImVec2 rMax = ImGui::GetItemRectMax();
+    ImGui::PopStyleColor(3);
+
+    if (buf && buf[0] == '\0' && hint && hint[0] != '\0') {
+        ImFont* hf = hintFont;
+        if (!hf) hf = flywithlua::GetFontByName("Roboto-Italic-13");
+        if (!hf) hf = flywithlua::GetFontByName("Roboto-Regular-13");
+        if (hf) ImGui::PushFont(hf);
+        const float hfSize = ImGui::GetFontSize();
+        const ImGuiStyle& st = ImGui::GetStyle();
+        const ImVec2 clipMin(rMin.x + st.FramePadding.x, rMin.y + 1.0f);
+        const ImVec2 clipMax(rMax.x - st.FramePadding.x, rMax.y - 1.0f);
+        const float textY = std::floor(0.5f * (rMin.y + rMax.y - hfSize) + 0.5f);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->PushClipRect(clipMin, clipMax, true);
+        dl->AddText(ImGui::GetFont(), hfSize, ImVec2(clipMin.x, textY), IM_COL32(174, 185, 202, 185), hint);
+        dl->PopClipRect();
+        if (hf) ImGui::PopFont();
+    }
+    return result;
+}
+
+// Sleek vector clear-filter button (pixel-snapped circular badge with ImGee's crisp "cross"
+// vector icon, Hand cursor when active, and TimedTooltip even when idle/inactive).
 inline bool DrawClearFilterButton(
     const char* id,
     bool active,
@@ -173,19 +215,20 @@ inline bool DrawClearFilterButton(
     bool hovered = false;
 
     if (active) {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.27f, 0.33f, 0.72f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.68f, 0.24f, 0.24f, 0.90f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.27f, 0.33f, 0.78f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.68f, 0.24f, 0.24f, 0.92f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.54f, 0.16f, 0.16f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.62f, 0.68f, 0.78f, 0.85f));
         clicked = ImGui::ButtonLink(id, ImVec2(width, height));
         pMin = ImGui::GetItemRectMin();
         pMax = ImGui::GetItemRectMax();
         hovered = ImGui::IsItemHovered();
-        ImGui::PopStyleColor(3);
+        ImGui::PopStyleColor(4);
     } else {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.18f, 0.22f, 0.40f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.18f, 0.22f, 0.40f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.16f, 0.18f, 0.22f, 0.40f));
-        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.38f, 0.42f, 0.48f, 0.32f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.18f, 0.22f, 0.48f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.18f, 0.22f, 0.48f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.16f, 0.18f, 0.22f, 0.48f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.50f, 0.56f, 0.66f, 0.58f));
         ImGui::Button(id, ImVec2(width, height));
         pMin = ImGui::GetItemRectMin();
         pMax = ImGui::GetItemRectMax();
@@ -194,23 +237,24 @@ inline bool DrawClearFilterButton(
     }
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float cx = 0.5f * (pMin.x + pMax.x);
-    const float cy = 0.5f * (pMin.y + pMax.y);
-    const float r = std::min(pMax.x - pMin.x, pMax.y - pMin.y) * 0.31f;
-    const float xr = r * 0.52f;
+    // Snap center to exact pixel center (.5) so circle and ImGee cross align symmetrically
+    const float cx = std::floor(0.5f * (pMin.x + pMax.x)) + 0.5f;
+    const float cy = std::floor(0.5f * (pMin.y + pMax.y)) + 0.5f;
+    const float minDim = std::min(pMax.x - pMin.x, pMax.y - pMin.y);
+    const float r = std::max(5.0f, std::floor(minDim * 0.34f));
+    const float iconSz = std::round(r * 1.75f);
+    const ImVec2 iconPos(cx - iconSz * 0.5f, cy - iconSz * 0.5f);
 
     if (active) {
-        const ImU32 circleCol = hovered ? IM_COL32(255, 255, 255, 50) : IM_COL32(255, 255, 255, 28);
-        const ImU32 crossCol = hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(226, 232, 240, 235);
-        dl->AddCircleFilled(ImVec2(cx, cy), r, circleCol, 16);
-        dl->AddLine(ImVec2(cx - xr, cy - xr), ImVec2(cx + xr, cy + xr), crossCol, 1.5f);
-        dl->AddLine(ImVec2(cx + xr, cy - xr), ImVec2(cx - xr, cy + xr), crossCol, 1.5f);
+        const ImU32 circleCol = hovered ? IM_COL32(255, 255, 255, 52) : IM_COL32(255, 255, 255, 30);
+        const ImU32 crossCol = hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(230, 236, 244, 240);
+        dl->AddCircleFilled(ImVec2(cx, cy), r, circleCol, 28);
+        ImGui::DrawVectorIcon(dl, iconPos, iconSz, crossCol, "cross");
     } else {
-        const ImU32 ghostCircle = IM_COL32(180, 188, 200, 40);
-        const ImU32 ghostCross = IM_COL32(160, 168, 180, 95);
-        dl->AddCircle(ImVec2(cx, cy), r, ghostCircle, 16, 1.0f);
-        dl->AddLine(ImVec2(cx - xr, cy - xr), ImVec2(cx + xr, cy + xr), ghostCross, 1.2f);
-        dl->AddLine(ImVec2(cx + xr, cy - xr), ImVec2(cx - xr, cy + xr), ghostCross, 1.2f);
+        const ImU32 ghostCircle = IM_COL32(180, 190, 206, 62);
+        const ImU32 ghostCross = IM_COL32(168, 178, 194, 118);
+        dl->AddCircle(ImVec2(cx, cy), r, ghostCircle, 28, 1.0f);
+        ImGui::DrawVectorIcon(dl, iconPos, iconSz, ghostCross, "cross");
     }
 
     const char* tip = active ? activeTooltipMD : (idleTooltipMD ? idleTooltipMD : activeTooltipMD);
@@ -504,7 +548,7 @@ inline bool BeginWindowChromeBody(
                 ImGui::SameLine(0.0f, 3.0f);
                 ImGui::SetNextItemWidth(sliderW);
                 ImGui::MouseWheelSlider("##ChromeZoom", &newZoomPct, 75, 200, "%d%%", 0, 5.0f);
-                ImGui::TimedTooltip::TextMD("**Content Zoom (`75%%-200%%`)**\n\nScales the inner content area while keeping window chrome crisp at `100%%`. Saved automatically.");
+                ImGui::TimedTooltip::TextMD("**Content Zoom (`75%%-200%%`)**\n\nScales the inner content area (and resizes the window proportionally around it) while keeping chrome crisp at `100%%`. Saved automatically.");
 
                 ImGui::SameLine(0.0f, 3.0f);
                 ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
@@ -535,11 +579,16 @@ inline bool BeginWindowChromeBody(
                         : "**Reset Zoom to `100%%`**\n\nClick once to reset to `100%%`; click again to restore your previous zoom.");
 
                 if (newZoomPct != zoomPct) {
+                    const float oldZoom = state.contentZoom;
+                    const float newZoom = static_cast<float>(newZoomPct) / 100.0f;
                     if (newZoomPct != 100) {
-                        state.priorNonDefaultZoom = static_cast<float>(newZoomPct) / 100.0f;
+                        state.priorNonDefaultZoom = newZoom;
                         state.hasPriorZoom = true;
                     }
-                    state.contentZoom = static_cast<float>(newZoomPct) / 100.0f;
+                    state.contentZoom = newZoom;
+                    if (cfg.scaleWindowOnZoom && std::fabs(newZoom - oldZoom) > 0.001f) {
+                        wnd.ScaleWindowGeometry(oldZoom, newZoom);
+                    }
                     flywithlua::scu::UpdatePrefInIniFile(
                         std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
                 }
