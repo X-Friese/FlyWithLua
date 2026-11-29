@@ -1029,8 +1029,9 @@ protected:
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.52f, 0.12f, 1.0f));
             } else if (noQuarantine) {
                 std::snprintf(qtBtnLabel, sizeof(qtBtnLabel), "Quarantine: Off   ##QtMenuBtn");
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.36f, 0.28f, 0.90f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.45f, 0.35f, 0.95f));
+                // Muted caution yellow/amber: safety guard bypassed in Developer Mode
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.46f, 0.37f, 0.10f, 0.90f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.58f, 0.47f, 0.14f, 0.96f));
             } else {
                 std::snprintf(qtBtnLabel, sizeof(qtBtnLabel), "Quarantine: On   ##QtMenuBtn");
             }
@@ -1058,7 +1059,7 @@ protected:
             {
                 std::ostringstream tip;
                 tip << "**Script Quarantine Control**  "
-                    << (noQuarantine ? "<pill bg=#2D6A4F fg=#FFFFFF>OFF (Dev Mode)</pill>"
+                    << (noQuarantine ? "<badge=warning>OFF (Dev Mode)</badge>"
                                      : "<pill bg=#555B66 fg=#F0F2F5>ON (Auto)</pill>")
                     << "\n\nClick to toggle auto-quarantine (`DeveloperMode`) or return quarantined `.lua` files back to `Scripts/`.";
                 if (qtCount > 0) {
