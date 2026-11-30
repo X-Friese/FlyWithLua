@@ -22,12 +22,18 @@ void OnFlightLoopTick();
 // Open, close, or toggle the native C++ Developer Console & Lua REPL window.
 void OpenWindow();
 void OpenWindowAndFocusPrompt();
+void AppendLegacyEnterCodeNotice();
 void CloseWindow();
 void ToggleWindow();
 bool IsWindowOpen();
 
 // Syncs the Plugins -> FlyWithLua -> "Developer Console" menu checkmark.
 void SyncMenuCheckmark();
+
+// Called after ReadAllScriptFiles() completes so the Quarantine dropdown stays
+// immediately up to date regardless of whether reload came from menu, command,
+// or UI button.
+void OnScriptsReloaded();
 
 } // namespace devcon
 } // namespace flywithlua

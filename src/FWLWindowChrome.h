@@ -475,8 +475,10 @@ inline bool BeginWindowChromeBody(
         wnd.ClearWindowDragArea();
     }
 
-    // Inset inner body cleanly below Row 1 with balanced breathing room above Row 2 title
-    const float bodyStartY = showDragBar ? (topBarY + barItemH + 7.0f) : 6.0f;
+    // Inset inner body cleanly below Row 1 with 4px top headroom inside the
+    // borderless child so Row 2 badges (e.g. LUA RUNNING) never clip at y=0
+    // while keeping Row 2's visual vertical position unchanged.
+    const float bodyStartY = showDragBar ? (topBarY + barItemH + 3.0f) : 2.0f;
     ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
     const ImVec2 innerSize(
         std::max(120.0f, winW - padX * 2.0f),
@@ -487,6 +489,7 @@ inline bool BeginWindowChromeBody(
     ImGui::PopStyleColor();
 
     if (open) {
+        ImGui::SetCursorPosY(4.0f);
         ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
 
         // --------------------------------------------------------------------

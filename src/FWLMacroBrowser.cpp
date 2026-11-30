@@ -23,14 +23,11 @@
 
 namespace flywithlua {
 
-extern int first_pass;
-
 namespace macrobrowser {
 namespace {
 
 int gPendingTriggerIndex = -1;
 bool gPendingRebuildMenus = false;
-bool gPendingReloadScripts = false;
 int gLastMainMonitorBoxelH = 0;
 double gLastMonitorCheckTime = -100.0;
 char gPersistedSearchBuf[128] = {};
@@ -527,7 +524,7 @@ protected:
         }
         if (ImGui::ButtonLink("Dev Console")) {
             mLastClickedMacroIndex = -1;
-            flywithlua::devcon::ToggleWindow();
+            flywithlua::EnqueueFollowupCommand(flywithlua::MyToggleDevConsoleCommand);
         }
         if (devConOpen) {
             ImGui::PopStyleColor(3);
@@ -540,7 +537,7 @@ protected:
         ImGui::SameLine(0.0f, btnGap);
         if (ImGui::ButtonLink("Reload Scripts")) {
             mLastClickedMacroIndex = -1;
-            gPendingReloadScripts = true;
+            flywithlua::EnqueueFollowupCommand(flywithlua::MyReloadScriptsCommand);
         }
         ImGui::TimedTooltip::TextMD("Reload all Lua scripts and refresh the macro list.");
         ImGui::PopStyleVar();
@@ -585,7 +582,6 @@ std::shared_ptr<FWLMacroBrowserWindow> gBrowserWindow;
 void OnPluginEnable() {
     gPendingTriggerIndex = -1;
     gPendingRebuildMenus = false;
-    gPendingReloadScripts = false;
     gLastMainMonitorBoxelH = 0;
     gLastMonitorCheckTime = -100.0;
 }
@@ -649,13 +645,6 @@ void OnFlightLoopTick() {
             }
             gLastMainMonitorBoxelH = curBoxelH;
         }
-    }
-
-    if (gPendingReloadScripts) {
-        gPendingReloadScripts = false;
-        flywithlua::logMsg(logToDevCon, "FlyWithLua: User forced a script reload from Macros Browser.");
-        flywithlua::first_pass = 0;
-        flywithlua::ReadAllScriptFiles();
     }
 
     if (gPendingRebuildMenus) {

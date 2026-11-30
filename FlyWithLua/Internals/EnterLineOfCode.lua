@@ -6,10 +6,13 @@
 
 create_command(
     "FlyWithLua/debugging/enter_code",
-    "Open FlyWithLua Developer Console (protected Lua prompt)",
-    'command_once("FlyWithLua/dev_console/open_prompt")',
+    "enter some Lua code",
+    'command_once("FlyWithLua/dev_console/open_prompt"); if _fwl_legacy_enter_code_notice then _fwl_legacy_enter_code_notice() end',
     "",
     ""
 )
 
-add_macro("Enter a line of code", 'command_once("FlyWithLua/dev_console/open_prompt")')
+add_macro(
+    "Enter a line of code",
+    'command_once("FlyWithLua/dev_console/open_prompt"); if _fwl_legacy_enter_code_notice then _fwl_legacy_enter_code_notice() end'
+)

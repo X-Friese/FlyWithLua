@@ -36,7 +36,6 @@ namespace flywithlua {
 extern int DevModeCheckedPosition;
 extern int DevConsoleCheckedPosition;
 extern int dev_console_auto_open_on_error;
-extern int first_pass;
 extern bool ReadAllQuarantinedScriptFiles();
 
 namespace devcon {
@@ -142,7 +141,6 @@ struct LogEntry {
 
 enum class PendingAction {
     None = 0,
-    ReloadScripts,
     ReturnQuarantined,
     WriteDebugFile,
     StopLua,
@@ -710,10 +708,7 @@ void ExecuteReplCommand(const std::string& rawCmd) {
         return;
     }
     if (cmd == ":reload") {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua: User forced a script reload from Developer Console.");
-        flywithlua::first_pass = 0;
-        flywithlua::ReadAllScriptFiles();
-        RefreshQuarantinedFiles(true);
+        XPLMCommandOnce(flywithlua::MyReloadScriptsCommand);
         return;
     }
     if (cmd == ":qt") {
@@ -968,7 +963,7 @@ protected:
                         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.46f, 0.72f, 1.0f, 0.85f));
                     }
                     if (ImGui::ButtonLink("Macros##DevConOpenMacros")) {
-                        flywithlua::macrobrowser::ToggleWindow();
+                        flywithlua::EnqueueFollowupCommand(flywithlua::MyToggleMacroBrowserCommand);
                     }
                     if (macrosOpen) {
                         ImGui::PopStyleColor(3);
@@ -1013,7 +1008,7 @@ protected:
         // TOOLBAR ROW 1: Engine/Quarantine actions (left) + Filter box (right-aligned)
         // --------------------------------------------------------------------
         if (ImGui::ButtonLink("Reload Scripts")) {
-            gPendingAction = PendingAction::ReloadScripts;
+            flywithlua::EnqueueFollowupCommand(flywithlua::MyReloadScriptsCommand);
         }
         ImGui::TimedTooltip::TextMD("**Reload All Lua Scripts**\n\nRestarts the Lua VM and reloads every script in `Scripts/`. Safe to click even when Lua is halted.");
 
@@ -1931,6 +1926,12 @@ void OpenWindow() {
 
 void OpenWindowAndFocusPrompt() {
     OpenWindow();
+    if (gConsoleWindow) {
+        gConsoleWindow->FocusPromptOnNextFrame();
+    }
+}
+
+void AppendLegacyEnterCodeNotice() {
     // Explain the redirect from legacy "Enter a line of code" directly in the console viewport
     // (injected as Console I/O so it is never hidden by the Info filter and never pollutes Log.txt)
     AppendEntryInternal("---", LogSeverity::ReplOutput, false);
@@ -1944,9 +1945,6 @@ void OpenWindowAndFocusPrompt() {
         "You can open this window with a keyboard shortcut or via the plugin menu, Plugins > FlyWithLua > Developer Console!",
         LogSeverity::ReplOutput, false);
     AppendEntryInternal("---", LogSeverity::ReplOutput, false);
-    if (gConsoleWindow) {
-        gConsoleWindow->FocusPromptOnNextFrame();
-    }
 }
 
 void CloseWindow() {
@@ -2002,12 +2000,6 @@ void OnFlightLoopTick() {
         PendingAction act = gPendingAction;
         gPendingAction = PendingAction::None;
         switch (act) {
-            case PendingAction::ReloadScripts:
-                flywithlua::logMsg(logToDevCon, "FlyWithLua: User forced a script reload from Developer Console.");
-                flywithlua::first_pass = 0;
-                flywithlua::ReadAllScriptFiles();
-                RefreshQuarantinedFiles(true);
-                break;
             case PendingAction::ReturnQuarantined:
                 flywithlua::ReadAllQuarantinedScriptFiles();
                 RefreshQuarantinedFiles(true);
@@ -2049,6 +2041,10 @@ void OnFlightLoopTick() {
     }
 
     SyncMenuCheckmark();
+}
+
+void OnScriptsReloaded() {
+    RefreshQuarantinedFiles(true);
 }
 
 } // namespace devcon

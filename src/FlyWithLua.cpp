@@ -2,7 +2,7 @@
 //  FlyWithLua Plugin for X-Plane 12
 // ----------------------------------
 
-#define PLUGIN_VERSION_NO "2.8.24"
+#define PLUGIN_VERSION_NO "2.8.24.1"
 #define PLUGIN_VERSION_BUILD __DATE__ " " __TIME__
 #define PLUGIN_VERSION PLUGIN_VERSION_NO " build " PLUGIN_VERSION_BUILD
 
@@ -193,6 +193,7 @@
  *  v2.8.23.1 [fixed] Fix CTD (EXC_BAD_ACCESS) when opening LuiGee UX Guide or creating an ImGui window from inside an active Lua ImGui callback; sync ImgWindow v2.5.0 final tag
  *  v2.8.23.2 [fixed] Rename SkunkCrafts channels to Stable/Latest (avoiding legacy SGES beta.cfg collisions), add pure-v3 SCU fallback, and stamp version into packaged ZIP skunkcrafts_updater.cfg
  *  v2.8.24 [Added]   Native C++ Developer Console (live filtered log, protected lua_pcall REPL, DataRef inspection, Quarantine dropdown), Searchable Macros Browser & bottom-horizon legacy menu pagination, ImgWindow v2.5.1 + ImGee v1.5.4 LuiGee parity, CockpitNotes v1.1.1, and SCU channel scanning fixes
+ *  v2.8.24.1 [fixed] Route Reload Scripts / Macros / Dev Console UI buttons through XPLMCommandOnce at top of flight loop (fixing jjjLib1 panel reload order), log script:line on runtime Lua & C-binding DataRef errors, fix Disable->Enable exit script error, and fix 1-2px LUA RUNNING badge clip
  *
  *  Markus (Teddii):
  *  v2.1.20 [changed] bug fixed in Luahid_open() and Luahid_open_path(), setting last HID device index back if no device was found
@@ -297,6 +298,7 @@
 #include <vector>
 #include <algorithm>
 #include <filesystem>
+#include <thread>
 #include <sol.hpp>
 #include "XSBComDefs.h"
 #include "FloatingWindows/FWLIntegration.h"
@@ -445,6 +447,7 @@ struct DataRefTableStructure
 {
     char           DataRefName[NORMALSTRING];
     char           LuaVariable[NORMALSTRING];
+    char           DefinedAt[NORMALSTRING];
     bool           IsReadOnly;
     XPLMDataRef    DataRefId;
     int            Index;
@@ -581,6 +584,7 @@ void EraseDataRefTable()
         dataref.DataRefTypeId = xplmType_Unknown;
         dataref.Index         = 0;
         strcpy(dataref.LuaVariable, "");
+        strcpy(dataref.DefinedAt, "");
     }
     DataRefTableLastElement = -1;
 
@@ -985,6 +989,30 @@ XPLMCommandRef MyToggleDevConsoleCommand = nullptr;
 XPLMCommandRef MyOpenDevConsolePromptCommand = nullptr;
 XPLMCommandRef MyToggleMacroBrowserCommand = nullptr;
 
+// Deferred command slot (ABC pattern) drained at the top of MyEveryFrameLoopCallback
+// so ImGui buttons always trigger canonical X-Plane commands outside draw callbacks
+// and before DO_EVERY_FRAME_CHUNK executes.
+XPLMCommandRef gFollowupCommand = nullptr;
+void EnqueueFollowupCommand(XPLMCommandRef cmd)
+{
+    gFollowupCommand = cmd;
+}
+
+// Tracks whether the current FWLLua state has had core C functions registered
+// (false on initial startup and right after XPluginDisable() -> XPluginEnable()).
+bool gLuaStateInitialized = false;
+
+// Set true at the end of ReadAllScriptFiles() and cleared only on a *subsequent*
+// MyEveryFrameLoopCallback tick (after X-Plane advances per-frame clocks such as
+// sim/network/misc/network_time_sec and runs DO_EVERY_FRAME_CHUNK). Prevents
+// jjjLib1 panels from seeing frameSec == 0 on the same frame as an in-flight-loop
+// reload and shutting themselves off permanently.
+bool gReloadNeedsNextFlightLoop = false;
+
+// X-Plane main thread ID captured in XPluginStart/XPluginEnable so logMsg() never
+// touches FWLLua from background worker threads (e.g. async update checks).
+std::thread::id gMainThreadId;
+
 int MyReloadScriptsCommandHandler(XPLMCommandRef inCommand,
                                   XPLMCommandPhase inPhase,
                                   void* inRefcon);
@@ -1008,6 +1036,75 @@ void ResetLuaEngine();
 bool RunLuaString(const std::string& LuaCommandString);
 
 bool ReadScriptFile(const char* FileNameToRead, bool isSubfolder = false);
+
+// Log the Lua error message (including filename:line when provided by Lua) from the
+// top of FWLLua's stack without popping it, so DebugLua() stack dumps stay intact.
+static void LogTopLuaError()
+{
+    if (FWLLua != nullptr && lua_gettop(FWLLua) > 0 && lua_isstring(FWLLua, -1))
+    {
+        const char* luaErr = lua_tostring(FWLLua, -1);
+        if (luaErr != nullptr && luaErr[0] != '\0')
+        {
+            logMsg(logToDevCon, std::string("FlyWithLua Error: ").append(luaErr));
+        }
+    }
+}
+
+// Returns the active Lua caller's Scripts-relative (or plugin-relative) "script.lua:<line>",
+// skipping internal FlyWithLua.ini wrapper frames (e.g. dataref_table()). Returns empty
+// string if not on the X-Plane main thread or if no Lua call frame is active.
+static std::string GetCurrentLuaCallSite()
+{
+    if (FWLLua == nullptr || !gLuaStateInitialized ||
+        std::this_thread::get_id() != gMainThreadId)
+    {
+        return {};
+    }
+    lua_Debug ar{};
+    std::string fallbackLoc;
+    for (int level = 0; level < 8; ++level)
+    {
+        if (!lua_getstack(FWLLua, level, &ar))
+        {
+            break;
+        }
+        if (lua_getinfo(FWLLua, "Sl", &ar) && ar.currentline > 0)
+        {
+            const char* src = (ar.source != nullptr && ar.source[0] == '@')
+                                  ? (ar.source + 1)
+                                  : ar.short_src;
+            if (src != nullptr && src[0] != '\0')
+            {
+                std::string srcStr(src);
+                std::string displaySrc = srcStr;
+                if (!scriptDir.empty() && displaySrc.size() > scriptDir.size() + 1 &&
+                    displaySrc.compare(0, scriptDir.size(), scriptDir) == 0 &&
+                    (displaySrc[scriptDir.size()] == '/' || displaySrc[scriptDir.size()] == '\\'))
+                {
+                    displaySrc.erase(0, scriptDir.size() + 1);
+                }
+                else if (!pluginMainDir.empty() && displaySrc.size() > pluginMainDir.size() + 1 &&
+                         displaySrc.compare(0, pluginMainDir.size(), pluginMainDir) == 0 &&
+                         (displaySrc[pluginMainDir.size()] == '/' || displaySrc[pluginMainDir.size()] == '\\'))
+                {
+                    displaySrc.erase(0, pluginMainDir.size() + 1);
+                }
+                std::string loc = displaySrc + ":" + std::to_string(ar.currentline);
+                if (fallbackLoc.empty())
+                {
+                    fallbackLoc = loc;
+                }
+                if (srcStr.find("Internals/FlyWithLua.ini") == std::string::npos &&
+                    srcStr.find("Internals\\FlyWithLua.ini") == std::string::npos)
+                {
+                    return loc;
+                }
+            }
+        }
+    }
+    return fallbackLoc;
+}
 bool ReadQtScriptFile(const char* QtFileNameToRead);
 
 bool RunLuaChunk(const char* ChunkName);
@@ -1299,18 +1396,30 @@ int FWLCommandCallback(
     lua_setglobal(FWLLua, "COMMAND_PROCESSING");
     if (inPhase == xplm_CommandBegin)
     {
-        if (!CommandTable[CommandNumber].BeginCommand.empty())
-            luaL_dostring(FWLLua, CommandTable[CommandNumber].BeginCommand.c_str());
+        if (!CommandTable[CommandNumber].BeginCommand.empty() &&
+            luaL_dostring(FWLLua, CommandTable[CommandNumber].BeginCommand.c_str()) != 0)
+        {
+            LogTopLuaError();
+            lua_pop(FWLLua, 1);
+        }
     }
     if (inPhase == xplm_CommandContinue)
     {
-        if (!CommandTable[CommandNumber].ContinueCommand.empty())
-            luaL_dostring(FWLLua, CommandTable[CommandNumber].ContinueCommand.c_str());
+        if (!CommandTable[CommandNumber].ContinueCommand.empty() &&
+            luaL_dostring(FWLLua, CommandTable[CommandNumber].ContinueCommand.c_str()) != 0)
+        {
+            LogTopLuaError();
+            lua_pop(FWLLua, 1);
+        }
     }
     if (inPhase == xplm_CommandEnd)
     {
-        if (!CommandTable[CommandNumber].EndCommand.empty())
-            luaL_dostring(FWLLua, CommandTable[CommandNumber].EndCommand.c_str());
+        if (!CommandTable[CommandNumber].EndCommand.empty() &&
+            luaL_dostring(FWLLua, CommandTable[CommandNumber].EndCommand.c_str()) != 0)
+        {
+            LogTopLuaError();
+            lua_pop(FWLLua, 1);
+        }
     }
     CopyDataRefsToXPlane();
     lua_getglobal(FWLLua, "COMMAND_PROCESSING");
@@ -1346,6 +1455,14 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
         // Legacy red "Lua stopped!" and green GLUT windscreen stack smear removed:
         // halt diagnostics & recovery controls are now presented cleanly in the
         // native FlyWithLua Developer Console window.
+        return 1;
+    }
+
+    // Defer the very first do_every_draw() after a script reload until a subsequent
+    // flight-loop tick has run (guaranteeing X-Plane advanced per-frame clocks and
+    // DO_EVERY_FRAME_CHUNK ran at least once for the newly loaded scripts).
+    if (gReloadNeedsNextFlightLoop)
+    {
         return 1;
     }
 
@@ -1400,6 +1517,7 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
         lua_getglobal(FWLLua, "DO_EVERY_DRAW_CHUNK");
         if (lua_pcall(FWLLua, 0, LUA_MULTRET, 0))
         {
+            LogTopLuaError();
             logMsg(logToDevCon, "FlyWithLua Error: Can't execute window draw callback chunk.");
             LuaIsRunning = false;
         }
@@ -3350,6 +3468,7 @@ bool StoreLuaChunk(const std::string& LuaCommandString, const char* ChunkName)
     if (!LuaIsRunning) return false;
     if (luaL_loadstring(FWLLua, LuaCommandString.c_str()))
     {
+        LogTopLuaError();
         logMsg(logToDevCon, std::string(
                 "FlyWithLua Error: Can't store command string into a Lua chunk. The string should be stored into: ").append(
                 ChunkName));
@@ -4270,6 +4389,8 @@ static int LuaDataRef(lua_State* L)
         }
     }
 
+    const std::string callSite = GetCurrentLuaCallSite();
+
     // Did we already know the DataRef?
     if (DataRefTableLastElement >= 0)
     {
@@ -4277,11 +4398,21 @@ static int LuaDataRef(lua_State* L)
         {
             if ((strcmp(DataRefTable[i].DataRefName, DataRefWanted) == 0) && (DataRefTable[i].Index == IndexWanted))
             {
-                logMsg(logToDevCon, std::string("FlyWithLua Info: The DataRef \"") + DataRefWanted +
-                                    std::string("\" is already handled in variable \"") + DataRefTable[i].LuaVariable +
-                                    std::string("\", you want to use it with \"") + VariableWanted + "\".");
+                std::string dupMsg = std::string("FlyWithLua Info: The DataRef \"") + DataRefWanted +
+                                     std::string("\" is already handled in variable \"") + DataRefTable[i].LuaVariable + "\"";
+                if (DataRefTable[i].DefinedAt[0] != '\0')
+                {
+                    dupMsg += std::string(" (") + DataRefTable[i].DefinedAt + ")";
+                }
+                dupMsg += std::string(", you want to use it with \"") + VariableWanted + "\"";
+                if (!callSite.empty())
+                {
+                    dupMsg += " (" + callSite + ")";
+                }
+                dupMsg += ".";
+                logMsg(logToDevCon, dupMsg);
                 logMsg(logToDevCon,
-                       "FlyWithLua Info: As long as only one variable wants writable access to the DataRef, it is okay (but you loose performance).");
+                       "FlyWithLua Info: As long as only one variable wants writable access to the DataRef, it is okay (but you lose performance).");
                 if (ReadOnlyWanted == 0 && !DataRefTable[i].IsReadOnly)
                 {
                     logMsg(logToDevCon, std::string("FlyWithLua Error: The variable \"").append(VariableWanted).append(
@@ -4336,6 +4467,9 @@ static int LuaDataRef(lua_State* L)
                 sizeof(DataRefTable[DataRefTableLastElement].DataRefName));
         strncpy(DataRefTable[DataRefTableLastElement].LuaVariable, VariableWanted,
                 sizeof(DataRefTable[DataRefTableLastElement].LuaVariable));
+        snprintf(DataRefTable[DataRefTableLastElement].DefinedAt,
+                 sizeof(DataRefTable[DataRefTableLastElement].DefinedAt),
+                 "%s", callSite.c_str());
     }
 
     PushDataRefToLuaVariable(VariableWanted, DataRefIdWanted, DataRefTypeIdWanted, IndexWanted);
@@ -6708,8 +6842,15 @@ void RegisterEmbeddedModules(lua_State* L)
     }
 }
 
+static int LuaDevConLegacyEnterCodeNotice(lua_State* /*L*/)
+{
+    devcon::AppendLegacyEnterCodeNotice();
+    return 0;
+}
+
 void RegisterCoreCFunctionsToLua(lua_State* L)
 {
+    lua_register(L, "_fwl_legacy_enter_code_notice", LuaDevConLegacyEnterCodeNotice);
     lua_register(L, "XSBSpeakString", LuaXSBSpeakString);
     lua_register(L, "XSBShowFlightplan", LuaXSBShowFlightplan);
     lua_register(L, "XSBSendFlightplan", LuaXSBSendFlightplan);
@@ -7201,6 +7342,7 @@ bool RunLuaString(const std::string& LuaCommandString)
     CopyDataRefsToLua();
     if (luaL_dostring(FWLLua, LuaCommandString.c_str()))
     {
+        LogTopLuaError();
         logMsg(logToDevCon, "FlyWithLua Error: Can't execute command string. The string who failed is:");
         logMsg(logToDevCon, LuaCommandString);
         LuaIsRunning = false;
@@ -7221,6 +7363,7 @@ bool RunLuaChunk(const char* ChunkName)
     }
     if (lua_pcall(FWLLua, 0, LUA_MULTRET, 0))
     {
+        LogTopLuaError();
         logMsg(logToDevCon,
                std::string("FlyWithLua Error: Can't execute Lua chunk. The chunk who failed is: ").append(ChunkName));
         LuaIsRunning = false;
@@ -7232,6 +7375,8 @@ bool RunLuaChunk(const char* ChunkName)
 
 void ResetLuaEngine()
 {
+    const bool hadInitializedLuaState = gLuaStateInitialized;
+
     // define some DataRefs
     gXSBMetarStringXDataRef = XPLMFindDataRef(XSB_WEATHER_METAR);
     gXSBTextMessageXDataRef = XPLMFindDataRef(XSB_TEXT_MESSAGE);
@@ -7240,13 +7385,17 @@ void ResetLuaEngine()
     gXSBTextUseXDataRef     = XPLMFindDataRef(XSB_TEXT_USE);
 
 
-    // run through the exit script
-    if ((LuaResetCount > 0) && !ReadScriptFile("Resources/plugins/FlyWithLua/Internals/FlyWithLua.exit"))
+    // Run the exit script only when tearing down a previously initialized Lua state
+    // (skip on cold start and right after XPluginDisable() -> XPluginEnable(), where
+    // XPluginDisable() already ran FlyWithLua.exit and FWLLua is an empty state).
+    if ((LuaResetCount > 0) && hadInitializedLuaState &&
+        !ReadScriptFile("Resources/plugins/FlyWithLua/Internals/FlyWithLua.exit"))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Unable to load exit file.");
     }
 
     LuaIsRunning = false;
+    gLuaStateInitialized = false;
 
     // killing all commands
     if (CommandTableLastElement > -1)
@@ -7344,13 +7493,16 @@ void ResetLuaEngine()
     RegisterEmbeddedModules(FWLLua);
 
     RegisterCoreCFunctionsToLua(FWLLua);
+    gLuaStateInitialized = true;
 
 
     // functions for fmod
     fmodint::RegisterFmodFunctionsToLua(FWLLua);
 
-    // Mid-flight font atlas rebuild on script reload (ABC pattern)
-    if (LuaResetCount > 0)
+    // Mid-flight font atlas rebuild on script reload (ABC pattern).
+    // Skip right after XPluginEnable() (hadInitializedLuaState == false), which just
+    // called ReadPrefFile() + InitializeImGui() cleanly.
+    if (LuaResetCount > 0 && hadInitializedLuaState)
     {
         const bool reopenDevCon = devcon::IsWindowOpen();
         const bool reopenMacroBrowser = macrobrowser::IsWindowOpen();
@@ -7607,14 +7759,7 @@ bool ReadScriptFile(const char* FileNameToRead, bool isSubfolder)
 
     if (loadResult != 0)
     {
-        if (lua_gettop(FWLLua) > 0 && lua_isstring(FWLLua, -1))
-        {
-            const char* luaErr = lua_tostring(FWLLua, -1);
-            if (luaErr && luaErr[0] != '\0')
-            {
-                logMsg(logToDevCon, std::string("FlyWithLua Error: ").append(luaErr));
-            }
-        }
+        LogTopLuaError();
         logMsg(logToDevCon,
                std::string("FlyWithLua Error: Can't execute script file: ").append(FileNameToRead));
         return false;
@@ -8155,6 +8300,8 @@ bool ReadAllScriptFiles()
     }
 
     RebuildAllMacroMenus();
+    devcon::OnScriptsReloaded();
+    gReloadNeedsNextFlightLoop = true;
 
     return true; // snagar
 }
@@ -8271,6 +8418,7 @@ PLUGIN_API int XPluginStart(
         char* outSig,
         char* outDesc)
 {
+    gMainThreadId = std::this_thread::get_id();
     // int    i;
 
 
@@ -8362,7 +8510,11 @@ PLUGIN_API void XPluginDisable(void)
 
     // close Lua
     LuaIsRunning = false;
+    gLuaStateInitialized = false;
+    gReloadNeedsNextFlightLoop = false;
+    gFollowupCommand = nullptr;
     lua_close(FWLLua);
+    FWLLua = nullptr;
 
     // Tear down the shared ImGui font atlas. All floating windows are closed first (see above and
     // TeardownImGui() Step 0), and Lua is gone, so nothing can draw against the dead atlas.
@@ -8477,6 +8629,7 @@ PLUGIN_API void XPluginDisable(void)
 
 PLUGIN_API int XPluginEnable(void)
 {
+    gMainThreadId = std::this_thread::get_id();
     // init screen size
     XPLMGetScreenSize(&LAST_SCREEN_WIDTH, &LAST_SCREEN_HIGHT);
 
@@ -8606,6 +8759,9 @@ PLUGIN_API int XPluginEnable(void)
 
     // Starting the Lua engine
     /* use the default allocator. */
+    gFollowupCommand = nullptr;
+    gLuaStateInitialized = false;
+    gReloadNeedsNextFlightLoop = false;
     FWLLua = luaL_newstate();
     sol::set_default_state(FWLLua);
 
@@ -9227,6 +9383,20 @@ float MyEveryFrameLoopCallback(
         int /*inCounter*/,
         void* /*inRefcon*/)
 {
+    // Drain any deferred UI command / tick actions BEFORE DO_EVERY_FRAME_CHUNK runs so
+    // newly reloaded scripts always execute their first do_every_frame() before their
+    // first do_every_draw() (matching Plugins-menu command dispatch timing).
+    const int resetsBeforeTick = LuaResetCount;
+    if (gFollowupCommand != nullptr)
+    {
+        XPLMCommandRef cmd = gFollowupCommand;
+        gFollowupCommand = nullptr;
+        XPLMCommandOnce(cmd);
+    }
+    devcon::OnFlightLoopTick();
+    macrobrowser::OnFlightLoopTick();
+    const bool reloadedDuringThisTick = (LuaResetCount != resetsBeforeTick);
+
     // get time before execution
     clock_t time_start = clock();
 
@@ -9239,6 +9409,11 @@ float MyEveryFrameLoopCallback(
     {
         // execute the Lua code
         RunLuaChunk("DO_EVERY_FRAME_CHUNK");
+    }
+
+    if (!reloadedDuringThisTick)
+    {
+        gReloadNeedsNextFlightLoop = false;
     }
 
     // do the new metar command string?
@@ -9265,8 +9440,6 @@ float MyEveryFrameLoopCallback(
         lua_setglobal(FWLLua, "LUA_MEMORY_USAGE_KB");
     }
 
-    devcon::OnFlightLoopTick();
-    macrobrowser::OnFlightLoopTick();
     FlushDirtyMacroMenus();
 
     return -1;  // -1 will set callback to every frame
@@ -9437,6 +9610,20 @@ void FlyWithLuaMenuHandler(void* /*mRef*/, void* iRef)
 /*  extended with logType by Tedii */
 void logMsg(ELogType logType, std::string message)
 {
+    // When a FlyWithLua C binding logs a "FlyWithLua Error:" or "FlyWithLua Warning:"
+    // directly during an active Lua call on the X-Plane main thread, append the calling
+    // Lua script name and line number so Log.txt and Developer Console pinpoint the
+    // exact line without changing return/quarantine semantics.
+    if (message.rfind("FlyWithLua Error:", 0) == 0 ||
+        message.rfind("FlyWithLua Warning:", 0) == 0)
+    {
+        const std::string finalLoc = GetCurrentLuaCallSite();
+        if (!finalLoc.empty() && message.find(finalLoc) == std::string::npos)
+        {
+            message += " (" + finalLoc + ")";
+        }
+    }
+
     std::string out = message + "\n";
 
     //if XSquawkBox not connected / not installed fall back to DevCon
