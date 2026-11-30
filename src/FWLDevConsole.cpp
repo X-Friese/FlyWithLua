@@ -1926,6 +1926,12 @@ void OpenWindow() {
 
 void OpenWindowAndFocusPrompt() {
     OpenWindow();
+    if (gConsoleWindow) {
+        gConsoleWindow->FocusPromptOnNextFrame();
+    }
+}
+
+void AppendLegacyEnterCodeNotice() {
     // Explain the redirect from legacy "Enter a line of code" directly in the console viewport
     // (injected as Console I/O so it is never hidden by the Info filter and never pollutes Log.txt)
     AppendEntryInternal("---", LogSeverity::ReplOutput, false);
@@ -1939,9 +1945,6 @@ void OpenWindowAndFocusPrompt() {
         "You can open this window with a keyboard shortcut or via the plugin menu, Plugins > FlyWithLua > Developer Console!",
         LogSeverity::ReplOutput, false);
     AppendEntryInternal("---", LogSeverity::ReplOutput, false);
-    if (gConsoleWindow) {
-        gConsoleWindow->FocusPromptOnNextFrame();
-    }
 }
 
 void CloseWindow() {

@@ -1000,6 +1000,13 @@ void EnqueueFollowupCommand(XPLMCommandRef cmd)
 // (false on initial startup and right after XPluginDisable() -> XPluginEnable()).
 bool gLuaStateInitialized = false;
 
+// Set true at the end of ReadAllScriptFiles() and cleared only on a *subsequent*
+// MyEveryFrameLoopCallback tick (after X-Plane advances per-frame clocks such as
+// sim/network/misc/network_time_sec and runs DO_EVERY_FRAME_CHUNK). Prevents
+// jjjLib1 panels from seeing frameSec == 0 on the same frame as an in-flight-loop
+// reload and shutting themselves off permanently.
+bool gReloadNeedsNextFlightLoop = false;
+
 // X-Plane main thread ID captured in XPluginStart/XPluginEnable so logMsg() never
 // touches FWLLua from background worker threads (e.g. async update checks).
 std::thread::id gMainThreadId;
@@ -1391,6 +1398,14 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
         // Legacy red "Lua stopped!" and green GLUT windscreen stack smear removed:
         // halt diagnostics & recovery controls are now presented cleanly in the
         // native FlyWithLua Developer Console window.
+        return 1;
+    }
+
+    // Defer the very first do_every_draw() after a script reload until a subsequent
+    // flight-loop tick has run (guaranteeing X-Plane advanced per-frame clocks and
+    // DO_EVERY_FRAME_CHUNK ran at least once for the newly loaded scripts).
+    if (gReloadNeedsNextFlightLoop)
+    {
         return 1;
     }
 
@@ -6755,8 +6770,15 @@ void RegisterEmbeddedModules(lua_State* L)
     }
 }
 
+static int LuaDevConLegacyEnterCodeNotice(lua_State* /*L*/)
+{
+    devcon::AppendLegacyEnterCodeNotice();
+    return 0;
+}
+
 void RegisterCoreCFunctionsToLua(lua_State* L)
 {
+    lua_register(L, "_fwl_legacy_enter_code_notice", LuaDevConLegacyEnterCodeNotice);
     lua_register(L, "XSBSpeakString", LuaXSBSpeakString);
     lua_register(L, "XSBShowFlightplan", LuaXSBShowFlightplan);
     lua_register(L, "XSBSendFlightplan", LuaXSBSendFlightplan);
@@ -8207,6 +8229,7 @@ bool ReadAllScriptFiles()
 
     RebuildAllMacroMenus();
     devcon::OnScriptsReloaded();
+    gReloadNeedsNextFlightLoop = true;
 
     return true; // snagar
 }
@@ -8416,6 +8439,7 @@ PLUGIN_API void XPluginDisable(void)
     // close Lua
     LuaIsRunning = false;
     gLuaStateInitialized = false;
+    gReloadNeedsNextFlightLoop = false;
     gFollowupCommand = nullptr;
     lua_close(FWLLua);
     FWLLua = nullptr;
@@ -8665,6 +8689,7 @@ PLUGIN_API int XPluginEnable(void)
     /* use the default allocator. */
     gFollowupCommand = nullptr;
     gLuaStateInitialized = false;
+    gReloadNeedsNextFlightLoop = false;
     FWLLua = luaL_newstate();
     sol::set_default_state(FWLLua);
 
@@ -9289,6 +9314,7 @@ float MyEveryFrameLoopCallback(
     // Drain any deferred UI command / tick actions BEFORE DO_EVERY_FRAME_CHUNK runs so
     // newly reloaded scripts always execute their first do_every_frame() before their
     // first do_every_draw() (matching Plugins-menu command dispatch timing).
+    const int resetsBeforeTick = LuaResetCount;
     if (gFollowupCommand != nullptr)
     {
         XPLMCommandRef cmd = gFollowupCommand;
@@ -9297,6 +9323,7 @@ float MyEveryFrameLoopCallback(
     }
     devcon::OnFlightLoopTick();
     macrobrowser::OnFlightLoopTick();
+    const bool reloadedDuringThisTick = (LuaResetCount != resetsBeforeTick);
 
     // get time before execution
     clock_t time_start = clock();
@@ -9310,6 +9337,11 @@ float MyEveryFrameLoopCallback(
     {
         // execute the Lua code
         RunLuaChunk("DO_EVERY_FRAME_CHUNK");
+    }
+
+    if (!reloadedDuringThisTick)
+    {
+        gReloadNeedsNextFlightLoop = false;
     }
 
     // do the new metar command string?
