@@ -4343,7 +4343,7 @@ static int LuaDataRef(lua_State* L)
                                     std::string("\" is already handled in variable \"") + DataRefTable[i].LuaVariable +
                                     std::string("\", you want to use it with \"") + VariableWanted + "\".");
                 logMsg(logToDevCon,
-                       "FlyWithLua Info: As long as only one variable wants writable access to the DataRef, it is okay (but you loose performance).");
+                       "FlyWithLua Info: As long as only one variable wants writable access to the DataRef, it is okay (but you lose performance).");
                 if (ReadOnlyWanted == 0 && !DataRefTable[i].IsReadOnly)
                 {
                     logMsg(logToDevCon, std::string("FlyWithLua Error: The variable \"").append(VariableWanted).append(
@@ -9544,7 +9544,8 @@ void logMsg(ELogType logType, std::string message)
     // pinpoint the exact line without changing return/quarantine semantics.
     if (FWLLua != nullptr && gLuaStateInitialized &&
         std::this_thread::get_id() == gMainThreadId &&
-        message.rfind("FlyWithLua Error:", 0) == 0)
+        (message.rfind("FlyWithLua Error:", 0) == 0 ||
+         message.rfind("FlyWithLua Warning:", 0) == 0))
     {
         lua_Debug ar{};
         std::string fallbackLoc;
