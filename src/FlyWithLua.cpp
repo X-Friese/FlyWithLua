@@ -9563,7 +9563,23 @@ void logMsg(ELogType logType, std::string message)
                 if (src != nullptr && src[0] != '\0')
                 {
                     std::string srcStr(src);
-                    std::string loc = srcStr + ":" + std::to_string(ar.currentline);
+                    // Shorten FlyWithLua Scripts/ (or plugin-root) prefixes so the script name
+                    // and line number stand out cleanly in Log.txt and Developer Console
+                    // (surrounding script-error lines still log the full absolute path).
+                    std::string displaySrc = srcStr;
+                    if (!scriptDir.empty() && displaySrc.size() > scriptDir.size() + 1 &&
+                        displaySrc.compare(0, scriptDir.size(), scriptDir) == 0 &&
+                        (displaySrc[scriptDir.size()] == '/' || displaySrc[scriptDir.size()] == '\\'))
+                    {
+                        displaySrc.erase(0, scriptDir.size() + 1);
+                    }
+                    else if (!pluginMainDir.empty() && displaySrc.size() > pluginMainDir.size() + 1 &&
+                             displaySrc.compare(0, pluginMainDir.size(), pluginMainDir) == 0 &&
+                             (displaySrc[pluginMainDir.size()] == '/' || displaySrc[pluginMainDir.size()] == '\\'))
+                    {
+                        displaySrc.erase(0, pluginMainDir.size() + 1);
+                    }
+                    std::string loc = displaySrc + ":" + std::to_string(ar.currentline);
                     if (fallbackLoc.empty())
                     {
                         fallbackLoc = loc;
