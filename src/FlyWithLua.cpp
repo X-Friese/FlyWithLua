@@ -4337,16 +4337,52 @@ static int LuaDataRef(lua_State* L)
         LuaIsRunning = false;
         return 0;
     }
-    if (!lua_isstring(L, 3))
-    {
-        ReadOnlyWanted = true;
-    } else
-    {
-        strncpy(ReadOnlyOrNot, lua_tostring(L, 3), sizeof(ReadOnlyOrNot));
-        ReadOnlyWanted = !((strcmp(ReadOnlyOrNot, "writable") == 0) || (strcmp(ReadOnlyOrNot, "writeable") == 0));
-    }
     strncpy(VariableWanted, lua_tostring(L, 1), sizeof(VariableWanted));
     strncpy(DataRefWanted, lua_tostring(L, 2), sizeof(DataRefWanted));
+    VariableWanted[sizeof(VariableWanted) - 1] = '\0';
+    DataRefWanted[sizeof(DataRefWanted) - 1] = '\0';
+
+    const int arg3Type = lua_type(L, 3);
+    if (arg3Type == LUA_TNONE || arg3Type == LUA_TNIL)
+    {
+        ReadOnlyWanted = true;
+    }
+    else if (arg3Type != LUA_TSTRING)
+    {
+        // Note: lua_isstring() returns true for numbers; check lua_type() strictly so
+        // passing an array index in arg 3 (omitting "readonly"/"writable") is caught.
+        ReadOnlyWanted = true;
+        std::string got = lua_typename(L, arg3Type);
+        if (arg3Type == LUA_TNUMBER)
+        {
+            got += " (" + std::to_string(static_cast<int>(lua_tointeger(L, 3))) + ")";
+        }
+        logMsg(logToDevCon,
+               std::string("FlyWithLua Warning: dataref() arg 3 must be a string (\"readonly\"/\"writable\"), got ") +
+               got + ".");
+    }
+    else
+    {
+        strncpy(ReadOnlyOrNot, lua_tostring(L, 3), sizeof(ReadOnlyOrNot));
+        ReadOnlyOrNot[sizeof(ReadOnlyOrNot) - 1] = '\0';
+        ReadOnlyWanted = !((strcmp(ReadOnlyOrNot, "writable") == 0) || (strcmp(ReadOnlyOrNot, "writeable") == 0));
+        if (ReadOnlyWanted && ReadOnlyOrNot[0] != '\0')
+        {
+            // Accept "" and any "read*" spelling silently (matching historical readonly default);
+            // warn on other strings (e.g. "write" or typos that silently fell back to readonly).
+            std::string lowerMode(ReadOnlyOrNot);
+            for (char& ch : lowerMode)
+            {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            if (lowerMode.rfind("read", 0) != 0)
+            {
+                logMsg(logToDevCon,
+                       std::string("FlyWithLua Warning: dataref() arg 3 got unrecognized access mode \"") +
+                       ReadOnlyOrNot + "\"; defaulting to \"readonly\".");
+            }
+        }
+    }
 
     if (!lua_isnumber(L, 4))
     {
