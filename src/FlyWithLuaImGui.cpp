@@ -16,6 +16,8 @@
 #include "FlyWithLua.h"
 #include "FlyWithLuaImGui.h"
 #include "FWLSkunkCrafts.h"
+#include "FWLDevConsole.h"
+#include "FWLMacroBrowser.h"
 #include "FloatingWindows/FWLIntegration.h"
 #include "FloatingWindows/FWLImGeeBindings.h"
 #include "ImgWindow.h"
@@ -76,8 +78,57 @@ static std::string GetFontStem(const std::string& filename) {
     return name;
 }
 
+// Validate that a candidate font file is a real TrueType/OpenType/TTC sfnt binary
+// before passing it to ImFontAtlas::AddFontFromFileTTF(). During XPluginEnable(),
+// GImGui is still nullptr; passing a non-font file (such as macOS AppleDouble "._*.ttf"
+// metadata sidecars on ExFAT/FAT32 external drives, or a corrupted font) would cause
+// stbtt_GetFontOffsetForIndex() -> IM_ASSERT_USER_ERROR -> ImGui::ErrorLog() to
+// dereference GImGui (nullptr) and crash X-Plane on startup even in Release builds.
+static bool IsValidSfntFontFile(const std::string& path)
+{
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f.is_open()) {
+        return false;
+    }
+    const std::streamoff fileSize = f.tellg();
+    if (fileSize <= 100) {
+        return false;
+    }
+    f.seekg(0, std::ios::beg);
+    unsigned char hdr[12] = {};
+    if (!f.read(reinterpret_cast<char*>(hdr), sizeof(hdr))) {
+        return false;
+    }
+
+    const bool isTrueType = (hdr[0] == 0x00 && hdr[1] == 0x01 && hdr[2] == 0x00 && hdr[3] == 0x00);
+    const bool isOpenType = (hdr[0] == 'O'  && hdr[1] == 'T'  && hdr[2] == 'T'  && hdr[3] == 'O');
+    const bool isAppleTT  = (hdr[0] == 't'  && hdr[1] == 'r'  && hdr[2] == 'u'  && hdr[3] == 'e');
+    const bool isType1    = (hdr[0] == 't'  && hdr[1] == 'y'  && hdr[2] == 'p'  && hdr[3] == '1');
+    const bool isTTC      = (hdr[0] == 't'  && hdr[1] == 't'  && hdr[2] == 'c'  && hdr[3] == 'f');
+
+    if (isTrueType || isOpenType || isAppleTT || isType1) {
+        const unsigned int numTables = (static_cast<unsigned int>(hdr[4]) << 8) | static_cast<unsigned int>(hdr[5]);
+        if (numTables == 0 || static_cast<std::streamoff>(12 + numTables * 16) > fileSize) {
+            return false;
+        }
+        return true;
+    }
+    if (isTTC) {
+        const unsigned int numFonts =
+            (static_cast<unsigned int>(hdr[8])  << 24) |
+            (static_cast<unsigned int>(hdr[9])  << 16) |
+            (static_cast<unsigned int>(hdr[10]) << 8)  |
+             static_cast<unsigned int>(hdr[11]);
+        if (numFonts == 0 || static_cast<std::streamoff>(12 + numFonts * 4) > fileSize) {
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 // Load one TTF from the FlyWithLua Custom_Fonts folder into the shared atlas.
-// A missing/unreadable font yields nullptr instead of asserting inside ImGui.
+// A missing/unreadable/corrupt font yields nullptr instead of asserting inside ImGui.
 ImFont* LoadCustomFont(const char* fileName, float sizePixels)
 {
     if (fileName == nullptr || fileName[0] == '\0') {
@@ -94,6 +145,11 @@ ImFont* LoadCustomFont(const char* fileName, float sizePixels)
     if (!std::ifstream(path))
     {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Custom font not found: " + path);
+        return nullptr;
+    }
+    if (!IsValidSfntFontFile(path))
+    {
+        flywithlua::logMsg(logToDevCon, "FlyWithLua Warning: Skipping invalid or corrupt font file: " + path);
         return nullptr;
     }
     ImFont* font = ImgWindow::sFontAtlas->AddFontFromFileTTF(path.c_str(), sizePixels);
@@ -311,12 +367,16 @@ bool InitializeImGui()
     if (std::filesystem::exists(kCustomFontDir, ec) && std::filesystem::is_directory(kCustomFontDir, ec)) {
         for (const auto& entry : std::filesystem::directory_iterator(kCustomFontDir, ec)) {
             if (entry.is_regular_file(ec)) {
+                std::string filename = entry.path().filename().string();
+                // Skip hidden files & macOS AppleDouble "._*.ttf" sidecars on ExFAT/FAT32 drives
+                if (filename.empty() || filename[0] == '.') {
+                    continue;
+                }
                 std::string ext = entry.path().extension().string();
                 std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
                     return static_cast<char>(std::tolower(c));
                 });
                 if (ext == ".ttf" || ext == ".otf") {
-                    std::string filename = entry.path().filename().string();
                     std::string stem = entry.path().stem().string();
                     if (flywithlua::GetFontByName(stem) == nullptr) {
                         LoadFontTriplet(filename, font_size1, font_size2, font_size3);
@@ -389,6 +449,8 @@ bool InitializeImGui()
 void TeardownImGui()
 {
     // Step 0: close every floating window first, so none can draw against a dead atlas.
+    flywithlua::macrobrowser::CloseWindow();
+    flywithlua::devcon::CloseWindow();
     flywithlua::scu::CloseAlertWindow();
     flwnd::CloseBuiltInDocWindows();
     flywithlua::ClearImGeeMarkdownTextures();

@@ -1,0 +1,41 @@
+#ifndef FWL_DEV_CONSOLE_H_
+#define FWL_DEV_CONSOLE_H_
+
+#include <string>
+
+namespace flywithlua {
+namespace devcon {
+
+// Thread-safe append called from flywithlua::logMsg() to mirror all FlyWithLua
+// diagnostic, error, warning, and info messages into the in-memory ring buffer.
+void AppendLog(const std::string& message);
+
+// Called from XPluginEnable() after preferences and menus are initialized.
+void OnPluginEnable();
+
+// Main-thread per-frame tick (called from MyEveryFrameLoopCallback outside any
+// ImGui draw callback): runs deferred engine/REPL actions, handles auto-open
+// on Lua error, refreshes quarantined-script count periodically, and syncs VR
+// and menu checkmarks.
+void OnFlightLoopTick();
+
+// Open, close, or toggle the native C++ Developer Console & Lua REPL window.
+void OpenWindow();
+void OpenWindowAndFocusPrompt();
+void AppendLegacyEnterCodeNotice();
+void CloseWindow();
+void ToggleWindow();
+bool IsWindowOpen();
+
+// Syncs the Plugins -> FlyWithLua -> "Developer Console" menu checkmark.
+void SyncMenuCheckmark();
+
+// Called after ReadAllScriptFiles() completes so the Quarantine dropdown stays
+// immediately up to date regardless of whether reload came from menu, command,
+// or UI button.
+void OnScriptsReloaded();
+
+} // namespace devcon
+} // namespace flywithlua
+
+#endif // FWL_DEV_CONSOLE_H_

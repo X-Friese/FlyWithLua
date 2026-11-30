@@ -1,11 +1,12 @@
 # FlyWithLua LuiGee Modern UI & Flight-Deck UX Guide
 
-**FlyWithLua 2.8.20+ -- ImGee v1.1.0 Suite -- ImgWindow v2.5 -- Dear ImGui 1.92.8**  
-*Illustrated Developer & User Manual for Markdown, TimedTooltip, Tactile Widgets, Typography, and In-Sim Document Viewers*
+**FlyWithLua 2.8.24+ -- ImGee v1.5.4 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
+*Illustrated Developer & User Manual for Markdown, TimedTooltip, Tactile Widgets, Menu Strips, Typography, and In-Sim Document Viewers*
 
 > **November 2026**  
 > **Author:** Steven L. Goldberg (`@slgoldberg`) and the Rogers  
-> **Target Release:** FlyWithLua 2.8.20+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.1.0 / ImgWindow v2.5)
+> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.4 / ImgWindow v2.5.1)  
+> **Visual Gallery & Live Browser Playground:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/) | [Live WASM Playground](https://slgoldberg.github.io/ImGee/playground/)
 
 ![LuiGee in Action: Turnkey DocumentViewer with 1.0x header toolbars, section-jump pulldown, opacity and theme controls, floated schematics, and GFM callouts](<images/fig_doc_viewer.png =540 center>)
 
@@ -103,7 +104,7 @@ end
 
 <img src="images/fig_vector_icons.png" align="right" width="450" alt="Procedural Vector Icons, IconButton, and ButtonIcon"/>
 
-- `imgui.Icon(icon_name, [size], [color], [tooltip])`: Draws a standalone antialiased vector icon inline (`"plane"`, `"compass"`, `"gear"`, `"check"`, `"warning"`, `"lightbulb"`, `"important"`, `"caution"`, `"undo"`, `"copy"`, `"external-link"`, etc.). Clicking an icon with a trailing `TimedTooltip` pins or dismisses the tooltip.
+- `imgui.Icon(icon_name, [size], [color], [tooltip])`: Draws a standalone antialiased vector icon inline (`"plane"`, `"search"`, `"gear"`, `"star"`, `"check"`, `"warning"`, `"lightbulb"`, `"important"`, `"caution"`, `"undo"`, `"copy"`, `"external-link"`, etc.). Clicking an icon with a trailing `TimedTooltip` pins or dismisses the tooltip.
 - `imgui.IconButton(str_id, icon_name, [w, h], [tooltip], [icon_color]) -> clicked`: Pure vector icon button auto-sized to a crisp square.
 - `imgui.ButtonIcon(label, icon_name, [w, h], [icon_on_right], [tooltip], [icon_color]) -> clicked`: Button with both procedural vector icon and text.
 - `imgui.IsVectorIcon(icon_name) -> bool` and `imgui.NormalizeIconName(name) -> canonical_name`: Query or normalize icon names and aliases.
@@ -122,8 +123,15 @@ if imgui.ButtonIcon("Settings", "gear", 0, 0, false, "Configure Cockpit Notes") 
 end
 ```
 
-#### Interactive GFM Tables (Tristate Sorting & Resizable Columns)
-Standard GitHub Flavored Markdown pipe tables (`| Col A | Col B |`) automatically render with **tristate column sorting** (click any header to cycle Ascending -> Descending -> Original order), **drag-resizable column dividers**, **right-edge table width grips**, and context-aware `TimedTooltip` hints (`imgui.MD.SetEnableTableTooltips(true)`):
+#### Interactive GFM Tables (Tristate Sorting, Resizable Columns & Tooltip Overrides)
+Standard GitHub Flavored Markdown pipe tables (`| Col A | Col B |`) automatically render with **tristate column sorting** (click any header to cycle Ascending -> Descending -> Original order), **drag-resizable column dividers**, **right-edge table width grips**, and context-aware `TimedTooltip` hints (`imgui.MD.SetEnableTableTooltips(true)`).
+
+You can also customize individual tables inline by placing an HTML comment directive immediately below the table (`<!-- table-preset: ... -->`):
+- `width=500` -- Sets initial table width in pixels.
+- `tooltips=headers-only` -- Keeps header tooltips active while hiding column/grip resize tooltips.
+- `sort-tooltips=off`, `header-tooltips=off`, `resize-tooltips=off` -- Selectively disable built-in sort, header, or divider tooltips.
+- `tip0="..."`, `tip1="..."`, `tip3=off` -- Override or silence individual column header tooltips (supports `\n`, `\t`, `\"`, `\'`, and `\\` escapes inside quoted values, including on non-sortable static tables).
+- `grip-tooltip="..."` or `grip-tooltip=off` -- Customize or suppress the right-edge resize grip tooltip.
 
 ![Interactive GFM Markdown Tables: Tristate column sorting, drag-resizable dividers, and inline status badges](<images/fig_gfm_tables.png =500 center>)
 
@@ -148,7 +156,7 @@ FlyWithLua supports inline XML-style tags embedded directly inside Markdown text
 ### 1. Status Pills (`<pill color>TEXT</pill>`)
 Pills render rounded, solid-colored badges with auto-contrasting text -- ideal for system annunciators and warning flags.
 
-Supported color keywords: `green`, `red`, `blue`, `yellow`, `orange`, `purple`, `gray`, `error`, `warning`, `caution`, `info`, `success`.
+Supported color keywords: `green`, `red`, `blue`, `yellow`, `orange`, `purple`, `gray`, `danger` (aliases: `error`, `critical`), `warning` (aliases: `warn`, `caution`), `info`, `success` (alias: `ok`). Inline emphasis tags (`<u>`, `<s>`, `<b>`, `<i>`, `<bi>`) also accept optional foreground colors (e.g. `<u #F39C12>amber underline</u>`, `<s red>canceled</s>`).
 
 Pills and badges also natively support embedded icons via `icon=`, `img=`, or `image=`, as well as self-closing unary annunciators (`<pill icon=... />`).
 
@@ -241,7 +249,7 @@ imgui.MD.Text("Field Elevation: <metric ft>5,420</metric>")
 ```
 
 ### 6. Multi-Line Fenced Code Blocks (`lang`)
-Standard CommonMark triple backticks (or tildes `~~~`) render multi-line code blocks in shaded charcoal containers with rounded corners, an automatic language indicator chip, and a 1-click `[Copy]` clipboard button:
+Standard CommonMark triple backticks (or tildes `~~~`) render multi-line code blocks in shaded charcoal containers with rounded corners, an automatic language indicator chip, syntax highlighting for Lua, C/C++, and Python (`python`, `py`, `python3`), and a 1-click `[Copy]` clipboard button:
 
 ````markdown
 ```lua
@@ -261,7 +269,7 @@ Standard `>` blockquotes (including nested `> >` levels and fenced code blocks i
 ```lua
 imgui.MD.TextWrapped([=[
 > [!TIP]
-> Hold <kbd>Ctrl</kbd> (or <kbd>Cmd</kbd> on macOS) + Mouse Wheel to zoom briefing cards.
+> Hold <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + Mouse Wheel or use the `[-]` / `[+]` toolbar steppers to zoom briefing cards smoothly.
 
 > [!CAUTION]
 > Verify minimum safe altitude before descending below 4,000 ft MSL.
@@ -325,17 +333,17 @@ imgui.TimedTooltip.MD.Text("### Pitot Tube Heating System\n\n" ..
 ```
 
 #### Click-to-Toggle Links, Read-Only Indicators & Proxy Tooltips
-- **Automatic Read-Only Indicator Toggling:** Any `TimedTooltip` attached directly after `ButtonLink`, `SmallButtonLink`, `TextLink` (when called without a URL), `Badge`, `Pill`, `BadgeNamed`, `PillNamed`, `Kbd`, `Icon`, `Spinner`, `RadialTimer`, or `CountdownTimer` automatically pins open on click and dismisses on a second click!
+- **Automatic Read-Only Indicator Toggling & Click-Only Tooltips (`hover_delay_cycles = -1`):** Any `TimedTooltip` attached directly after `ButtonLink`, `SmallButtonLink`, `TextLink` (when called without a URL), `Badge`, `Pill`, `BadgeNamed`, `PillNamed`, `Kbd`, `Icon`, `Spinner`, `RadialTimer`, or `CountdownTimer` automatically pins open on click and dismisses on a second click. To suppress hover auto-pop so a tooltip opens **only** on click, pass a per-call config table `{ hover_delay_cycles = -1 }` as the first argument to `TimedTooltip.Text`, `TextMD`, `TextLink`, `TextMDLink`, `TextUnformatted`, or `TextMDUnformatted` (e.g. `imgui.TimedTooltip.TextMD({ hover_delay_cycles = -1 }, "**Click-only note**")`; setting `max_display_cycles = -1` also disables auto-hide).
 - `imgui.TimedTooltip.TextLink(fmt, ...)` / `imgui.TimedTooltip.TextMDLink(fmt, ...)`: Attaches a hand cursor and click-to-toggle tooltip behavior to the preceding item.
 - `imgui.TimedTooltip.ToggleOnClick()`: Marks the preceding widget eligible for click-to-pin / click-to-dismiss tooltip toggling.
 - `imgui.TimedTooltip.TextProxy(item_id, is_hovered, fmt, ...)` / `TextMDProxy(...)`: Drives a stationary tooltip from a synthetic widget ID and explicit hover boolean (used for custom canvas regions or open-menu Lens UI items).
-- `if imgui.TimedTooltip.Begin("##custom_tip") then ... imgui.TimedTooltip.End() end` (and `BeginProxy("##id", is_hovered)`): Opens an isolated stationary tooltip container so you can compose multi-widget tooltips (gauges, tables, icons, and badges) directly.
+- `if imgui.TimedTooltip.Begin("##custom_tip") then ... imgui.TimedTooltip.End() end` (and `BeginProxy("##id", is_hovered)`): Opens an isolated stationary tooltip container so you can compose multi-widget tooltips (gauges, tables, icons, and badges) directly. `End()` (`EndStationaryTooltip()`) accepts zero arguments (tracking active scopes per `ImGuiContext*` automatically) or an optional string/numeric ID.
 
 #### Dwell, Dimension, Color & Font-Scale Controls
 Configure tooltip behavior globally or per session:
 - `imgui.TimedTooltip.Configure(options_table)`, `GetConfig() -> table`, and `ResetConfig()` -- Bulk configure or inspect `hover_delay_cycles`, `max_display_cycles`, `grace_period_cycles`, `default_wrap_width`, `padding`, `bullet_spacing`, `font_scale_policy`, and colors.
-- `imgui.TimedTooltip.SetHoverDelay(cycles)` (`SetDelay`) -- Frames cursor must hover before tooltip appears.
-- `imgui.TimedTooltip.SetMaxDisplay(cycles)` -- Base display timeout in frames.
+- `imgui.TimedTooltip.SetHoverDelay(cycles)` (`SetDelay`) -- Frames cursor must hover before tooltip appears (`< 0` disables hover auto-pop for click-only tooltips).
+- `imgui.TimedTooltip.SetMaxDisplay(cycles)` -- Base display timeout in frames (`< 0` disables auto-hide).
 - `imgui.TimedTooltip.SetGracePeriod(cycles)` -- Fast re-entry grace window when scanning across adjacent controls.
 - `imgui.TimedTooltip.SetWiggleLatch(enabled)` -- Keeps the tooltip alive when the pilot intentionally wiggles the cursor to keep reading.
 - `imgui.TimedTooltip.SetMaxWidth(pixels)` / `SetMinWidth(pixels)` / `SetDefaultWrapWidth(pixels)` -- Tooltip width bounds.
@@ -372,7 +380,7 @@ if m_chg then light_mode = new_mode end
 
 <img src="images/fig_sliders_reset.png" align="right" width="460" alt="Mouse-Wheel Sliders & Combos with Reset: Natural wheel stepping and flush 1-click A/B undo chasers"/>
 
-All scalar and preset controls support hover-and-scroll mouse-wheel adjustment (`Shift` for fine, `Ctrl` for coarse) and optional 1-click Reset/Undo memory (`imgui.SetResetButtonUndoEnabled(true)`). Every `*WithReset` control also returns the prior pre-reset value as an optional 3rd return value (`changed, new_val, last_val`):
+All scalar and preset controls support hover-and-scroll mouse-wheel adjustment (`Shift` for `0.25x` fine, `Ctrl`/`Cmd` for `4x` coarse, plus `Ctrl`/`Cmd+Click` on a slider or drag to type an exact value) and optional 1-click Reset/Undo memory (`imgui.SetResetButtonUndoEnabled(true)`). Every `*WithReset` control also returns the prior pre-reset value as an optional 3rd return value (`changed, new_val, last_val`):
 - `changed, new_val [, last_val] = imgui.SliderWithReset(label, val, min, max, default_val, [format], [flags], [wheel_step], [reset_tooltip])`
 - `changed, new_val [, last_val] = imgui.SliderIntWithReset(label, val, min, max, default_val, [format], [flags], [wheel_step], [reset_tooltip])`
 - `changed, new_val = imgui.PercentSlider(label, val, [min], [max], [format], [flags], [wheel_step])`
@@ -408,7 +416,7 @@ if baro_chg then baro_idx = new_baro end
 <img src="images/fig_rotary_knobs.png" align="right" width="465" alt="Rotary Knobs & Dimmer Dials: 270-degree potentiometers with graduation ticks, two-step OFF detente, and 1-click reset"/>
 
 Compact 270-degree rotary potentiometers (`imgui_knobs.h`) designed for dense cockpit panels, lighting controls, and multi-channel audio mixers.
-- **Dual-Mode Input:** Hover and roll the mouse wheel (`Shift` for fine adjustment, `Ctrl` for coarse steps) or click-and-drag vertically/horizontally. Automatically consumes wheel input while hovered so parent windows do not scroll inadvertently.
+- **Dual-Mode Input:** Hover and roll the mouse wheel (`Shift` for fine, `Ctrl`/`Cmd` for coarse) or click-and-drag vertically/horizontally. Automatically consumes wheel input while hovered so parent windows do not scroll inadvertently.
 - **Auto-Proportional Sizing (`radius = 0`):** Leaving `radius` at `0` (or `nil`) sizes the dial automatically to `0.75 * GetFrameHeight()`, keeping knobs compact and scaling proportionally with window font zoom.
 - **Double-Click Reset:** Double-clicking a knob snaps directly back to its `default_val` (or toggles between `OFF` and `default_val` on dimmer knobs).
 
@@ -540,8 +548,8 @@ end
 
 <img src="images/fig_copy_button.png" align="left" width="455" alt="CopyButton and CopyLastItemButton with transient Copied! state"/>
 
-- **`clicked, is_copied = imgui.CopyButton(str_id, text_to_copy, [duration], [w, h])`** (`CopyBufferButton`): 1-click clipboard copy button with anti-twitch geometry, transient green checkmark `"Copied!"` confirmation (`duration` defaults to `1.5` seconds), and built-in `TimedTooltip` integration.
-- **`clicked, is_copied = imgui.CopyLastItemButton(str_id, [duration], [w, h])`** (`CopyTextFieldButton`): Non-intrusive chaser copy button that attaches to the preceding `InputText` or label on the same line and copies its buffer.
+- **`clicked, is_copied = imgui.CopyButton(str_id, text_to_copy, [duration], [w, h], [tooltip])`** (`CopyBufferButton`): 1-click clipboard copy button with anti-twitch geometry, transient green checkmark `"Copied!"` confirmation (`duration` defaults to `1.5` seconds), and built-in `TimedTooltip` integration. Pass optional `tooltip` (`nil` = default, `""` = suppress, or custom Markdown text while keeping the `"Copied!"` flash).
+- **`clicked, is_copied = imgui.CopyLastItemButton(str_id, [duration], [w, h], [tooltip])`** (`CopyTextFieldButton`): Non-intrusive chaser copy button that attaches to the preceding `InputText` or label on the same line and copies its buffer.
 
 <br clear="all"/>
 
@@ -738,6 +746,32 @@ end
 local width, height = imgui.GetLastPopupSize("##ViewMenu")
 ```
 
+### 2b. Hover-Latching Menu Strip (`BeginMenuStrip` / `BeginStripMenu`)
+Builds classic horizontal menu bars or bottom cockpit status strips using plain `Begin` / `End` scoping with zero callbacks. Click any trigger once to open its anchored popup, then glide the pointer horizontally across sibling triggers to switch menus on the exact same frame without overlap or re-clicking. Clicking the active trigger again toggles it closed cleanly; clicking outside or pressing `Esc` unlatches the strip.
+
+![Hover-Latching Menu Strip and Directional Anchored Popups](<images/fig_popup_menus.png =500 center>)
+
+- `ok = imgui.BeginMenuStrip(str_id, [config_table])` -- Opens a menu strip scope. Always pair with `imgui.EndMenuStrip()`.
+  - Optional `config_table` keys (`snake_case` or `camelCase`): `anchor` (`PopupAnchor.BelowItem` / `AboveItem` / `Auto`), `align` (`PopupAlign.Left` / `Right` / `Center` / `Auto`), `auto_same_line` (`true`), `item_spacing_x` (`-1` uses style default), `show_caret` (`true`), `flip_caret_on_open` (`true`), `match_trigger_width` (`true`), `dynamic_cursors` (`true`), and `popup_flags` (`0`).
+- `open = imgui.BeginStripMenu(label, [tooltip_md], [enabled], [width], [anchor_override], [align_override])` -- Draws a trigger button with optional Markdown hover tooltip (suppressed while any menu in the strip is open) and opens its anchored popup. Call `imgui.EndStripMenu()` **only when `open` is `true`**. Pass `nil` or `-1` for `anchor_override` / `align_override` to inherit from the strip config.
+- `is_open = imgui.IsMenuStripOpen(str_id)` and `w, h = imgui.GetMenuStripLastPopupSize(str_id)` -- Query open state and headroom dimensions for bottom-docked floating windows.
+
+```lua
+if imgui.BeginMenuStrip("##BottomBar", { anchor = imgui.PopupAnchor.AboveItem, align = imgui.PopupAlign.Left }) then
+    if imgui.BeginStripMenu("Views", "**Camera Views**\nSwitch cockpit and external cameras.") then
+        if imgui.MenuItem("Cockpit 3D") then SetView(0) end
+        if imgui.MenuItem("Chase Cam")  then SetView(1) end
+        imgui.EndStripMenu()
+    end
+    if imgui.BeginStripMenu("Lighting", "**Panel Lighting**\nQuick brightness presets.") then
+        if imgui.MenuItem("Day Bright") then SetLight(1.0) end
+        if imgui.MenuItem("Night Dim")  then SetLight(0.25) end
+        imgui.EndStripMenu()
+    end
+    imgui.EndMenuStrip()
+end
+```
+
 ### 3. Standalone Inline StyledText (`imgui.TextStyled` / `imgui.StyledText`)
 Renders lightweight, inline rich text with **continuous baseline alignment** without requiring full Markdown document parsing. Also natively recognized inside full Markdown documents and scratchpads (`CockpitNotes`):
 - **Full Formatted Variadic `printf` Support:**
@@ -863,8 +897,8 @@ When your own FlyWithLua script or aircraft utility ships with a `.md` user manu
 ### 1. Prefab X-Plane Manual Window (`imgui.DocWindow` / `float_wnd_create_doc`)
 Wraps `ImgWindow/contrib/ImgDocWindow.h` directly for Lua scripts, giving you a complete, self-decorated glass X-Plane documentation window in a single call:
 - **Two-Row `1.0x` Header Chrome:** Responsive title, repeating `[-]` / `[+]` zoom steppers, mouse-wheel `Zoom` slider (`50% .. 250%`), 1-click A/B zoom reset/undo (`↺` / `↻`), `[Fit]` proportional window resize, dynamic cursor toggle, Pop-Out <-> In-Sim window button, and optional companion `[PDF]` button.
-- **Automatic Table-of-Contents & Scroll Return:** Scans `#`, `##`, and `###` ATX headings into the Row 2 `SelectPulldown`, pairs it with a 1-click jump-to-top / return-to-reading-spot (`↺` / `↻`) button, and intercepts internal `[Link](#section-slug)` clicks automatically.
-- **Glass HUD Opacity, 5 Themes & Live Disk Hot-Reload:** Row 2 includes `Opacity:` + `Transparent` HUD controls and a 5-preset `Theme:` switcher (`Charcoal`, `Rusty`, `Dark`, `Classic`, `Light`), plus automatic `mtime` disk hot-reloading while you edit your `.md` manual on disk!
+- **Automatic Table-of-Contents, Find in Doc & Scroll Return:** Scans `#`, `##`, and `###` ATX headings into the Row 2 `SelectPulldown`, supports `Ctrl`/`Cmd+Wheel` smooth zoom, pairs the TOC with a 1-click jump-to-top / return-to-reading-spot (`↺` / `↻`) button and a magnifying-glass **Find in Doc** button (`Ctrl`/`Cmd+F` live substring search with match counter, `Enter` / `Shift+Enter` or wheel stepping for next/previous match, case-sensitivity toggle, and behind-text match highlights), and intercepts internal `[Link](#section-slug)` clicks automatically.
+- **Glass HUD Opacity, 5 Themes & Live Disk Hot-Reload:** Row 2 includes `Opacity:` + `Transparent` HUD controls and a 5-preset `Theme:` switcher (`Charcoal`, `Rusty`, `Dark`, `Classic`, `Paper Light`), plus automatic `mtime` disk hot-reloading while you edit your `.md` manual on disk!
 - **Automatic Script-Subfolder Path Resolution:** Relative `.md` and `.pdf` paths resolve automatically against your calling `.lua` script's subfolder first (including its `images/` directory), then against `Resources/plugins/FlyWithLua/`.
 
 ```lua
@@ -888,13 +922,14 @@ end
 ```
 
 `imgui.DocWindow` control methods (also compatible with standard `float_wnd_*` functions):
-- `wnd = imgui.DocWindow.Create(title_or_opts, [md_file], [pdf_file], [w], [h], [decoration])` (`float_wnd_create_doc` / `imgui.CreateDocWindow`)
+- `wnd = imgui.DocWindow.Create(title_or_opts, [md_file], [pdf_file], [w], [h], [decoration])` (`float_wnd_create_doc` / `imgui.CreateDocWindow`) -- Options table also supports `show_search_button` (default `true`) and `enable_search_shortcut` (default `true`).
 - `imgui.DocWindow.Show(wnd)`, `Hide(wnd)`, `Toggle(wnd) -> visible`, `IsVisible(wnd) -> bool`
 - `imgui.DocWindow.LoadFile(wnd, path) -> ok`, `SetMarkdown(wnd, md_str, [base_dir])`, `SetFallbackMarkdown(wnd, md_str)`, `SetCompanionPdf(wnd, pdf_path)`, `Reload(wnd) -> ok`
 - `imgui.DocWindow.SetZoom(wnd, zoom, [resize_wnd])` / `GetZoom(wnd)`
-- `imgui.DocWindow.SetTheme(wnd, theme_idx)` / `GetTheme(wnd)` (`0 = Charcoal`, `1 = Rusty`, `2 = Dark`, `3 = Classic`, `4 = Light`)
+- `imgui.DocWindow.SetTheme(wnd, theme_idx)` / `GetTheme(wnd)` (`0 = Charcoal`, `1 = Rusty`, `2 = Dark`, `3 = Classic`, `4 = Paper Light`)
 - `imgui.DocWindow.SetOpacity(wnd, opacity)` / `GetOpacity(wnd)` and `SetTransparentHud(wnd, bool)` / `GetTransparentHud(wnd)`
 - `imgui.DocWindow.JumpToAnchor(wnd, "#section-slug")` and `JumpToSection(wnd, toc_index_1based)`
+- `imgui.DocWindow.OpenSearch(wnd)`, `CloseSearch(wnd)`, and `StepSearchMatch(wnd, [delta=1]) -> stepped`
 
 ### 2. Standalone Embedded Viewer (`imgui.DocumentViewer` / `imgui.DocViewer`)
 To embed the composite Markdown viewer inside a tab, split pane, or custom floating window instead of a separate OS/sim window, call `imgui.DocumentViewer`:
@@ -905,15 +940,35 @@ local doc_state = { zoom = 1.0, theme_index = 0, transparent_hud = false }
 -- Renders inside any active window, tab, or child pane:
 local still_open = imgui.DocumentViewer("##EmbeddedGuide", guide_markdown_str, doc_state, {
     title = "Quick Reference",
+    show_search_button = true,
+    enable_search_shortcut = true,
     show_opacity_controls = false,
     show_theme_picker = true,
 }, 0, -4)
 ```
 
-Additional `DocViewer` helpers:
+Additional `DocViewer` helpers & synced search state:
+- `doc_state` automatically syncs `search_open`, `search_query`, `search_case_sensitive`, `search_match_count`, and `search_active_index` (1-based `1..search_match_count`, or `0` when no matches).
 - `toc_entries, first_h1 = imgui.ParseMarkdownToc(markdown_str, [max_level])`
 - `imgui.JumpToDocumentAnchor(state_tbl_or_id, "#slug")`, `JumpToDocumentHeading(state_tbl_or_id, idx_1based)`, and `ToggleDocumentScrollReset(state_tbl_or_id)`
+- `imgui.OpenDocumentSearch(state_tbl_or_id)`, `CloseDocumentSearch(state_tbl_or_id)`, and `StepDocumentSearchMatch(state_tbl_or_id, [delta=1]) -> stepped` (also under `imgui.DocViewer.OpenSearch` / `CloseSearch` / `StepSearchMatch`)
 - `imgui.ApplyDocumentViewerTheme(theme_idx, [transparent_hud], [opacity])` with `imgui.DocumentViewerTheme` constants.
+
+### 3. Built-In ImGee Interactive Showcase (`ShowImGeeDemoContent` & `ShowImGeeDemoWindow`)
+Just like stock Dear ImGui ships `imgui.ShowDemoWindow()`, LuiGee exposes ImGee's 8-tab interactive C++ showcase directly to Lua scripts:
+- `imgui.ShowImGeeDemoContent([str_id])` -- Embeds the full 8-tab showcase (Overview & Themes, Sliders/Toggles/Knobs, Menus/Pulldowns/Links, Tooltips/Badges/Spinners, Vector Icons, File Dialog & Diagnostics, DocumentViewer & Find, and Markdown & GFM Tables) directly inside any FlyWithLua `float_wnd` builder callback. Recommended for X-Plane floating windows so the showcase fills the native window without nested clipping.
+- `still_open = imgui.ShowImGeeDemoWindow([is_open])` -- Opens the showcase in its own inner Dear ImGui window (mirroring `imgui.ShowDemoWindow`).
+- `imgui.SetImGeeDemoTab(tab_index_0_based)` (`0..7`) and `imgui.SetImGeeDemoTheme(theme_index)` (`0..4`) -- One-shot programmatic tab and theme preset selection applied on the next showcase frame without locking out manual clicks.
+
+```lua
+-- Render the 8-tab ImGee showcase inside a FlyWithLua floating window:
+local showcase_wnd = float_wnd_create(900, 660, 1, true)
+float_wnd_set_title(showcase_wnd, "ImGee Interactive Showcase")
+float_wnd_set_imgui_builder(showcase_wnd, "build_imgee_showcase")
+function build_imgee_showcase(wnd, x, y)
+    imgui.ShowImGeeDemoContent("##MyImGeeShowcase")
+end
+```
 
 ---
 
@@ -985,6 +1040,9 @@ FlyWithLua provides comprehensive alias coverage matching both standard Dear ImG
 | **Begin Anchored Popup**| `imgui.BeginAnchoredPopup` | `imgui.begin_anchored_popup` | -- | -- |
 | **Get Last Popup Height**| `imgui.GetLastPopupHeight` | `imgui.get_last_popup_height` | -- | -- |
 | **Get Last Popup Size** | `imgui.GetLastPopupSize` | `imgui.get_last_popup_size` | -- | -- |
+| **Menu Strip Scope** | `imgui.BeginMenuStrip` | `imgui.begin_menu_strip` | `imgui.EndMenuStrip` | `imgui.end_menu_strip` |
+| **Strip Menu Trigger** | `imgui.BeginStripMenu` | `imgui.begin_strip_menu` | `imgui.EndStripMenu` | `imgui.end_strip_menu` |
+| **Menu Strip Query** | `imgui.IsMenuStripOpen` | `imgui.is_menu_strip_open` | `imgui.GetMenuStripLastPopupSize` | `imgui.get_menu_strip_last_popup_size` |
 | **Styled Text** | `imgui.TextStyled` | `imgui.StyledText` | -- | `imgui.text_styled` |
 | **Styled Text Wrapped**| `imgui.TextStyledWrapped` | `imgui.StyledTextWrapped` | -- | `imgui.text_styled_wrapped` |
 | **Small Text** | `imgui.SmallText` | `imgui.small_text` | `imgui.SmallTextUnformatted` | -- |
@@ -998,7 +1056,10 @@ FlyWithLua provides comprehensive alias coverage matching both standard Dear ImG
 | **URL / Doc Opener** | `imgui.OpenURL` | `imgui.open_url` | `imgui.OpenDocument` | `imgui.open_document` |
 | **Zoomed Viewport** | `imgui.BeginZoomedViewport` | `imgui.EndZoomedViewport` | `imgui.ZoomViewportControls` | `imgui.SetViewportZoom` |
 | **Document Viewer** | `imgui.DocumentViewer` | `imgui.DocViewer.Render` | `DocViewer.Render` | `imgui.ParseMarkdownToc` |
+| **Document Find** | `imgui.OpenDocumentSearch` | `imgui.DocViewer.OpenSearch` | `DocWindow.OpenSearch` | `imgui.StepDocumentSearchMatch` |
 | **Prefab Doc Window** | `imgui.DocWindow.Create` | `imgui.CreateDocWindow` | `DocWindow.Create` | `float_wnd_create_doc` |
+| **ImGee Showcase** | `imgui.ShowImGeeDemoContent` | `imgui.show_imgee_demo_content` | `imgui.ShowImGeeDemoWindow` | `imgui.show_imgee_demo_window` |
+| **Showcase Controls** | `imgui.SetImGeeDemoTab` | `imgui.set_imgee_demo_tab` | `imgui.SetImGeeDemoTheme` | `imgui.set_imgee_demo_theme` |
 | **Memory Image Register**| `imgui.RegisterMemoryImage` | `imgui.register_memory_image` | `imgui.RegisterNamedTexture` | `imgui.register_named_texture` |
 | **Memory Image Delete**| `imgui.UnregisterMemoryImage`| `imgui.DeleteMemoryImage` | -- | `imgui.delete_memory_image` |
 | **Memory Image Query** | `imgui.GetNamedTexture` | `imgui.HasMemoryImage` | -- | `imgui.has_memory_image` |
@@ -1006,6 +1067,8 @@ FlyWithLua provides comprehensive alias coverage matching both standard Dear ImG
 | **Register Style Tag** | `imgui.RegisterStyleTag` | `imgui.register_style_tag` | `imgui.Markdown.RegisterStyleTag` | `imgui.RegisterMarkdownStyleTag` |
 | **Register Tag Alias** | `imgui.RegisterTagAlias` | `imgui.register_tag_alias` | `imgui.Markdown.RegisterTagAlias` | `imgui.RegisterMarkdownTagAlias` |
 | **Register Tag (Smart)**| `imgui.RegisterTag` | `imgui.register_tag` | `imgui.Markdown.RegisterTag` | `imgui.RegisterMarkdownTag` |
+| **Modifier Keys Query** | `imgui.GetModifierKeys` | `imgui.get_modifier_keys` | -- | -- |
+| **Toolkit Versions** | `imgui.IMGEE_VERSION` | `imgui.IMGEE_VERSION_NUM` | `imgui.IMGWINDOW_VERSION` | `imgui.IMGWINDOW_VERSION_NUM` |
 
 ---
 

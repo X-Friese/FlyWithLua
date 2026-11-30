@@ -5,6 +5,7 @@
 #include "SystemGL.h"
 
 #include <string>
+#include <vector>
 #include <lua.hpp>
 
 // Fmod insperation from Camille Bachmann
@@ -18,6 +19,7 @@
 
 #include "XPLMSound.h"
 #include "XPLMMenus.h"
+#include "XPLMUtilities.h"
 
 //Teddii: Enum fuer "logMsg"
 enum ELogType
@@ -58,6 +60,8 @@ extern int found_bad_function_script;
 extern void DebugLua();
 extern void process_read_ini_file();
 extern int developer_mode;
+extern int dev_console_auto_open_on_error;
+extern int max_macros_per_menu;
 extern int verbose_logging_mode;
 extern int imgui_debug_popup;
 extern int imgui_mouse_cursors;
@@ -76,6 +80,29 @@ extern std::string imgui_custom_font2;
 extern std::string imgui_custom_font3;
 extern XPLMMenuID FlyWithLuaMenuId;
 extern int LuiGeeGuideCheckedPosition;
+extern int DevConsoleCheckedPosition;
+
+// Canonical X-Plane commands for UI buttons (invoked via EnqueueFollowupCommand
+// from ImGui draw callbacks so business logic runs cleanly at the top of the
+// next flight-loop callback rather than inside an ImGui draw callback).
+extern XPLMCommandRef MyReloadScriptsCommand;
+extern XPLMCommandRef MyToggleDevConsoleCommand;
+extern XPLMCommandRef MyToggleMacroBrowserCommand;
+void EnqueueFollowupCommand(XPLMCommandRef cmd);
+
+struct MacroSummary {
+    int index = -1;
+    std::string name;
+    bool isSwitch = false;
+    bool isATC = false;
+    bool isChecked = false;
+    bool hasCommandRef = false;
+};
+
+std::vector<MacroSummary> GetMacroSummaries();
+void TriggerMacroByIndex(int index);
+void RebuildAllMacroMenus();
+int GetEffectiveMacrosPerMenu();
 }
 
 #endif

@@ -155,21 +155,26 @@ local function resize_window_to_zoom(target_zoom)
     end
 end
 
-local about_luigee_markdown = [[# About FlyWithLua LuiGee
-<pill color=#f39c12>v1.1.0</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v2.5</pill>
+local imgee_ver     = (imgui and imgui.IMGEE_VERSION) or "1.5.4"
+local imgwindow_ver = (imgui and imgui.IMGWINDOW_VERSION) or "2.5.1"
+
+local about_luigee_markdown = "# About FlyWithLua LuiGee\n" ..
+    "<pill color=#f39c12>v" .. imgee_ver .. "</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v" .. imgwindow_ver .. "</pill>\n" .. [[
 
 **LuiGee** -- *The Lua Companion to ImGee* -- is the turnkey Dear ImGui avionics & flight-deck UI toolkit bundled with **FlyWithLua**.
 
-It brings physical avionics controls, intelligent stationary tooltips, CommonMark 4.1 Markdown, GFM callouts & floated figures, two-layer zoomable viewports, sized typography, and zero-disk texture services directly to Lua script authors without low-level C++ boilerplate.
+It brings physical avionics controls, hover-latching menu strips, intelligent stationary tooltips, CommonMark 4.1 Markdown, GFM callouts & floated figures, live Find-in-Doc manual viewers, two-layer zoomable viewports, sized typography, and zero-disk texture services directly to Lua script authors without low-level C++ boilerplate.
 
 ---
 
 ### Key Capabilities:
-* **Tactile Avionics Widgets:** Animated toggle switches, rotary dials, mouse-wheel stepped sliders/drags/combos with 1-click Reset/Undo memory, and upward-blossoming pulldown selectors.
+* **Tactile Avionics Widgets:** Animated toggle switches, rotary dials, mouse-wheel stepped sliders/drags/combos with 1-click Reset/Undo memory, upward-blossoming pulldown selectors, and zero-callback **Hover-Latching Menu Strips** (`imgui.BeginMenuStrip` / `BeginStripMenu`).
 * **Smart Typography:** Inline sized text tags (`<tiny>`, `<small>`, `<regular>`, `<big>`, `<huge>`), direct semantic text helpers (`imgui.SmallText`, `imgui.TinyText`, `imgui.TitleText`, `imgui.MonoText`, `imgui.BoldItalicText`), and dynamic multi-size font scaling.
-* **CommonMark 4.1, GFM Tables & Callout Cards:** Native blockquotes and all 5 GFM callout cards (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), drag-resizable sortable data tables, text-wrapping floated images (`float=left|right`), captions, and in-context modal lightboxes.
+* **CommonMark 4.1, GFM Tables & Callout Cards:** Native blockquotes and all 5 GFM callout cards (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), drag-resizable sortable data tables with per-table tooltip directives, text-wrapping floated images (`float=left|right`), captions, and in-context modal lightboxes.
+* **In-Sim Manuals & Live Find-in-Doc:** `imgui.DocWindow.Create` and `imgui.DocumentViewer` include 1.0x fixed header toolbars, TOC section jumping, **Find in Doc** (`Ctrl+F` / `Cmd+F` + magnifying glass), 5 themes including **Paper Light**, and glass HUD opacity.
 * **Two-Layer Zoomable Viewports:** `imgui.BeginZoomedViewport` + `imgui.ZoomViewportControls` keep header/footer chrome crisp at 1.0x while scaling scrollable inner document bodies from 50% to 250% via toolbar steppers and 1-click A/B toggle.
-* **Stationary Adaptive Tooltips:** `imgui.TimedTooltip` provides jitter-free hover documentation with reading-delay adaptation and embedded Markdown.
+* **Stationary Adaptive Tooltips:** `imgui.TimedTooltip` provides jitter-free hover documentation with reading-delay adaptation, zero-arg `End()` scope pairing, and embedded Markdown.
+* **Built-In ImGee Interactive Showcase:** Call `imgui.ShowImGeeDemoContent()` (inside any `float_wnd`) or `imgui.ShowImGeeDemoWindow()` to explore the upstream 8-tab C++ widget playground live in X-Plane.
 * **In-Memory Image Service:** Render raw compressed image bytes (PNG/JPEG) directly into GPU VRAM with zero temporary files and zero disk I/O.
 * **Proportional Canvas Zoom:** Seamlessly scale font sizes and window geometry from 50% to 200% with exact baseline preservation.
 
@@ -181,7 +186,9 @@ Everything in this demo is pure Lua! Open and inspect the source code of:
 
 For complete tutorials, API references, and architectural guides, see:
 * **User Guide:** [FlyWithLua_LuiGee_UX_Guide.pdf](file://Resources/plugins/FlyWithLua/Documentation/FlyWithLua_LuiGee_UX_Guide.pdf)
-* **ImGee C++ Architecture:** [slgoldberg/ImgWindow/contrib/ImGee/README.md](https://github.com/slgoldberg/ImgWindow/blob/dev/contrib/ImGee/README.md)
+* **ImGee Live Browser Playground (WASM):** [slgoldberg.github.io/ImGee/playground](https://slgoldberg.github.io/ImGee/playground/)
+* **ImGee Visual Dashboard:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/)
+* **ImGee C++ Architecture:** [slgoldberg/ImGee](https://github.com/slgoldberg/ImGee)
 
 ---
 Created by **Steven L. Goldberg** (<handle>@slgoldberg</handle>) and the Rogers, with appreciation to **William R. Good** (<handle>@sparker256</handle>) for FlyWithLua and **Omar Cornut** (<handle>@ocornut</handle>) for Dear ImGui.
@@ -247,6 +254,43 @@ function luigee_demo_on_close(wnd)
 end
 
 -- Live In-Sim User Guide Window (native C++ FlyWithLua built-in ImgDocWindow)
+local imgee_showcase_wnd = nil
+
+function imgee_showcase_on_build(wnd, x, y)
+    if imgui.PushFont then imgui.PushFont("Roboto-Regular-16") end
+    if imgui.ShowImGeeDemoContent then
+        imgui.ShowImGeeDemoContent("##FWLImGeeShowcase")
+    else
+        imgui.TextUnformatted("ImGee Interactive Showcase is not available in this build.")
+    end
+    if imgui.PopFont then imgui.PopFont() end
+end
+
+function imgee_showcase_on_close(wnd)
+    if imgee_showcase_wnd then
+        float_wnd_destroy(imgee_showcase_wnd)
+        imgee_showcase_wnd = nil
+    end
+end
+
+function open_imgee_showcase_window()
+    if imgee_showcase_wnd then
+        float_wnd_set_visible(imgee_showcase_wnd, true)
+        float_wnd_bring_to_front(imgee_showcase_wnd)
+        return
+    end
+    imgee_showcase_wnd = float_wnd_create(900, 660, 1, true)
+    float_wnd_set_title(imgee_showcase_wnd, "ImGee Interactive Showcase (v" .. imgee_ver .. ")")
+    float_wnd_set_imgui_builder(imgee_showcase_wnd, "imgee_showcase_on_build")
+    float_wnd_set_onclose(imgee_showcase_wnd, "imgee_showcase_on_close")
+    if float_wnd_set_resizing_limits then
+        float_wnd_set_resizing_limits(imgee_showcase_wnd, 740, 480, 10000, 10000)
+    end
+    if float_wnd_set_scrolling then
+        float_wnd_set_scrolling(imgee_showcase_wnd, false)
+    end
+end
+
 function open_luigee_user_guide()
     if imgui.OpenLuiGeeGuide then
         imgui.OpenLuiGeeGuide()
@@ -641,9 +685,9 @@ function luigee_demo_on_build(wnd, x, y)
                 imgui.Unindent(40)
                 imgui.Spacing()
 
-                imgui.MD.Text("<code dark>*italic*, _italic_, **bold**, __bold__</code>")
+                imgui.MD.Text("<code dark>*italic*, _italic_, **bold**, __bold__, ***bold and italic***</code>")
                 imgui.Indent(40)
-                imgui.MD.TextWrapped("Body paragraph with *italic text*, _underscore italic_, and **bold text**.")
+                imgui.MD.TextWrapped("Body paragraph with *italic text* (using single `_` or `*`), **bold text** (using double), and ***bold and italic*** (using triple).")
                 imgui.Unindent(40)
                 imgui.Spacing()
 
@@ -986,7 +1030,7 @@ if qnh < 29.92 then set_altimeter_std() end
 > Relative Markdown image paths automatically resolve against the owning script's subfolder (`GetWindowBaseDir`) with zero configuration.
 
 > [!TIP]
-> Hold <kbd>Ctrl</kbd> (or <kbd>Cmd</kbd> on macOS) + Mouse Wheel inside a `ZoomableViewport` to scale briefing documents smoothly.
+> Use the `[-]` / `[+]` toolbar steppers, click `[100%]`, or hold <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + Mouse Wheel inside a `ZoomableViewport` to scale briefing documents smoothly.
 
 > [!IMPORTANT]
 > Cross-check barometric altimeters (`29.92 inHg` / `1013 hPa`) passing transition altitude.
@@ -1075,7 +1119,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 end
                 imgui.Spacing()
                 imgui.MD.TextWrapped("### Smooth Animated & Mouse-Wheel Controls")
-                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel -- Shift for fine, Ctrl for coarse)*")
+                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel -- Shift for 0.25x fine, Ctrl/Cmd for 4x coarse; Ctrl/Cmd+Click a slider/drag to type an exact value)*")
                 imgui.Spacing()
 
                 -- Row 1: Avionics Master & De-Ice System (Side-by-side)
@@ -1193,7 +1237,7 @@ if qnh < 29.92 then set_altimeter_std() end
 
                 if imgui.Knob and imgui.DimmerKnob and imgui.KnobWithReset then
                     imgui.MD.TextWrapped("### Avionics Rotary Knobs & Compact Sound Mixer")
-                    imgui.MD.TextWrapped("*(Roll mouse wheel or drag to adjust; Shift for fine, Ctrl for coarse; double-click to reset or toggle OFF detente)*")
+                    imgui.MD.TextWrapped("*(Roll mouse wheel or drag to adjust; Shift for fine, Ctrl/Cmd for coarse; double-click to reset or toggle OFF detent)*")
                     imgui.Spacing()
 
                     -- Left column: Inline Cockpit Dimmer (with 2-step OFF detente) + KnobWithReset
@@ -1303,7 +1347,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 imgui.SameLine()
                 imgui.Icon("plane", 16, "#5dade2", "Aircraft vector glyph (click to pin/dismiss tooltip)")
                 imgui.SameLine()
-                imgui.Icon("compass", 16, "#48c9b0", "Heading / Navigation glyph")
+                imgui.Icon("search", 16, "#48c9b0", "Search / Find vector glyph")
                 imgui.SameLine()
                 imgui.Icon("gear", 16, nil, "Settings / Systems glyph")
                 imgui.SameLine()
@@ -1378,20 +1422,24 @@ if qnh < 29.92 then set_altimeter_std() end
             else
                 imgui.TextLink("X-Plane Official Org Portal", "https://forums.x-plane.org")
             end
+            imgui.TimedTooltip.TextMD("**External Web Link (`imgui.ExternalTextLink`)**\n\nOpens `https://forums.x-plane.org` in your external web browser (leaves X-Plane).")
             imgui.SameLine()
             imgui.TextUnformatted(" | ")
             imgui.SameLine()
             imgui.ButtonLink("FlyWithLua Issues", "https://github.com/sparker256/FlyWithLua/issues")
+            imgui.TimedTooltip.TextMD("**External Link Button (`imgui.ButtonLink`)**\n\nOpens `https://github.com/sparker256/FlyWithLua/issues` in your external web browser (leaves X-Plane).")
             imgui.SameLine()
             imgui.SmallButtonLink("SmallButtonLink Demo", "https://github.com/sparker256/FlyWithLua")
+            imgui.TimedTooltip.TextMD("**Compact External Link Button (`imgui.SmallButtonLink`)**\n\nOpens `https://github.com/sparker256/FlyWithLua` in your external web browser (leaves X-Plane).")
 
             if imgui.CheckboxLink then
                 imgui.Spacing()
                 local sb_chg, new_sb = imgui.CheckboxLink("Fasten Seatbelt Sign (Hand Cursor)", seatbelt_sign)
                 if sb_chg then seatbelt_sign = new_sb end
+                imgui.TimedTooltip.TextMD("**Active-Cursor Checkbox (`imgui.CheckboxLink`)**\n\nDrop-in replacement for `imgui.Checkbox` that switches to the OS **Hand** cursor on hover.")
                 imgui.SameLine(400)
                 imgui.TextLink("[Click to Toggle Preflight Note]")
-                imgui.TimedTooltip.TextMD("**Click-to-Toggle Tooltip:** Calling `imgui.TextLink(label)` with no URL preserves `LinkClickResult` toggle mode so clicking pins or dismisses this `TimedTooltip`!")
+                imgui.TimedTooltip.TextMD({ hover_delay_cycles = -1 }, "**Click-Only Preflight Note:** Passing `{ hover_delay_cycles = -1 }` (`ImGee v1.5.1`) suppresses hover auto-pop so this note opens **only** when clicked -- click again (or scroll away) to dismiss!")
             end
 
             imgui.EndTabItem()
@@ -1584,6 +1632,48 @@ end
                 imgui.Spacing()
                 local pw, ph = imgui.GetLastPopupSize("##ViewOptsPopup")
                 imgui.TextUnformatted(string.format("Last Measured Size of '##ViewOptsPopup': %.0f x %.0f px (Height: %.0f px)", pw, ph, imgui.GetLastPopupHeight("##ViewOptsPopup")))
+
+                if imgui.BeginMenuStrip and imgui.BeginStripMenu then
+                    imgui.Spacing()
+                    imgui.Separator()
+                    imgui.Spacing()
+                    imgui.MD.TextWrapped("#### Hover-Latching Menu Strip (`v1.3.0` `BeginMenuStrip` / `BeginStripMenu`):")
+                    imgui.MD.TextWrapped("Click any trigger once to open, then **glide horizontally** across sibling triggers to switch menus smoothly without re-clicking:")
+                    imgui.Spacing()
+                    if imgui.BeginMenuStrip("##DemoCockpitStrip", {
+                        anchor = imgui.PopupAnchor.AboveItem,
+                        align = imgui.PopupAlign.Left,
+                        show_caret = true,
+                        flip_caret_on_open = true,
+                    }) then
+                        if imgui.BeginStripMenu("Views", "**Camera Views**\nClick to latch, then glide across adjacent menus.") then
+                            if imgui.MenuItem("Cockpit 3D View", nil, selected_view_action == "Cockpit 3D") then selected_view_action = "Cockpit 3D" end
+                            if imgui.MenuItem("Chase Plane Cam", nil, selected_view_action == "Chase Plane") then selected_view_action = "Chase Plane" end
+                            if imgui.MenuItem("Tower Observer View", nil, selected_view_action == "Tower View") then selected_view_action = "Tower View" end
+                            if imgui.MenuItem("Fly-By Flyover", nil, selected_view_action == "Fly-By Camera") then selected_view_action = "Fly-By Camera" end
+                            imgui.EndStripMenu()
+                        end
+                        if imgui.BeginStripMenu("Flight Actions", "**Quick Flight Actions**\nReset trim or baro settings.") then
+                            if imgui.MenuItem("Reset Flight Trim") then throttle_trim = 0.0 end
+                            if imgui.MenuItem("Standard Baro (29.92)") then altimeter_setting = 29.92 end
+                            imgui.EndStripMenu()
+                        end
+                        if imgui.BeginStripMenu("Nav Source", "**Active Navigation Source**\nSelect GPS / VOR / FMS.") then
+                            for idx, name in ipairs(nav_sources) do
+                                if imgui.MenuItem(name, nil, nav_source_idx == (idx - 1)) then
+                                    nav_source_idx = idx - 1
+                                end
+                            end
+                            imgui.EndStripMenu()
+                        end
+                        imgui.EndMenuStrip()
+                    end
+                    imgui.SameLine(0, 12)
+                    local strip_open = imgui.IsMenuStripOpen("##DemoCockpitStrip")
+                    local sw, sh = imgui.GetMenuStripLastPopupSize("##DemoCockpitStrip")
+                    imgui.AlignTextToFramePadding()
+                    imgui.TextDisabled(string.format("Strip open: %s | Last popup: %.0fx%.0f px", strip_open and "YES" or "no", sw, sh))
+                end
             end
 
             imgui.Spacing()
@@ -1711,7 +1801,21 @@ imgui.MD.Text("Status: <pill icon=live_radar color=#3498db>ONLINE</pill>")
                     elseif imgui.Button("Open Illustrated LuiGee UX Guide Window") then
                         open_luigee_user_guide()
                     end
-                    imgui.TimedTooltip.TextMD("Launches `Documentation/FlyWithLua_LuiGee_UX_Guide.md` in a dedicated `ImgDocWindow` with TOC jump, opacity, themes, and Retina lightboxes.")
+                    imgui.TimedTooltip.TextMD("Launches `Documentation/FlyWithLua_LuiGee_UX_Guide.md` in a dedicated `ImgDocWindow` with TOC jump, **Find in Doc** (`Ctrl+F`/`Cmd+F`), opacity, themes, and Retina lightboxes.")
+
+                    if imgui.ShowImGeeDemoContent then
+                        imgui.SameLine()
+                        local launch_showcase = false
+                        if imgui.ButtonIcon then
+                            launch_showcase = imgui.ButtonIcon("Open ImGee 8-Tab C++ Showcase", "star")
+                        else
+                            launch_showcase = imgui.Button("Open ImGee 8-Tab C++ Showcase")
+                        end
+                        if launch_showcase then
+                            open_imgee_showcase_window()
+                        end
+                        imgui.TimedTooltip.TextMD("Opens a dedicated X-Plane floating window running `imgui.ShowImGeeDemoContent()` (`ImGee v" .. imgee_ver .. "`), mirroring `ImGui::ShowDemoWindow`.")
+                    end
 
                     imgui.Spacing()
                     local sample_manual = [=[# Mini Approach Manual
@@ -1721,7 +1825,7 @@ Verify **LOC** frequency `108.90 MHz` and inbound course `281°` prior to the in
 Maintain RNAV cross-track tolerance within `0.3 NM` during initial course alignment. Cross `WAYPT` at or above `5,000 ft MSL`.
 
 > [!NOTE]
-> Click the **Section** pulldown above or [Jump to Missed Approach](#3-missed-approach-holding) to test internal `#slug` anchor scrolling!
+> Use `Ctrl/Cmd+Wheel` to zoom, click the **Section** pulldown, press `Ctrl/Cmd+F` (or click the magnifying glass) for live **Find in Doc** (`Enter` / `Shift+Enter` for next/previous match), or follow [Jump to Missed Approach](#3-missed-approach-holding) to test internal `#slug` anchor scrolling!
 
 ## 2. Vertical Profile & Minima
 Intercept the electronic glideslope or VNAV advisory path at `3,200 ft MSL`. Set missed approach altitude in the MCP window once glideslope is captured.
