@@ -232,6 +232,8 @@ protected:
             ImGui::SetKeyboardFocusHere();
             mFocusSearch = false;
         }
+        char prevSearchBuf[sizeof(mSearchBuf)];
+        std::memcpy(prevSearchBuf, mSearchBuf, sizeof(mSearchBuf));
         bool enterPressed = flywithlua::DrawFilterInputWithHint(
             "##MacroBrowserSearch",
             "Type to filter macros... (Enter runs top match)",
@@ -241,9 +243,10 @@ protected:
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways,
             &FWLMacroBrowserWindow::SearchInputCallbackStub,
             this);
-        if (ImGui::IsItemActivated()) {
+        if (ImGui::IsItemActivated() || std::strcmp(prevSearchBuf, mSearchBuf) != 0) {
             mLastClickedMacroIndex = -1;
         }
+        const bool searchFocused = ImGui::IsItemActive() || enterPressed;
         if (enterPressed) {
             // Re-focus immediately with cursor at the end so pressing Enter again toggles/re-runs cleanly
             mFocusSearch = true;
@@ -367,7 +370,7 @@ protected:
                 return mSortAscending ? less : !less;
             });
 
-            if (enterPressed && !rows.empty()) {
+            if (enterPressed && anyFilterActive && !rows.empty()) {
                 gPendingTriggerIndex = rows.front().summary.index;
                 mLastClickedMacroIndex = rows.front().summary.index;
             }
@@ -390,9 +393,11 @@ protected:
                     for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
                         const auto& item = rows[static_cast<size_t>(r)];
                         const auto& m = item.summary;
+                        const bool isEnterTarget = (r == 0 && searchFocused && anyFilterActive);
                         const bool isBreadcrumb = (mLastClickedMacroIndex >= 0 && m.index == mLastClickedMacroIndex);
+                        const bool isHighlighted = isBreadcrumb || isEnterTarget;
                         ImGui::TableNextRow();
-                        if (isBreadcrumb) {
+                        if (isHighlighted) {
                             ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(60, 120, 200, 62));
                         }
                         ImGui::PushID(m.index);
@@ -462,7 +467,7 @@ protected:
                             }
                         }
 
-                        if (isBreadcrumb) {
+                        if (isHighlighted) {
                             const float rowY1 = ImGui::GetItemRectMax().y;
                             tblDL->AddRectFilled(
                                 ImVec2(tableLeftX + 1.0f, rowY0 - 1.0f),

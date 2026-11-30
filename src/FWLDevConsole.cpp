@@ -223,7 +223,8 @@ LogSeverity ClassifyMessage(const std::string& msg) {
     }
     if (ContainsCaseInsensitive(msg, "FlyWithLua Warning:") ||
         ContainsCaseInsensitive(msg, "Warning:") ||
-        ContainsCaseInsensitive(msg, "Quarantine")) {
+        ContainsCaseInsensitive(msg, "has been quarantined") ||
+        ContainsCaseInsensitive(msg, "have been quarantined")) {
         return LogSeverity::Warning;
     }
     return LogSeverity::Info;

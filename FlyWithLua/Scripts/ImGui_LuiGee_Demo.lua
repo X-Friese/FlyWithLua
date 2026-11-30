@@ -291,6 +291,21 @@ function open_imgee_showcase_window()
     end
 end
 
+function close_imgee_showcase_window()
+    if imgee_showcase_wnd then
+        float_wnd_destroy(imgee_showcase_wnd)
+        imgee_showcase_wnd = nil
+    end
+end
+
+function toggle_imgee_showcase_window()
+    if imgee_showcase_wnd then
+        close_imgee_showcase_window()
+    else
+        open_imgee_showcase_window()
+    end
+end
+
 function open_luigee_user_guide()
     if imgui.OpenLuiGeeGuide then
         imgui.OpenLuiGeeGuide()
@@ -307,6 +322,16 @@ create_command(
     "",
     ""
 )
+
+if imgui.ShowImGeeDemoContent then
+    create_command(
+        "FlyWithLua/ImGee/toggle_demo",
+        "Toggle ImGee Interactive Widget Demo window",
+        "toggle_imgee_showcase_window()",
+        "",
+        ""
+    )
+end
 
 add_macro("FlyWithLua: LuiGee Modern UI Demo", "command_once('FlyWithLua/LuiGee/toggle')")
 
