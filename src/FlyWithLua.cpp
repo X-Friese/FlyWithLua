@@ -447,6 +447,7 @@ struct DataRefTableStructure
 {
     char           DataRefName[NORMALSTRING];
     char           LuaVariable[NORMALSTRING];
+    char           DefinedAt[NORMALSTRING];
     bool           IsReadOnly;
     XPLMDataRef    DataRefId;
     int            Index;
@@ -583,6 +584,7 @@ void EraseDataRefTable()
         dataref.DataRefTypeId = xplmType_Unknown;
         dataref.Index         = 0;
         strcpy(dataref.LuaVariable, "");
+        strcpy(dataref.DefinedAt, "");
     }
     DataRefTableLastElement = -1;
 
@@ -1047,6 +1049,61 @@ static void LogTopLuaError()
             logMsg(logToDevCon, std::string("FlyWithLua Error: ").append(luaErr));
         }
     }
+}
+
+// Returns the active Lua caller's Scripts-relative (or plugin-relative) "script.lua:<line>",
+// skipping internal FlyWithLua.ini wrapper frames (e.g. dataref_table()). Returns empty
+// string if not on the X-Plane main thread or if no Lua call frame is active.
+static std::string GetCurrentLuaCallSite()
+{
+    if (FWLLua == nullptr || !gLuaStateInitialized ||
+        std::this_thread::get_id() != gMainThreadId)
+    {
+        return {};
+    }
+    lua_Debug ar{};
+    std::string fallbackLoc;
+    for (int level = 0; level < 8; ++level)
+    {
+        if (!lua_getstack(FWLLua, level, &ar))
+        {
+            break;
+        }
+        if (lua_getinfo(FWLLua, "Sl", &ar) && ar.currentline > 0)
+        {
+            const char* src = (ar.source != nullptr && ar.source[0] == '@')
+                                  ? (ar.source + 1)
+                                  : ar.short_src;
+            if (src != nullptr && src[0] != '\0')
+            {
+                std::string srcStr(src);
+                std::string displaySrc = srcStr;
+                if (!scriptDir.empty() && displaySrc.size() > scriptDir.size() + 1 &&
+                    displaySrc.compare(0, scriptDir.size(), scriptDir) == 0 &&
+                    (displaySrc[scriptDir.size()] == '/' || displaySrc[scriptDir.size()] == '\\'))
+                {
+                    displaySrc.erase(0, scriptDir.size() + 1);
+                }
+                else if (!pluginMainDir.empty() && displaySrc.size() > pluginMainDir.size() + 1 &&
+                         displaySrc.compare(0, pluginMainDir.size(), pluginMainDir) == 0 &&
+                         (displaySrc[pluginMainDir.size()] == '/' || displaySrc[pluginMainDir.size()] == '\\'))
+                {
+                    displaySrc.erase(0, pluginMainDir.size() + 1);
+                }
+                std::string loc = displaySrc + ":" + std::to_string(ar.currentline);
+                if (fallbackLoc.empty())
+                {
+                    fallbackLoc = loc;
+                }
+                if (srcStr.find("Internals/FlyWithLua.ini") == std::string::npos &&
+                    srcStr.find("Internals\\FlyWithLua.ini") == std::string::npos)
+                {
+                    return loc;
+                }
+            }
+        }
+    }
+    return fallbackLoc;
 }
 bool ReadQtScriptFile(const char* QtFileNameToRead);
 
@@ -4332,6 +4389,8 @@ static int LuaDataRef(lua_State* L)
         }
     }
 
+    const std::string callSite = GetCurrentLuaCallSite();
+
     // Did we already know the DataRef?
     if (DataRefTableLastElement >= 0)
     {
@@ -4339,9 +4398,19 @@ static int LuaDataRef(lua_State* L)
         {
             if ((strcmp(DataRefTable[i].DataRefName, DataRefWanted) == 0) && (DataRefTable[i].Index == IndexWanted))
             {
-                logMsg(logToDevCon, std::string("FlyWithLua Info: The DataRef \"") + DataRefWanted +
-                                    std::string("\" is already handled in variable \"") + DataRefTable[i].LuaVariable +
-                                    std::string("\", you want to use it with \"") + VariableWanted + "\".");
+                std::string dupMsg = std::string("FlyWithLua Info: The DataRef \"") + DataRefWanted +
+                                     std::string("\" is already handled in variable \"") + DataRefTable[i].LuaVariable + "\"";
+                if (DataRefTable[i].DefinedAt[0] != '\0')
+                {
+                    dupMsg += std::string(" (") + DataRefTable[i].DefinedAt + ")";
+                }
+                dupMsg += std::string(", you want to use it with \"") + VariableWanted + "\"";
+                if (!callSite.empty())
+                {
+                    dupMsg += " (" + callSite + ")";
+                }
+                dupMsg += ".";
+                logMsg(logToDevCon, dupMsg);
                 logMsg(logToDevCon,
                        "FlyWithLua Info: As long as only one variable wants writable access to the DataRef, it is okay (but you lose performance).");
                 if (ReadOnlyWanted == 0 && !DataRefTable[i].IsReadOnly)
@@ -4398,6 +4467,9 @@ static int LuaDataRef(lua_State* L)
                 sizeof(DataRefTable[DataRefTableLastElement].DataRefName));
         strncpy(DataRefTable[DataRefTableLastElement].LuaVariable, VariableWanted,
                 sizeof(DataRefTable[DataRefTableLastElement].LuaVariable));
+        snprintf(DataRefTable[DataRefTableLastElement].DefinedAt,
+                 sizeof(DataRefTable[DataRefTableLastElement].DefinedAt),
+                 "%s", callSite.c_str());
     }
 
     PushDataRefToLuaVariable(VariableWanted, DataRefIdWanted, DataRefTypeIdWanted, IndexWanted);
@@ -9538,66 +9610,14 @@ void FlyWithLuaMenuHandler(void* /*mRef*/, void* iRef)
 /*  extended with logType by Tedii */
 void logMsg(ELogType logType, std::string message)
 {
-    // When a FlyWithLua C binding logs a "FlyWithLua Error:" directly during an active
-    // Lua call on the X-Plane main thread (e.g. dataref/get/set "DataRef does not exist"),
-    // append the calling Lua script path and line number so Log.txt and Developer Console
-    // pinpoint the exact line without changing return/quarantine semantics.
-    if (FWLLua != nullptr && gLuaStateInitialized &&
-        std::this_thread::get_id() == gMainThreadId &&
-        (message.rfind("FlyWithLua Error:", 0) == 0 ||
-         message.rfind("FlyWithLua Warning:", 0) == 0))
+    // When a FlyWithLua C binding logs a "FlyWithLua Error:" or "FlyWithLua Warning:"
+    // directly during an active Lua call on the X-Plane main thread, append the calling
+    // Lua script name and line number so Log.txt and Developer Console pinpoint the
+    // exact line without changing return/quarantine semantics.
+    if (message.rfind("FlyWithLua Error:", 0) == 0 ||
+        message.rfind("FlyWithLua Warning:", 0) == 0)
     {
-        lua_Debug ar{};
-        std::string fallbackLoc;
-        std::string chosenLoc;
-        for (int level = 0; level < 8; ++level)
-        {
-            if (!lua_getstack(FWLLua, level, &ar))
-            {
-                break;
-            }
-            if (lua_getinfo(FWLLua, "Sl", &ar) && ar.currentline > 0)
-            {
-                const char* src = (ar.source != nullptr && ar.source[0] == '@')
-                                      ? (ar.source + 1)
-                                      : ar.short_src;
-                if (src != nullptr && src[0] != '\0')
-                {
-                    std::string srcStr(src);
-                    // Shorten FlyWithLua Scripts/ (or plugin-root) prefixes so the script name
-                    // and line number stand out cleanly in Log.txt and Developer Console
-                    // (surrounding script-error lines still log the full absolute path).
-                    std::string displaySrc = srcStr;
-                    if (!scriptDir.empty() && displaySrc.size() > scriptDir.size() + 1 &&
-                        displaySrc.compare(0, scriptDir.size(), scriptDir) == 0 &&
-                        (displaySrc[scriptDir.size()] == '/' || displaySrc[scriptDir.size()] == '\\'))
-                    {
-                        displaySrc.erase(0, scriptDir.size() + 1);
-                    }
-                    else if (!pluginMainDir.empty() && displaySrc.size() > pluginMainDir.size() + 1 &&
-                             displaySrc.compare(0, pluginMainDir.size(), pluginMainDir) == 0 &&
-                             (displaySrc[pluginMainDir.size()] == '/' || displaySrc[pluginMainDir.size()] == '\\'))
-                    {
-                        displaySrc.erase(0, pluginMainDir.size() + 1);
-                    }
-                    std::string loc = displaySrc + ":" + std::to_string(ar.currentline);
-                    if (fallbackLoc.empty())
-                    {
-                        fallbackLoc = loc;
-                    }
-                    // Skip internal FlyWithLua.ini wrapper frames (e.g. dataref_table(),
-                    // DATAREF_META_TABLE.__index/__newindex) so we pinpoint the user's
-                    // calling script and line number instead of FlyWithLua.ini.
-                    if (srcStr.find("Internals/FlyWithLua.ini") == std::string::npos &&
-                        srcStr.find("Internals\\FlyWithLua.ini") == std::string::npos)
-                    {
-                        chosenLoc = loc;
-                        break;
-                    }
-                }
-            }
-        }
-        const std::string& finalLoc = !chosenLoc.empty() ? chosenLoc : fallbackLoc;
+        const std::string finalLoc = GetCurrentLuaCallSite();
         if (!finalLoc.empty() && message.find(finalLoc) == std::string::npos)
         {
             message += " (" + finalLoc + ")";
