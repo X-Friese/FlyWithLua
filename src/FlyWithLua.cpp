@@ -9515,6 +9515,8 @@ void logMsg(ELogType logType, std::string message)
         message.rfind("FlyWithLua Error:", 0) == 0)
     {
         lua_Debug ar{};
+        std::string fallbackLoc;
+        std::string chosenLoc;
         for (int level = 0; level < 8; ++level)
         {
             if (!lua_getstack(FWLLua, level, &ar))
@@ -9528,14 +9530,28 @@ void logMsg(ELogType logType, std::string message)
                                       : ar.short_src;
                 if (src != nullptr && src[0] != '\0')
                 {
-                    std::string loc = std::string(src) + ":" + std::to_string(ar.currentline);
-                    if (message.find(loc) == std::string::npos)
+                    std::string srcStr(src);
+                    std::string loc = srcStr + ":" + std::to_string(ar.currentline);
+                    if (fallbackLoc.empty())
                     {
-                        message += " (" + loc + ")";
+                        fallbackLoc = loc;
+                    }
+                    // Skip internal FlyWithLua.ini wrapper frames (e.g. dataref_table(),
+                    // DATAREF_META_TABLE.__index/__newindex) so we pinpoint the user's
+                    // calling script and line number instead of FlyWithLua.ini.
+                    if (srcStr.find("Internals/FlyWithLua.ini") == std::string::npos &&
+                        srcStr.find("Internals\\FlyWithLua.ini") == std::string::npos)
+                    {
+                        chosenLoc = loc;
+                        break;
                     }
                 }
-                break;
             }
+        }
+        const std::string& finalLoc = !chosenLoc.empty() ? chosenLoc : fallbackLoc;
+        if (!finalLoc.empty() && message.find(finalLoc) == std::string::npos)
+        {
+            message += " (" + finalLoc + ")";
         }
     }
 
