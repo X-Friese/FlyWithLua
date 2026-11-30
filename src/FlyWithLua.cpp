@@ -297,6 +297,7 @@
 #include <vector>
 #include <algorithm>
 #include <filesystem>
+#include <thread>
 #include <sol.hpp>
 #include "XSBComDefs.h"
 #include "FloatingWindows/FWLIntegration.h"
@@ -997,6 +998,10 @@ void EnqueueFollowupCommand(XPLMCommandRef cmd)
 // Tracks whether the current FWLLua state has had core C functions registered
 // (false on initial startup and right after XPluginDisable() -> XPluginEnable()).
 bool gLuaStateInitialized = false;
+
+// X-Plane main thread ID captured in XPluginStart/XPluginEnable so logMsg() never
+// touches FWLLua from background worker threads (e.g. async update checks).
+std::thread::id gMainThreadId;
 
 int MyReloadScriptsCommandHandler(XPLMCommandRef inCommand,
                                   XPLMCommandPhase inPhase,
@@ -8317,6 +8322,7 @@ PLUGIN_API int XPluginStart(
         char* outSig,
         char* outDesc)
 {
+    gMainThreadId = std::this_thread::get_id();
     // int    i;
 
 
@@ -8526,6 +8532,7 @@ PLUGIN_API void XPluginDisable(void)
 
 PLUGIN_API int XPluginEnable(void)
 {
+    gMainThreadId = std::this_thread::get_id();
     // init screen size
     XPLMGetScreenSize(&LAST_SCREEN_WIDTH, &LAST_SCREEN_HIGHT);
 
@@ -9498,6 +9505,39 @@ void FlyWithLuaMenuHandler(void* /*mRef*/, void* iRef)
 /*  extended with logType by Tedii */
 void logMsg(ELogType logType, std::string message)
 {
+    // When a FlyWithLua C binding logs a "FlyWithLua Error:" directly during an active
+    // Lua call on the X-Plane main thread (e.g. dataref/get/set "DataRef does not exist"),
+    // append the calling Lua script path and line number so Log.txt and Developer Console
+    // pinpoint the exact line without changing return/quarantine semantics.
+    if (FWLLua != nullptr && gLuaStateInitialized &&
+        std::this_thread::get_id() == gMainThreadId &&
+        message.rfind("FlyWithLua Error:", 0) == 0)
+    {
+        lua_Debug ar{};
+        for (int level = 0; level < 8; ++level)
+        {
+            if (!lua_getstack(FWLLua, level, &ar))
+            {
+                break;
+            }
+            if (lua_getinfo(FWLLua, "Sl", &ar) && ar.currentline > 0)
+            {
+                const char* src = (ar.source != nullptr && ar.source[0] == '@')
+                                      ? (ar.source + 1)
+                                      : ar.short_src;
+                if (src != nullptr && src[0] != '\0')
+                {
+                    std::string loc = std::string(src) + ":" + std::to_string(ar.currentline);
+                    if (message.find(loc) == std::string::npos)
+                    {
+                        message += " (" + loc + ")";
+                    }
+                }
+                break;
+            }
+        }
+    }
+
     std::string out = message + "\n";
 
     //if XSquawkBox not connected / not installed fall back to DevCon
