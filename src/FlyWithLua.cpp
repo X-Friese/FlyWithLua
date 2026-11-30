@@ -2,7 +2,7 @@
 //  FlyWithLua Plugin for X-Plane 12
 // ----------------------------------
 
-#define PLUGIN_VERSION_NO "2.8.24"
+#define PLUGIN_VERSION_NO "2.8.24.1"
 #define PLUGIN_VERSION_BUILD __DATE__ " " __TIME__
 #define PLUGIN_VERSION PLUGIN_VERSION_NO " build " PLUGIN_VERSION_BUILD
 
@@ -193,6 +193,7 @@
  *  v2.8.23.1 [fixed] Fix CTD (EXC_BAD_ACCESS) when opening LuiGee UX Guide or creating an ImGui window from inside an active Lua ImGui callback; sync ImgWindow v2.5.0 final tag
  *  v2.8.23.2 [fixed] Rename SkunkCrafts channels to Stable/Latest (avoiding legacy SGES beta.cfg collisions), add pure-v3 SCU fallback, and stamp version into packaged ZIP skunkcrafts_updater.cfg
  *  v2.8.24 [Added]   Native C++ Developer Console (live filtered log, protected lua_pcall REPL, DataRef inspection, Quarantine dropdown), Searchable Macros Browser & bottom-horizon legacy menu pagination, ImgWindow v2.5.1 + ImGee v1.5.4 LuiGee parity, CockpitNotes v1.1.1, and SCU channel scanning fixes
+ *  v2.8.24.1 [fixed] Route Reload Scripts / Macros / Dev Console UI buttons through XPLMCommandOnce at top of flight loop (fixing jjjLib1 panel reload order), log script:line on runtime Lua & C-binding DataRef errors, fix Disable->Enable exit script error, and fix 1-2px LUA RUNNING badge clip
  *
  *  Markus (Teddii):
  *  v2.1.20 [changed] bug fixed in Luahid_open() and Luahid_open_path(), setting last HID device index back if no device was found
