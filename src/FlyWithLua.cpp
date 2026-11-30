@@ -1021,6 +1021,20 @@ void ResetLuaEngine();
 bool RunLuaString(const std::string& LuaCommandString);
 
 bool ReadScriptFile(const char* FileNameToRead, bool isSubfolder = false);
+
+// Log the Lua error message (including filename:line when provided by Lua) from the
+// top of FWLLua's stack without popping it, so DebugLua() stack dumps stay intact.
+static void LogTopLuaError()
+{
+    if (FWLLua != nullptr && lua_gettop(FWLLua) > 0 && lua_isstring(FWLLua, -1))
+    {
+        const char* luaErr = lua_tostring(FWLLua, -1);
+        if (luaErr != nullptr && luaErr[0] != '\0')
+        {
+            logMsg(logToDevCon, std::string("FlyWithLua Error: ").append(luaErr));
+        }
+    }
+}
 bool ReadQtScriptFile(const char* QtFileNameToRead);
 
 bool RunLuaChunk(const char* ChunkName);
@@ -1312,18 +1326,30 @@ int FWLCommandCallback(
     lua_setglobal(FWLLua, "COMMAND_PROCESSING");
     if (inPhase == xplm_CommandBegin)
     {
-        if (!CommandTable[CommandNumber].BeginCommand.empty())
-            luaL_dostring(FWLLua, CommandTable[CommandNumber].BeginCommand.c_str());
+        if (!CommandTable[CommandNumber].BeginCommand.empty() &&
+            luaL_dostring(FWLLua, CommandTable[CommandNumber].BeginCommand.c_str()) != 0)
+        {
+            LogTopLuaError();
+            lua_pop(FWLLua, 1);
+        }
     }
     if (inPhase == xplm_CommandContinue)
     {
-        if (!CommandTable[CommandNumber].ContinueCommand.empty())
-            luaL_dostring(FWLLua, CommandTable[CommandNumber].ContinueCommand.c_str());
+        if (!CommandTable[CommandNumber].ContinueCommand.empty() &&
+            luaL_dostring(FWLLua, CommandTable[CommandNumber].ContinueCommand.c_str()) != 0)
+        {
+            LogTopLuaError();
+            lua_pop(FWLLua, 1);
+        }
     }
     if (inPhase == xplm_CommandEnd)
     {
-        if (!CommandTable[CommandNumber].EndCommand.empty())
-            luaL_dostring(FWLLua, CommandTable[CommandNumber].EndCommand.c_str());
+        if (!CommandTable[CommandNumber].EndCommand.empty() &&
+            luaL_dostring(FWLLua, CommandTable[CommandNumber].EndCommand.c_str()) != 0)
+        {
+            LogTopLuaError();
+            lua_pop(FWLLua, 1);
+        }
     }
     CopyDataRefsToXPlane();
     lua_getglobal(FWLLua, "COMMAND_PROCESSING");
@@ -1413,6 +1439,7 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
         lua_getglobal(FWLLua, "DO_EVERY_DRAW_CHUNK");
         if (lua_pcall(FWLLua, 0, LUA_MULTRET, 0))
         {
+            LogTopLuaError();
             logMsg(logToDevCon, "FlyWithLua Error: Can't execute window draw callback chunk.");
             LuaIsRunning = false;
         }
@@ -3363,6 +3390,7 @@ bool StoreLuaChunk(const std::string& LuaCommandString, const char* ChunkName)
     if (!LuaIsRunning) return false;
     if (luaL_loadstring(FWLLua, LuaCommandString.c_str()))
     {
+        LogTopLuaError();
         logMsg(logToDevCon, std::string(
                 "FlyWithLua Error: Can't store command string into a Lua chunk. The string should be stored into: ").append(
                 ChunkName));
@@ -7214,6 +7242,7 @@ bool RunLuaString(const std::string& LuaCommandString)
     CopyDataRefsToLua();
     if (luaL_dostring(FWLLua, LuaCommandString.c_str()))
     {
+        LogTopLuaError();
         logMsg(logToDevCon, "FlyWithLua Error: Can't execute command string. The string who failed is:");
         logMsg(logToDevCon, LuaCommandString);
         LuaIsRunning = false;
@@ -7234,6 +7263,7 @@ bool RunLuaChunk(const char* ChunkName)
     }
     if (lua_pcall(FWLLua, 0, LUA_MULTRET, 0))
     {
+        LogTopLuaError();
         logMsg(logToDevCon,
                std::string("FlyWithLua Error: Can't execute Lua chunk. The chunk who failed is: ").append(ChunkName));
         LuaIsRunning = false;
@@ -7629,14 +7659,7 @@ bool ReadScriptFile(const char* FileNameToRead, bool isSubfolder)
 
     if (loadResult != 0)
     {
-        if (lua_gettop(FWLLua) > 0 && lua_isstring(FWLLua, -1))
-        {
-            const char* luaErr = lua_tostring(FWLLua, -1);
-            if (luaErr && luaErr[0] != '\0')
-            {
-                logMsg(logToDevCon, std::string("FlyWithLua Error: ").append(luaErr));
-            }
-        }
+        LogTopLuaError();
         logMsg(logToDevCon,
                std::string("FlyWithLua Error: Can't execute script file: ").append(FileNameToRead));
         return false;
