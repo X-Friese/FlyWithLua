@@ -985,6 +985,19 @@ XPLMCommandRef MyToggleDevConsoleCommand = nullptr;
 XPLMCommandRef MyOpenDevConsolePromptCommand = nullptr;
 XPLMCommandRef MyToggleMacroBrowserCommand = nullptr;
 
+// Deferred command slot (ABC pattern) drained at the top of MyEveryFrameLoopCallback
+// so ImGui buttons always trigger canonical X-Plane commands outside draw callbacks
+// and before DO_EVERY_FRAME_CHUNK executes.
+XPLMCommandRef gFollowupCommand = nullptr;
+void EnqueueFollowupCommand(XPLMCommandRef cmd)
+{
+    gFollowupCommand = cmd;
+}
+
+// Tracks whether the current FWLLua state has had core C functions registered
+// (false on initial startup and right after XPluginDisable() -> XPluginEnable()).
+bool gLuaStateInitialized = false;
+
 int MyReloadScriptsCommandHandler(XPLMCommandRef inCommand,
                                   XPLMCommandPhase inPhase,
                                   void* inRefcon);
@@ -7232,6 +7245,8 @@ bool RunLuaChunk(const char* ChunkName)
 
 void ResetLuaEngine()
 {
+    const bool hadInitializedLuaState = gLuaStateInitialized;
+
     // define some DataRefs
     gXSBMetarStringXDataRef = XPLMFindDataRef(XSB_WEATHER_METAR);
     gXSBTextMessageXDataRef = XPLMFindDataRef(XSB_TEXT_MESSAGE);
@@ -7240,13 +7255,17 @@ void ResetLuaEngine()
     gXSBTextUseXDataRef     = XPLMFindDataRef(XSB_TEXT_USE);
 
 
-    // run through the exit script
-    if ((LuaResetCount > 0) && !ReadScriptFile("Resources/plugins/FlyWithLua/Internals/FlyWithLua.exit"))
+    // Run the exit script only when tearing down a previously initialized Lua state
+    // (skip on cold start and right after XPluginDisable() -> XPluginEnable(), where
+    // XPluginDisable() already ran FlyWithLua.exit and FWLLua is an empty state).
+    if ((LuaResetCount > 0) && hadInitializedLuaState &&
+        !ReadScriptFile("Resources/plugins/FlyWithLua/Internals/FlyWithLua.exit"))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Unable to load exit file.");
     }
 
     LuaIsRunning = false;
+    gLuaStateInitialized = false;
 
     // killing all commands
     if (CommandTableLastElement > -1)
@@ -7344,13 +7363,16 @@ void ResetLuaEngine()
     RegisterEmbeddedModules(FWLLua);
 
     RegisterCoreCFunctionsToLua(FWLLua);
+    gLuaStateInitialized = true;
 
 
     // functions for fmod
     fmodint::RegisterFmodFunctionsToLua(FWLLua);
 
-    // Mid-flight font atlas rebuild on script reload (ABC pattern)
-    if (LuaResetCount > 0)
+    // Mid-flight font atlas rebuild on script reload (ABC pattern).
+    // Skip right after XPluginEnable() (hadInitializedLuaState == false), which just
+    // called ReadPrefFile() + InitializeImGui() cleanly.
+    if (LuaResetCount > 0 && hadInitializedLuaState)
     {
         const bool reopenDevCon = devcon::IsWindowOpen();
         const bool reopenMacroBrowser = macrobrowser::IsWindowOpen();
@@ -8155,6 +8177,7 @@ bool ReadAllScriptFiles()
     }
 
     RebuildAllMacroMenus();
+    devcon::OnScriptsReloaded();
 
     return true; // snagar
 }
@@ -8362,7 +8385,10 @@ PLUGIN_API void XPluginDisable(void)
 
     // close Lua
     LuaIsRunning = false;
+    gLuaStateInitialized = false;
+    gFollowupCommand = nullptr;
     lua_close(FWLLua);
+    FWLLua = nullptr;
 
     // Tear down the shared ImGui font atlas. All floating windows are closed first (see above and
     // TeardownImGui() Step 0), and Lua is gone, so nothing can draw against the dead atlas.
@@ -8606,6 +8632,8 @@ PLUGIN_API int XPluginEnable(void)
 
     // Starting the Lua engine
     /* use the default allocator. */
+    gFollowupCommand = nullptr;
+    gLuaStateInitialized = false;
     FWLLua = luaL_newstate();
     sol::set_default_state(FWLLua);
 
@@ -9227,6 +9255,18 @@ float MyEveryFrameLoopCallback(
         int /*inCounter*/,
         void* /*inRefcon*/)
 {
+    // Drain any deferred UI command / tick actions BEFORE DO_EVERY_FRAME_CHUNK runs so
+    // newly reloaded scripts always execute their first do_every_frame() before their
+    // first do_every_draw() (matching Plugins-menu command dispatch timing).
+    if (gFollowupCommand != nullptr)
+    {
+        XPLMCommandRef cmd = gFollowupCommand;
+        gFollowupCommand = nullptr;
+        XPLMCommandOnce(cmd);
+    }
+    devcon::OnFlightLoopTick();
+    macrobrowser::OnFlightLoopTick();
+
     // get time before execution
     clock_t time_start = clock();
 
@@ -9265,8 +9305,6 @@ float MyEveryFrameLoopCallback(
         lua_setglobal(FWLLua, "LUA_MEMORY_USAGE_KB");
     }
 
-    devcon::OnFlightLoopTick();
-    macrobrowser::OnFlightLoopTick();
     FlushDirtyMacroMenus();
 
     return -1;  // -1 will set callback to every frame

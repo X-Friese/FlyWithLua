@@ -29,6 +29,11 @@ bool IsWindowOpen();
 // Syncs the Plugins -> FlyWithLua -> "Developer Console" menu checkmark.
 void SyncMenuCheckmark();
 
+// Called after ReadAllScriptFiles() completes so the Quarantine dropdown stays
+// immediately up to date regardless of whether reload came from menu, command,
+// or UI button.
+void OnScriptsReloaded();
+
 } // namespace devcon
 } // namespace flywithlua
 

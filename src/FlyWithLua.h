@@ -19,6 +19,7 @@
 
 #include "XPLMSound.h"
 #include "XPLMMenus.h"
+#include "XPLMUtilities.h"
 
 //Teddii: Enum fuer "logMsg"
 enum ELogType
@@ -80,6 +81,14 @@ extern std::string imgui_custom_font3;
 extern XPLMMenuID FlyWithLuaMenuId;
 extern int LuiGeeGuideCheckedPosition;
 extern int DevConsoleCheckedPosition;
+
+// Canonical X-Plane commands for UI buttons (invoked via EnqueueFollowupCommand
+// from ImGui draw callbacks so business logic runs cleanly at the top of the
+// next flight-loop callback rather than inside an ImGui draw callback).
+extern XPLMCommandRef MyReloadScriptsCommand;
+extern XPLMCommandRef MyToggleDevConsoleCommand;
+extern XPLMCommandRef MyToggleMacroBrowserCommand;
+void EnqueueFollowupCommand(XPLMCommandRef cmd);
 
 struct MacroSummary {
     int index = -1;
