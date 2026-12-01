@@ -1934,6 +1934,18 @@ static int LuaGetMouseWheelAutoDefeat(lua_State* L) {
     return 1;
 }
 
+static int LuaSetDynamicCursorsEnabled(lua_State* L) {
+    bool enable = (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) ? (lua_toboolean(L, 1) != 0) : true;
+    ImGui::SetDynamicCursorsEnabled(enable);
+    lua_pushboolean(L, ImGui::GetDynamicCursorsEnabled());
+    return 1;
+}
+
+static int LuaGetDynamicCursorsEnabled(lua_State* L) {
+    lua_pushboolean(L, ImGui::GetDynamicCursorsEnabled());
+    return 1;
+}
+
 static int LuaSetDefaultComboArrowStyle(lua_State* L) {
     int raw = static_cast<int>(luaL_checkinteger(L, 1));
     if (raw >= 0 && raw <= 3) {
@@ -4889,6 +4901,11 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaSetMouseWheelAutoDefeat);        lua_setfield(L, -2, "set_mouse_wheel_auto_defeat");
     lua_pushcfunction(L, LuaGetMouseWheelAutoDefeat);        lua_setfield(L, -2, "GetMouseWheelAutoDefeat");
     lua_pushcfunction(L, LuaGetMouseWheelAutoDefeat);        lua_setfield(L, -2, "get_mouse_wheel_auto_defeat");
+
+    lua_pushcfunction(L, LuaSetDynamicCursorsEnabled);       lua_setfield(L, -2, "SetDynamicCursorsEnabled");
+    lua_pushcfunction(L, LuaSetDynamicCursorsEnabled);       lua_setfield(L, -2, "set_dynamic_cursors_enabled");
+    lua_pushcfunction(L, LuaGetDynamicCursorsEnabled);       lua_setfield(L, -2, "GetDynamicCursorsEnabled");
+    lua_pushcfunction(L, LuaGetDynamicCursorsEnabled);       lua_setfield(L, -2, "get_dynamic_cursors_enabled");
 
     lua_pushcfunction(L, LuaSetDefaultComboArrowStyle);      lua_setfield(L, -2, "SetDefaultComboArrowStyle");
     lua_pushcfunction(L, LuaSetDefaultComboArrowStyle);      lua_setfield(L, -2, "set_default_combo_arrow_style");
