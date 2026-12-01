@@ -1793,21 +1793,24 @@ protected:
             dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part1);
             curX += p1Sz.x + 2.0f;
 
-            // Compact ImGee-style 3D [arrow-up] keycap matching <kbd>↑</kbd> in the (i) tooltip
-            const float iconSz = 12.0f;
+            // Compact ImGee-style 3D [arrow-up] keycap matching <kbd>↑</kbd> in the (i) tooltip.
+            // Integer-snap kMin.x and use an odd width (19px) with an odd icon size (11px) so
+            // the arrow shaft center (kMin.x + 9.5) sits dead-center between the 1px borders.
+            const float iconSz = 11.0f;
             const float kPadX = 4.0f;
-            const float kPadY = 2.0f;
+            const float kPadY = 2.5f;
             const float kBevel = 1.0f;
-            const float kW = std::floor(iconSz + kPadX * 2.0f + 0.5f);
-            const float kH = std::floor(iconSz + kPadY * 2.0f + kBevel + 0.5f);
+            const float kW = iconSz + kPadX * 2.0f; // 19.0f (odd)
+            const float kH = std::floor(iconSz + kPadY * 2.0f + kBevel + 0.5f); // 17.0f
+            const float kX = std::floor(curX + 0.5f);
             const float kY = std::floor(0.5f * (replRectMin.y + replRectMax.y - kH) + 0.5f);
-            const ImVec2 kMin(curX, kY);
-            const ImVec2 kMax(curX + kW, kY + kH);
+            const ImVec2 kMin(kX, kY);
+            const ImVec2 kMax(kX + kW, kY + kH);
             dl->AddRectFilled(ImVec2(kMin.x, kMin.y + kBevel), kMax, IM_COL32(16, 18, 24, 220), 3.0f);
             dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(46, 51, 62, 225), 3.0f);
             dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(124, 136, 156, 200), 3.0f, 0, 1.0f);
-            const float iconX = std::floor(kMin.x + 0.5f * (kW - iconSz) + 0.5f);
-            const float iconY = std::floor(kMin.y + 0.5f * ((kH - kBevel) - iconSz) + 0.5f);
+            const float iconX = kMin.x + kPadX;
+            const float iconY = kMin.y + 0.5f * ((kH - kBevel) - iconSz);
             ImGui::DrawVectorIcon(dl, ImVec2(iconX, iconY), iconSz, IM_COL32(226, 232, 242, 235), "arrow-up");
 
             curX += kW + 2.0f;
