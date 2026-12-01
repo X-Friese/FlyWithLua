@@ -1793,29 +1793,22 @@ protected:
             dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part1);
             curX += p1Sz.x + 2.0f;
 
-            // Compact ImGee-style 3D [Up] keycap matching <kbd>Up</kbd> in the (i) tooltip
-            ImFont* keyFont = smallFont ? smallFont : bodyFont;
-            const float keyFontSz = 12.5f;
-            const ImVec2 upSz = keyFont
-                                    ? keyFont->CalcTextSizeA(keyFontSz, FLT_MAX, 0.0f, "Up")
-                                    : ImVec2(16.0f, keyFontSz);
-            const float kPadX = 5.0f;
-            const float kPadY = 1.5f;
+            // Compact ImGee-style 3D [arrow-up] keycap matching <kbd>↑</kbd> in the (i) tooltip
+            const float iconSz = 12.0f;
+            const float kPadX = 4.0f;
+            const float kPadY = 2.0f;
             const float kBevel = 1.0f;
-            const float kW = std::floor(upSz.x + kPadX * 2.0f + 0.5f);
-            const float kH = std::floor(upSz.y + kPadY * 2.0f + kBevel + 0.5f);
+            const float kW = std::floor(iconSz + kPadX * 2.0f + 0.5f);
+            const float kH = std::floor(iconSz + kPadY * 2.0f + kBevel + 0.5f);
             const float kY = std::floor(0.5f * (replRectMin.y + replRectMax.y - kH) + 0.5f);
             const ImVec2 kMin(curX, kY);
             const ImVec2 kMax(curX + kW, kY + kH);
             dl->AddRectFilled(ImVec2(kMin.x, kMin.y + kBevel), kMax, IM_COL32(16, 18, 24, 220), 3.0f);
             dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(46, 51, 62, 225), 3.0f);
             dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(124, 136, 156, 200), 3.0f, 0, 1.0f);
-            dl->AddText(
-                keyFont ? keyFont : ImGui::GetFont(),
-                keyFontSz,
-                ImVec2(kMin.x + kPadX, kMin.y + kPadY - 0.5f),
-                IM_COL32(226, 232, 242, 235),
-                "Up");
+            const float iconX = std::floor(kMin.x + 0.5f * (kW - iconSz) + 0.5f);
+            const float iconY = std::floor(kMin.y + 0.5f * ((kH - kBevel) - iconSz) + 0.5f);
+            ImGui::DrawVectorIcon(dl, ImVec2(iconX, iconY), iconSz, IM_COL32(226, 232, 242, 235), "arrow-up");
 
             curX += kW + 2.0f;
             dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part2);
@@ -1890,7 +1883,7 @@ protected:
                 "**Protected Lua Prompt** (Press <kbd>Enter</kbd> to Run)\n\n"
                 "Everything typed here executes safely inside `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or move scripts to Quarantine.\n\n"
                 "* Press <kbd>Enter</kbd> to run (toggle **Multi** for a 4-line editor)\n"
-                "* Press <kbd>Up</kbd> / <kbd>Down</kbd> for persistent command history\n"
+                "* Press <kbd>\xE2\x86\x91</kbd> / <kbd>\xE2\x86\x93</kbd> for persistent command history\n"
                 "* Type `=expr` or any `path/to/dataref[i]` to inspect values directly (even when Lua is halted)");
         }
 
@@ -1902,7 +1895,7 @@ protected:
         ImGui::TimedTooltip::TextMD(
             mMultilineRepl
                 ? "**Multiline Editor Mode**  <badge=success>ON</badge>\n\n4-line Lua editor (`Enter` adds newlines; click **Run** or press `Ctrl/Cmd+Enter` to execute). Toggle OFF to return to 1-line mode."
-                : "**Multiline Editor Mode**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nSingle-line mode (`Enter` executes, `Up`/`Down` recalls history). Toggle ON to expand into a 4-line Lua editor.");
+                : "**Multiline Editor Mode**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nSingle-line mode (<kbd>Enter</kbd> executes, <kbd>\xE2\x86\x91</kbd>/<kbd>\xE2\x86\x93</kbd> recalls history). Toggle ON to expand into a 4-line Lua editor.");
 
         ImGui::SameLine();
         if (replFont) ImGui::PushFont(replFont);
