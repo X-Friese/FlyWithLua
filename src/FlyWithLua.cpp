@@ -1202,10 +1202,10 @@ int        LuiGeeGuideCheckedPosition = -1;
 int        DevConsoleCheckedPosition = -1;
 
 XPLMMenuCheck DevMenuMode;
-int DevModeCheckedPosition = 10;
+int DevModeCheckedPosition = -1;
 
 XPLMMenuCheck VerboseMenuMode;
-int VerboseModeCheckedPosition = 12;
+int VerboseModeCheckedPosition = -1;
 
 int bad_script_count = 0;
 int bad_scripts_found = 0;
@@ -7707,22 +7707,16 @@ void ResetLuaEngine()
 bool ReadPrefFile()
 {
   process_read_ini_file();
-  if (developer_mode == 0)
+  if (FlyWithLuaMenuId != nullptr && DevModeCheckedPosition >= 0)
   {
-    // No developer mode from prefs file so uncheck menu item.
-    XPLMCheckMenuItem(FlyWithLuaMenuId, DevModeCheckedPosition, 1);
-  } else {
-    // Developer mode on from prefs file so check menu item.
-    XPLMCheckMenuItem(FlyWithLuaMenuId, DevModeCheckedPosition, 2);
+    XPLMCheckMenuItem(FlyWithLuaMenuId, DevModeCheckedPosition,
+                      developer_mode == 0 ? xplm_Menu_Unchecked : xplm_Menu_Checked);
   }
 
-  if (verbose_logging_mode == 0)
+  if (FlyWithLuaMenuId != nullptr && VerboseModeCheckedPosition >= 0)
   {
-     // No verbose mode from prefs file so uncheck menu item.
-     XPLMCheckMenuItem(FlyWithLuaMenuId, VerboseModeCheckedPosition, 1);
-  } else {
-     // Developer mode on from prefs file so check menu item.
-     XPLMCheckMenuItem(FlyWithLuaMenuId, VerboseModeCheckedPosition, 2);
+    XPLMCheckMenuItem(FlyWithLuaMenuId, VerboseModeCheckedPosition,
+                      verbose_logging_mode == 0 ? xplm_Menu_Unchecked : xplm_Menu_Checked);
   }
   return true;
 }
@@ -8616,8 +8610,12 @@ PLUGIN_API void XPluginDisable(void)
         XPLMDestroyMenu(FlyWithLuaMenuId);
         FlyWithLuaMenuId = nullptr;
     }
-    ATCMenuItem      = -1;
-    MacroMenuItem    = -1;
+    ATCMenuItem                = -1;
+    MacroMenuItem              = -1;
+    DevModeCheckedPosition     = -1;
+    VerboseModeCheckedPosition = -1;
+    DevConsoleCheckedPosition  = -1;
+    LuiGeeGuideCheckedPosition = -1;
 
     // unregister callbacks
     XPLMUnregisterDrawCallback(FWLDrawWindowCallback, xplm_Phase_Window, 0, (void*) "FWLWindowDrawer");
