@@ -130,7 +130,8 @@ enum class LogSeverity {
     Warning,
     Error,
     ReplInput,
-    ReplOutput
+    ReplOutput,
+    Divider
 };
 
 struct LogEntry {
@@ -1327,10 +1328,18 @@ protected:
             {
                 std::ostringstream oss;
                 auto appendLine = [&](const LogEntry& e, bool trailingNewline) {
-                    if (mCopyTimestamps) {
-                        oss << "[" << e.timestamp << "] ";
+                    if (e.severity == LogSeverity::Divider) {
+                        if (mCopyTimestamps) {
+                            oss << "--- " << e.text << " [" << e.timestamp << "] ---";
+                        } else {
+                            oss << "--- " << e.text << " ---";
+                        }
+                    } else {
+                        if (mCopyTimestamps) {
+                            oss << "[" << e.timestamp << "] ";
+                        }
+                        oss << e.text;
                     }
-                    oss << e.text;
                     if (trailingNewline) {
                         oss << "\n";
                     }
@@ -1422,14 +1431,50 @@ protected:
                     case LogSeverity::Warning:    return ImVec4(1.0f, 0.80f, 0.30f, 1.0f);
                     case LogSeverity::ReplInput:  return ImVec4(0.45f, 0.85f, 1.0f, 1.0f);
                     case LogSeverity::ReplOutput: return ImVec4(0.55f, 0.92f, 0.62f, 1.0f);
+                    case LogSeverity::Divider:    return ImVec4(0.59f, 0.83f, 1.0f, 1.0f);
                     case LogSeverity::Info:
                     default:                      return ImVec4(0.86f, 0.88f, 0.90f, 1.0f);
                 }
             };
 
+            auto drawDividerBanner = [](ImDrawList* dl, float bandX0, float bandX1, float rowY0, float rowY1,
+                                        const LogEntry& e, bool isSelected, bool isHovered) {
+                char label[160];
+                std::snprintf(label, sizeof(label), "%s  [%s]", e.text.c_str(), e.timestamp.c_str());
+                const ImVec2 labelSz = ImGui::CalcTextSize(label);
+                const float midY = 0.5f * (rowY0 + rowY1);
+                const float bandW = bandX1 - bandX0;
+                const float labelX = (bandW > labelSz.x + 12.0f)
+                                         ? (bandX0 + 0.5f * (bandW - labelSz.x))
+                                         : (bandX0 + 6.0f);
+                const float labelY = midY - 0.5f * labelSz.y;
+
+                const ImU32 bgCol = isSelected
+                                        ? IM_COL32(55, 110, 185, 122)
+                                        : (isHovered ? IM_COL32(62, 118, 184, 68) : IM_COL32(52, 98, 154, 42));
+                const ImU32 ruleCol = isSelected
+                                          ? IM_COL32(145, 205, 255, 205)
+                                          : IM_COL32(105, 175, 230, 145);
+                const ImU32 textCol = IM_COL32(160, 218, 255, 255);
+
+                dl->AddRectFilled(ImVec2(bandX0, rowY0 - 1.0f), ImVec2(bandX1, rowY1 + 1.0f), bgCol, 2.0f);
+                const float leftRuleEnd = labelX - 10.0f;
+                const float rightRuleStart = labelX + labelSz.x + 10.0f;
+                if (leftRuleEnd > bandX0 + 12.0f) {
+                    dl->AddLine(ImVec2(bandX0 + 8.0f, midY), ImVec2(leftRuleEnd, midY), ruleCol, 1.5f);
+                }
+                if (bandX1 - 8.0f > rightRuleStart + 4.0f) {
+                    dl->AddLine(ImVec2(rightRuleStart, midY), ImVec2(bandX1 - 8.0f, midY), ruleCol, 1.5f);
+                }
+                dl->AddText(ImVec2(labelX, labelY), textCol, label);
+            };
+
             auto handleRowSelection = [&](int row, const LogEntry& e, bool doubleClicked) {
                 if (doubleClicked) {
-                    ImGui::SetClipboardText(e.text.c_str());
+                    std::string clipText = (e.severity == LogSeverity::Divider)
+                                               ? ("--- " + e.text + " [" + e.timestamp + "] ---")
+                                               : e.text;
+                    ImGui::SetClipboardText(clipText.c_str());
                     mCopiedToastTimer = 1.5f;
                     mSelStart = mSelEnd = mSelAnchor = row;
                     return;
@@ -1472,10 +1517,18 @@ protected:
                     std::ostringstream oss;
                     for (int idx = mSelStart; idx <= mSelEnd && idx < filteredCount; ++idx) {
                         const auto& e = filtered[static_cast<size_t>(idx)];
-                        if (mCopyTimestamps) {
-                            oss << "[" << e.timestamp << "] ";
+                        if (e.severity == LogSeverity::Divider) {
+                            if (mCopyTimestamps) {
+                                oss << "--- " << e.text << " [" << e.timestamp << "] ---";
+                            } else {
+                                oss << "--- " << e.text << " ---";
+                            }
+                        } else {
+                            if (mCopyTimestamps) {
+                                oss << "[" << e.timestamp << "] ";
+                            }
+                            oss << e.text;
                         }
-                        oss << e.text;
                         if (mSelStart != mSelEnd) {
                             oss << "\n";
                         }
@@ -1489,8 +1542,12 @@ protected:
                 ImGui::TextDisabled("(No matching log entries -- type :help in the Lua prompt below to get started)");
             } else if (mWrapLines) {
                 // 2-column borderless table gives pixel-perfect hanging indent + full-row selection highlight
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImVec2 logClipMin = dl->GetClipRectMin();
+                const ImVec2 logClipMax = dl->GetClipRectMax();
                 const float winLeft = ImGui::GetWindowPos().x;
                 const float winRight = winLeft + ImGui::GetWindowWidth();
+                const float lineH = ImGui::GetTextLineHeight();
                 const bool logHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
                 if (ImGui::BeginTable("##DevConWrapTbl", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX)) {
                     ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed);
@@ -1499,6 +1556,33 @@ protected:
                         const LogEntry& e = filtered[static_cast<size_t>(row)];
                         const bool isSelected = (mSelStart >= 0 && row >= mSelStart && row <= mSelEnd);
                         ImGui::TableNextRow();
+
+                        if (e.severity == LogSeverity::Divider) {
+                            ImGui::TableSetColumnIndex(0);
+                            const float rowY0 = ImGui::GetCursorScreenPos().y;
+                            ImGui::Dummy(ImVec2(0.0f, lineH));
+
+                            ImGui::TableSetColumnIndex(1);
+                            ImGui::PushID(row);
+                            ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, lineH));
+                            const float rowY1 = rowY0 + lineH;
+                            const bool rowHovered = logHovered &&
+                                                    ImGui::IsMouseHoveringRect(ImVec2(winLeft, rowY0), ImVec2(winRight, rowY1));
+                            dl->PushClipRect(logClipMin, logClipMax, false);
+                            drawDividerBanner(dl, logClipMin.x + 2.0f, logClipMax.x - 2.0f, rowY0, rowY1,
+                                              e, isSelected, rowHovered);
+                            dl->PopClipRect();
+                            if (rowHovered) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                                    handleRowSelection(row, e, true);
+                                } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                                    handleRowSelection(row, e, false);
+                                }
+                            }
+                            ImGui::PopID();
+                            continue;
+                        }
 
                         ImGui::TableSetColumnIndex(0);
                         const float rowY0 = ImGui::GetCursorScreenPos().y;
@@ -1537,6 +1621,9 @@ protected:
                 ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.22f, 0.43f, 0.73f, 0.48f));
                 ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.22f, 0.43f, 0.73f, 0.65f));
                 ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImVec2 logClipMin = dl->GetClipRectMin();
+                const ImVec2 logClipMax = dl->GetClipRectMax();
+                const float lineH = ImGui::GetTextLineHeight();
                 ImGuiListClipper clipper;
                 clipper.Begin(filteredCount);
                 while (clipper.Step()) {
@@ -1544,6 +1631,28 @@ protected:
                         const LogEntry& e = filtered[static_cast<size_t>(row)];
                         const bool isSelected = (mSelStart >= 0 && row >= mSelStart && row <= mSelEnd);
                         ImGui::PushID(row);
+                        if (e.severity == LogSeverity::Divider) {
+                            const float rowY0 = ImGui::GetCursorScreenPos().y;
+                            const float rowY1 = rowY0 + lineH;
+                            // Exact lineH height keeps ImGuiListClipper calculations 100% uniform
+                            ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+                            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+                            ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
+                            if (ImGui::Selectable("##DevConDivider", isSelected,
+                                                  ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_SpanAllColumns,
+                                                  ImVec2(0.0f, lineH))) {
+                                handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+                            }
+                            ImGui::PopStyleColor(3);
+                            const bool rowHovered = ImGui::IsItemHovered();
+                            drawDividerBanner(dl, logClipMin.x + 2.0f, logClipMax.x - 2.0f, rowY0, rowY1,
+                                              e, isSelected, rowHovered);
+                            if (rowHovered) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                            }
+                            ImGui::PopID();
+                            continue;
+                        }
                         const ImVec2 tsPos = ImGui::GetCursorScreenPos();
                         char tsBuf[24];
                         std::snprintf(tsBuf, sizeof(tsBuf), "[%s]", e.timestamp.c_str());
@@ -1900,6 +2009,13 @@ std::shared_ptr<FWLDevConsoleWindow> gConsoleWindow;
 void AppendLog(const std::string& message) {
     LogSeverity sev = ClassifyMessage(message);
     AppendMultilineInternal(message, sev, true);
+}
+
+void AppendReloadDivider(int runNumber) {
+    AppendEntryInternal(
+        "Scripts Reloaded (Run #" + std::to_string(runNumber) + ")",
+        LogSeverity::Divider,
+        false);
 }
 
 void OnPluginEnable() {

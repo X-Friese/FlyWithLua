@@ -7412,6 +7412,10 @@ bool RunLuaChunk(const char* ChunkName)
 void ResetLuaEngine()
 {
     const bool hadInitializedLuaState = gLuaStateInitialized;
+    if (LuaResetCount > 0)
+    {
+        devcon::AppendReloadDivider(LuaResetCount + 1);
+    }
 
     // define some DataRefs
     gXSBMetarStringXDataRef = XPLMFindDataRef(XSB_WEATHER_METAR);
