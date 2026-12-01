@@ -1806,12 +1806,12 @@ protected:
             const float kY = std::floor(0.5f * (replRectMin.y + replRectMax.y - kH) + 0.5f);
             const ImVec2 kMin(kX, kY);
             const ImVec2 kMax(kX + kW, kY + kH);
-            dl->AddRectFilled(ImVec2(kMin.x, kMin.y + kBevel), kMax, IM_COL32(16, 18, 24, 220), 3.0f);
-            dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(46, 51, 62, 225), 3.0f);
-            dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(124, 136, 156, 200), 3.0f, 0, 1.0f);
+            dl->AddRectFilled(ImVec2(kMin.x, kMin.y + kBevel), kMax, IM_COL32(16, 18, 24, 175), 3.0f);
+            dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(46, 51, 62, 185), 3.0f);
+            dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(124, 136, 156, 165), 3.0f, 0, 1.0f);
             const float iconX = kMin.x + kPadX;
             const float iconY = kMin.y + 0.5f * ((kH - kBevel) - iconSz);
-            ImGui::DrawVectorIcon(dl, ImVec2(iconX, iconY), iconSz, IM_COL32(226, 232, 242, 235), "arrow-up");
+            ImGui::DrawVectorIcon(dl, ImVec2(iconX, iconY), iconSz, hintCol, "arrow-up");
 
             curX += kW + 2.0f;
             dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part2);
