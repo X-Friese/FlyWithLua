@@ -257,13 +257,27 @@ end
 local imgee_showcase_wnd = nil
 
 function imgee_showcase_on_build(wnd, x, y)
-    if imgui.PushFont then imgui.PushFont("Roboto-Regular-16") end
-    if imgui.ShowImGeeDemoContent then
-        imgui.ShowImGeeDemoContent("##FWLImGeeShowcase")
+    local showcase_title = "ImGee Interactive Showcase (v" .. imgee_ver .. ")"
+    if float_wnd_begin_chrome_body then
+        if float_wnd_begin_chrome_body(wnd, showcase_title, true) then
+            if imgui.PushFont then imgui.PushFont("Roboto-Regular-16") end
+            if imgui.ShowImGeeDemoContent then
+                imgui.ShowImGeeDemoContent("##FWLImGeeShowcase")
+            else
+                imgui.TextUnformatted("ImGee Interactive Showcase is not available in this build.")
+            end
+            if imgui.PopFont then imgui.PopFont() end
+        end
+        float_wnd_end_chrome_body()
     else
-        imgui.TextUnformatted("ImGee Interactive Showcase is not available in this build.")
+        if imgui.PushFont then imgui.PushFont("Roboto-Regular-16") end
+        if imgui.ShowImGeeDemoContent then
+            imgui.ShowImGeeDemoContent("##FWLImGeeShowcase")
+        else
+            imgui.TextUnformatted("ImGee Interactive Showcase is not available in this build.")
+        end
+        if imgui.PopFont then imgui.PopFont() end
     end
-    if imgui.PopFont then imgui.PopFont() end
 end
 
 function imgee_showcase_on_close(wnd)
@@ -279,12 +293,13 @@ function open_imgee_showcase_window()
         float_wnd_bring_to_front(imgee_showcase_wnd)
         return
     end
-    imgee_showcase_wnd = float_wnd_create(900, 660, 1, true)
+    -- Decoration 3 = xplm_WindowDecorationSelfDecoratedResizable (true glass-capable transparent window!)
+    imgee_showcase_wnd = float_wnd_create(940, 690, 3, true)
     float_wnd_set_title(imgee_showcase_wnd, "ImGee Interactive Showcase (v" .. imgee_ver .. ")")
     float_wnd_set_imgui_builder(imgee_showcase_wnd, "imgee_showcase_on_build")
     float_wnd_set_onclose(imgee_showcase_wnd, "imgee_showcase_on_close")
     if float_wnd_set_resizing_limits then
-        float_wnd_set_resizing_limits(imgee_showcase_wnd, 740, 480, 10000, 10000)
+        float_wnd_set_resizing_limits(imgee_showcase_wnd, 760, 500, 10000, 10000)
     end
     if float_wnd_set_scrolling then
         float_wnd_set_scrolling(imgee_showcase_wnd, false)
