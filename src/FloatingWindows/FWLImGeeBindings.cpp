@@ -4464,10 +4464,13 @@ static int LuaShowImGeeDemoWindow(lua_State* L) {
 
 static int LuaShowImGeeDemoContent(lua_State* L) {
     ScopedShowcaseRobotoFont fontGuard;
-    const char* str_id = (lua_gettop(L) >= 1 && lua_type(L, 1) == LUA_TSTRING)
+    const int top = lua_gettop(L);
+    const char* str_id = (top >= 1 && lua_type(L, 1) == LUA_TSTRING)
                              ? lua_tostring(L, 1)
                              : "##ImGeeDemo";
-    ImGui::ShowImGeeDemoContent(str_id);
+    const bool host_supports_transparency =
+        (top >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : true;
+    ImGui::ShowImGeeDemoContent(str_id, host_supports_transparency);
     return 0;
 }
 

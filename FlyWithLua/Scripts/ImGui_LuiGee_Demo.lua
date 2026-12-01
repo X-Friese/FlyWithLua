@@ -258,11 +258,12 @@ local imgee_showcase_wnd = nil
 
 function imgee_showcase_on_build(wnd, x, y)
     local showcase_title = "ImGee Interactive Showcase (v" .. imgee_ver .. ")"
+    local supports_transparency = not (float_wnd_is_popped and float_wnd_is_popped(wnd))
     if float_wnd_begin_chrome_body then
         if float_wnd_begin_chrome_body(wnd, showcase_title, true) then
             if imgui.PushFont then imgui.PushFont("Roboto-Regular-16") end
             if imgui.ShowImGeeDemoContent then
-                imgui.ShowImGeeDemoContent("##FWLImGeeShowcase")
+                imgui.ShowImGeeDemoContent("##FWLImGeeShowcase", supports_transparency)
             else
                 imgui.TextUnformatted("ImGee Interactive Showcase is not available in this build.")
             end
@@ -272,7 +273,7 @@ function imgee_showcase_on_build(wnd, x, y)
     else
         if imgui.PushFont then imgui.PushFont("Roboto-Regular-16") end
         if imgui.ShowImGeeDemoContent then
-            imgui.ShowImGeeDemoContent("##FWLImGeeShowcase")
+            imgui.ShowImGeeDemoContent("##FWLImGeeShowcase", supports_transparency)
         else
             imgui.TextUnformatted("ImGee Interactive Showcase is not available in this build.")
         end

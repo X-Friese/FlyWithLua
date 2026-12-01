@@ -1007,10 +1007,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
     const bool showDragBar = fwlWnd->IsSelfDecorated() && !fwlWnd->IsPoppedOut() && !fwlWnd->IsInVR();
 
     const float winW = ImGui::GetWindowWidth();
-    const float winH = ImGui::GetWindowHeight();
-    const float padX = inSimSelfResizable ? 12.0f : 8.0f;
-    const float outerPadY = ImGui::GetStyle().WindowPadding.y;
-    const float padBot = (std::max)(inSimSelfResizable ? 10.0f : 6.0f, outerPadY + 2.0f);
+    const float padX = (std::max)(8.0f, ImGui::GetStyle().WindowPadding.x);
     const float topBarY = inSimSelfResizable ? 6.0f : 4.0f;
     const float barItemH = 18.0f;
 
@@ -1120,23 +1117,16 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         fwlWnd->ClearWindowDragArea();
     }
 
-    const float bodyStartY = showDragBar ? (topBarY + barItemH + 5.0f) : 4.0f;
+    // Keep content directly inside the host window (no nested BeginChild) so widgets like
+    // ImGui::ShowImGeeDemoContent() see the full host window rect for edge-to-edge backdrops.
+    const float bodyStartY = showDragBar ? (topBarY + barItemH + 6.0f) : ImGui::GetStyle().WindowPadding.y;
     ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
-    const ImVec2 innerSize(
-        (std::max)(120.0f, winW - padX * 2.0f),
-        (std::max)(80.0f, winH - bodyStartY - padBot));
-
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    const bool open = ImGui::BeginChild("##FWLLuaChromeBody", innerSize, false,
-                                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::PopStyleColor();
-    lua_pushboolean(L, open);
+    lua_pushboolean(L, true);
     return 1;
 }
 
 int LuaFloatingWindowEndChromeBody(lua_State *L) {
     (void)L;
-    ImGui::EndChild();
     ImGui::PopID();
     return 0;
 }
