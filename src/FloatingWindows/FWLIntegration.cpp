@@ -53,12 +53,20 @@ namespace {
 
 // ImgWindow's constructor activates the newly created ImGuiContext without restoring the
 // caller's context. Whenever a window is constructed while another ImGui window is mid-frame
-// (e.g. from a Lua imgui builder callback), leaving GImGui pointed at the unstarted context
-// causes the next ImGui call to dereference CurrentWindow == nullptr (EXC_BAD_ACCESS).
+// (e.g. from a Lua imgui builder callback, where prev != nullptr), leaving GImGui pointed at
+// the unstarted context causes the next ImGui call to dereference CurrentWindow == nullptr.
+// When prev == nullptr (top-level Lua or do_often()), leave the newly created context active
+// to match ImGui::CreateContext() and legacy FlyWithLua v2.8.12 behavior so scripts such as
+// LandingRate-1.84VR.lua / LandingRate_v2.00.lua can call imgui.PushStyleColor(Col.WindowBg, ...)
+// immediately after float_wnd_create().
 struct ScopedRestoreImGuiContext {
     ImGuiContext* prev;
     ScopedRestoreImGuiContext() : prev(ImGui::GetCurrentContext()) {}
-    ~ScopedRestoreImGuiContext() { ImGui::SetCurrentContext(prev); }
+    ~ScopedRestoreImGuiContext() {
+        if (prev != nullptr && ImGui::GetCurrentContext() != prev) {
+            ImGui::SetCurrentContext(prev);
+        }
+    }
     ScopedRestoreImGuiContext(const ScopedRestoreImGuiContext&) = delete;
     ScopedRestoreImGuiContext& operator=(const ScopedRestoreImGuiContext&) = delete;
 };
@@ -940,6 +948,197 @@ int LuaFloatingWindowSetScrolling(lua_State *L) {
     return 0;
 }
 
+int LuaFloatingWindowSetDragArea(lua_State *L) {
+    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) ||
+        !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
+        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_drag_area");
+        return 0;
+    }
+    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
+    if (fwlWnd) {
+        fwlWnd->SetWindowDragArea(
+            static_cast<int>(lua_tointeger(L, 2)),
+            static_cast<int>(lua_tointeger(L, 3)),
+            static_cast<int>(lua_tointeger(L, 4)),
+            static_cast<int>(lua_tointeger(L, 5)));
+    }
+    return 0;
+}
+
+int LuaFloatingWindowClearDragArea(lua_State *L) {
+    if (!lua_islightuserdata(L, 1)) {
+        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_clear_drag_area");
+        return 0;
+    }
+    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
+    if (fwlWnd) {
+        fwlWnd->ClearWindowDragArea();
+    }
+    return 0;
+}
+
+int LuaFloatingWindowIsMoving(lua_State *L) {
+    if (!lua_islightuserdata(L, 1)) {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
+    lua_pushboolean(L, fwlWnd ? fwlWnd->IsWindowMoving() : false);
+    return 1;
+}
+
+// Draws FlyWithLua's sleek self-decorated Row-1 chrome bar ([X] Close | Left-Drag Bar + Title | [Pop-Out])
+// for decoration=3 (xplm_WindowDecorationSelfDecoratedResizable) glass windows and opens a cleanly inset,
+// transparent inner child body so ImGuiCol_WindowBg.w controls live glass transparency over X-Plane.
+// Automatically hides Row 1 when popped out or in VR. Must be paired with float_wnd_end_chrome_body().
+int LuaFloatingWindowBeginChromeBody(lua_State *L) {
+    if (!lua_islightuserdata(L, 1)) {
+        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_begin_chrome_body");
+        lua_pushboolean(L, false);
+        return 1;
+    }
+    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
+    if (!fwlWnd) {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+
+    const char* title = (lua_gettop(L) >= 2 && lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : nullptr;
+    const bool showPopOut = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (lua_toboolean(L, 3) != 0) : true;
+
+    const bool inSimSelfResizable =
+        fwlWnd->IsInsideSim() && (fwlWnd->GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
+    const bool showDragBar = fwlWnd->IsSelfDecorated() && !fwlWnd->IsPoppedOut() && !fwlWnd->IsInVR();
+
+    const float winW = ImGui::GetWindowWidth();
+    const float padX = (std::max)(8.0f, ImGui::GetStyle().WindowPadding.x);
+    const float topBarY = inSimSelfResizable ? 6.0f : 4.0f;
+    const float barItemH = 18.0f;
+
+    ImGui::PushID("##FWLLuaChrome");
+
+    if (showDragBar) {
+        const ImVec2 winPos = ImGui::GetWindowPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float closeW = 22.0f;
+        const float popW = showPopOut ? 22.0f : 0.0f;
+
+        // Close [X] button (far left)
+        ImGui::SetCursorPos(ImVec2(padX, topBarY));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.80f, 0.24f, 0.24f, 0.92f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.65f, 0.16f, 0.16f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 1.0f));
+        if (ImGui::ButtonLink("X##LuaChromeClose", ImVec2(closeW, barItemH))) {
+            fwlWnd->setVisible(false);
+        }
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(3);
+        ImGui::TimedTooltip::TextMD("Close window.");
+
+        // Pop-Out icon button (far right)
+        if (showPopOut) {
+            ImGui::SetCursorPos(ImVec2((std::max)(padX + closeW + 24.0f, winW - padX - popW), topBarY));
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+            if (ImGui::ButtonLink("##LuaChromePop", ImVec2(popW, barItemH))) {
+                fwlWnd->requestPendingPositionMode(xplm_WindowPopOut);
+            }
+            const ImVec2 bMin = ImGui::GetItemRectMin();
+            const ImVec2 bMax = ImGui::GetItemRectMax();
+            const bool popHov = ImGui::IsItemHovered();
+            const ImU32 glyphCol = popHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 225, 232, 220);
+            const float bw = bMax.x - bMin.x;
+            const float bh = bMax.y - bMin.y;
+            const float iconSz = (std::min)(bw, bh) * 0.60f;
+            const float x0 = bMin.x + (bw - iconSz) * 0.5f;
+            const float y0 = bMin.y + (bh - iconSz) * 0.5f;
+            const float x1 = x0 + iconSz;
+            const float y1 = y0 + iconSz;
+            dl->AddRect(ImVec2(x0, y0 + iconSz * 0.25f), ImVec2(x1 - iconSz * 0.25f, y1), glyphCol, 1.0f, 0, 1.4f);
+            dl->AddRectFilled(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), IM_COL32(36, 40, 48, 220), 1.0f);
+            dl->AddRect(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), glyphCol, 1.0f, 0, 1.4f);
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(2);
+            ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
+        }
+
+        // Full-width unobstructed left-drag bar between [X] and [Pop-Out]
+        const int dragL = static_cast<int>(padX + closeW + 6.0f);
+        const int dragR = static_cast<int>((std::max)(static_cast<float>(dragL + 24),
+                                                      winW - padX - (showPopOut ? (popW + 6.0f) : 0.0f)));
+        const int dragT = static_cast<int>(topBarY);
+        const int dragB = static_cast<int>(topBarY + barItemH);
+        fwlWnd->SetWindowDragArea(dragL, dragT, dragR, dragB);
+
+        const ImVec2 stripMin(winPos.x + static_cast<float>(dragL), winPos.y + topBarY);
+        const ImVec2 stripMax(winPos.x + static_cast<float>(dragR), winPos.y + topBarY + barItemH);
+        const bool dragHovered = ImGui::IsMouseHoveringRect(stripMin, stripMax) && !fwlWnd->IsWindowMoving();
+        const bool dragActive = fwlWnd->IsWindowMoving();
+
+        const ImVec4 textCol4 = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        const bool isLightBg = (ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).x +
+                                ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).y +
+                                ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).z) > 1.5f;
+        const ImU32 trackCol = isLightBg
+                                   ? ((dragHovered || dragActive) ? IM_COL32(0, 0, 0, 26) : IM_COL32(0, 0, 0, 12))
+                                   : ((dragHovered || dragActive) ? IM_COL32(255, 255, 255, 18) : IM_COL32(255, 255, 255, 7));
+        dl->AddRectFilled(stripMin, stripMax, trackCol, 3.0f);
+
+        const float midX = 0.5f * (stripMin.x + stripMax.x);
+        const float midY = 0.5f * (stripMin.y + stripMax.y);
+        if (title && title[0] != '\0') {
+            ImFont* barFont = flywithlua::GetFontByName("Roboto-Medium-14");
+            if (!barFont) barFont = flywithlua::GetFontByName("Roboto-Regular-14");
+            if (!barFont) barFont = ImGui::GetFont();
+            const float fSz = barFont ? barFont->LegacySize : ImGui::GetFontSize();
+            const ImVec2 tSz = barFont->CalcTextSizeA(fSz, FLT_MAX, 0.0f, title);
+            const float tx = (std::max)(stripMin.x + 8.0f, midX - 0.5f * tSz.x);
+            const float ty = midY - 0.5f * tSz.y;
+            const ImU32 tCol = ImGui::GetColorU32(ImVec4(textCol4.x, textCol4.y, textCol4.z, dragActive ? 0.96f : (dragHovered ? 0.92f : 0.78f)));
+            dl->PushClipRect(stripMin, stripMax, true);
+            dl->AddText(barFont, fSz, ImVec2(tx, ty), tCol, title);
+            dl->PopClipRect();
+        } else {
+            const float pillHalfW = (std::min)(36.0f, 0.35f * (stripMax.x - stripMin.x));
+            const ImU32 pillCol = isLightBg
+                                      ? (dragActive ? IM_COL32(0, 0, 0, 140) : (dragHovered ? IM_COL32(0, 0, 0, 100) : IM_COL32(0, 0, 0, 50)))
+                                      : (dragActive ? IM_COL32(255, 255, 255, 130) : (dragHovered ? IM_COL32(255, 255, 255, 95) : IM_COL32(255, 255, 255, 45)));
+            dl->AddRectFilled(ImVec2(midX - pillHalfW, midY - 1.75f), ImVec2(midX + pillHalfW, midY + 1.75f), pillCol, 2.0f);
+        }
+
+        if (dragHovered || dragActive) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+        }
+        ImGui::TimedTooltip::TextMDProxy(
+            ImGui::GetID("##LuaChromeDragBar"),
+            dragHovered,
+            "**Window Drag Bar**\n\n"
+            "Left-drag anywhere along this top bar to move the window.\n\n"
+            "<icon info color=#1E64B4 /> **Tip:** You can also **right-drag anywhere** inside any FlyWithLua window to move it!");
+    } else {
+        fwlWnd->ClearWindowDragArea();
+    }
+
+    // Keep content directly inside the host window (no nested BeginChild) so widgets like
+    // ImGui::ShowImGeeDemoContent() see the full host window rect for edge-to-edge backdrops.
+    const float bodyStartY = showDragBar ? (topBarY + barItemH + 6.0f) : ImGui::GetStyle().WindowPadding.y;
+    ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+int LuaFloatingWindowEndChromeBody(lua_State *L) {
+    (void)L;
+    ImGui::PopID();
+    return 0;
+}
+
 /**
  * Set floating window mouse handler from Lua.
  *
@@ -1186,6 +1385,11 @@ void initFloatingWindowSupport() {
     lua_register(L, "float_wnd_get_use_imgui_cursors", LuaFloatingWindowGetImguiCursorHandling);
     lua_register(L, "float_wnd_set_scrolling", LuaFloatingWindowSetScrolling);
     lua_register(L, "float_wnd_set_scroll_handling", LuaFloatingWindowSetScrolling);
+    lua_register(L, "float_wnd_set_drag_area", LuaFloatingWindowSetDragArea);
+    lua_register(L, "float_wnd_clear_drag_area", LuaFloatingWindowClearDragArea);
+    lua_register(L, "float_wnd_is_moving", LuaFloatingWindowIsMoving);
+    lua_register(L, "float_wnd_begin_chrome_body", LuaFloatingWindowBeginChromeBody);
+    lua_register(L, "float_wnd_end_chrome_body", LuaFloatingWindowEndChromeBody);
 
     // Register modern font functions inside the imgui table namespace
     lua_getglobal(L, "imgui");
@@ -1293,6 +1497,9 @@ void onFlightLoop() {
             wnd->reportClose();
             it = floatingWindows.erase(it);
         } else {
+            if (auto fwlWnd = std::dynamic_pointer_cast<FlyWithLuaWindow>(wnd)) {
+                fwlWnd->processPendingPositionMode();
+            }
             wnd->moveFromOrToVR();
             ++it;
         }

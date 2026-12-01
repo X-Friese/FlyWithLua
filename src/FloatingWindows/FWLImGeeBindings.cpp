@@ -1934,6 +1934,18 @@ static int LuaGetMouseWheelAutoDefeat(lua_State* L) {
     return 1;
 }
 
+static int LuaSetDynamicCursorsEnabled(lua_State* L) {
+    bool enable = (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) ? (lua_toboolean(L, 1) != 0) : true;
+    ImGui::SetDynamicCursorsEnabled(enable);
+    lua_pushboolean(L, ImGui::GetDynamicCursorsEnabled());
+    return 1;
+}
+
+static int LuaGetDynamicCursorsEnabled(lua_State* L) {
+    lua_pushboolean(L, ImGui::GetDynamicCursorsEnabled());
+    return 1;
+}
+
 static int LuaSetDefaultComboArrowStyle(lua_State* L) {
     int raw = static_cast<int>(luaL_checkinteger(L, 1));
     if (raw >= 0 && raw <= 3) {
@@ -2494,13 +2506,22 @@ static int LuaCopyButton(lua_State* L) {
 
 static int LuaCopyLastItemButton(lua_State* L) {
     const char* str_id = luaL_checkstring(L, 1);
-    float duration = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (float)lua_tonumber(L, 2) : 1.5f;
-    float size_x = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (float)lua_tonumber(L, 3) : 0.0f;
-    float size_y = (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) ? (float)lua_tonumber(L, 4) : 0.0f;
-    const char* tooltip = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : nullptr;
+    const int top = lua_gettop(L);
+    const char* fallback_text = nullptr;
+    int idx = 2;
+    if (top >= 2 && lua_type(L, 2) == LUA_TSTRING) {
+        fallback_text = lua_tostring(L, 2);
+        idx = 3;
+    }
+    float duration = (top >= idx && !lua_isnil(L, idx)) ? (float)lua_tonumber(L, idx) : 1.5f;
+    float size_x = (top >= idx + 1 && !lua_isnil(L, idx + 1)) ? (float)lua_tonumber(L, idx + 1) : 0.0f;
+    float size_y = (top >= idx + 2 && !lua_isnil(L, idx + 2)) ? (float)lua_tonumber(L, idx + 2) : 0.0f;
+    const char* tooltip = (top >= idx + 3 && lua_type(L, idx + 3) == LUA_TSTRING) ? lua_tostring(L, idx + 3) : nullptr;
 
     bool is_copied = false;
-    bool clicked = ImGui::CopyLastItemButtonEx(str_id, duration, ImVec2(size_x, size_y), &is_copied, tooltip);
+    bool clicked = fallback_text
+                       ? ImGui::CopyLastItemButtonEx(str_id, fallback_text, duration, ImVec2(size_x, size_y), &is_copied, tooltip)
+                       : ImGui::CopyLastItemButtonEx(str_id, duration, ImVec2(size_x, size_y), &is_copied, tooltip);
 
     lua_pushboolean(L, clicked);
     lua_pushboolean(L, is_copied);
@@ -4443,10 +4464,13 @@ static int LuaShowImGeeDemoWindow(lua_State* L) {
 
 static int LuaShowImGeeDemoContent(lua_State* L) {
     ScopedShowcaseRobotoFont fontGuard;
-    const char* str_id = (lua_gettop(L) >= 1 && lua_type(L, 1) == LUA_TSTRING)
+    const int top = lua_gettop(L);
+    const char* str_id = (top >= 1 && lua_type(L, 1) == LUA_TSTRING)
                              ? lua_tostring(L, 1)
                              : "##ImGeeDemo";
-    ImGui::ShowImGeeDemoContent(str_id);
+    const bool host_supports_transparency =
+        (top >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : true;
+    ImGui::ShowImGeeDemoContent(str_id, host_supports_transparency);
     return 0;
 }
 
@@ -4889,6 +4913,11 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaSetMouseWheelAutoDefeat);        lua_setfield(L, -2, "set_mouse_wheel_auto_defeat");
     lua_pushcfunction(L, LuaGetMouseWheelAutoDefeat);        lua_setfield(L, -2, "GetMouseWheelAutoDefeat");
     lua_pushcfunction(L, LuaGetMouseWheelAutoDefeat);        lua_setfield(L, -2, "get_mouse_wheel_auto_defeat");
+
+    lua_pushcfunction(L, LuaSetDynamicCursorsEnabled);       lua_setfield(L, -2, "SetDynamicCursorsEnabled");
+    lua_pushcfunction(L, LuaSetDynamicCursorsEnabled);       lua_setfield(L, -2, "set_dynamic_cursors_enabled");
+    lua_pushcfunction(L, LuaGetDynamicCursorsEnabled);       lua_setfield(L, -2, "GetDynamicCursorsEnabled");
+    lua_pushcfunction(L, LuaGetDynamicCursorsEnabled);       lua_setfield(L, -2, "get_dynamic_cursors_enabled");
 
     lua_pushcfunction(L, LuaSetDefaultComboArrowStyle);      lua_setfield(L, -2, "SetDefaultComboArrowStyle");
     lua_pushcfunction(L, LuaSetDefaultComboArrowStyle);      lua_setfield(L, -2, "set_default_combo_arrow_style");

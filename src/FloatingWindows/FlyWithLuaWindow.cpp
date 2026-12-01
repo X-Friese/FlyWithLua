@@ -23,6 +23,12 @@ FlyWithLuaWindow::FlyWithLuaWindow(int width, int height, int decoration) :
         flywithlua::imgui_mouse_cursors != 0),
     mUseImgCursors(flywithlua::imgui_mouse_cursors != 0)
 {
+    if (decoration == xplm_WindowDecorationSelfDecorated ||
+        decoration == xplm_WindowDecorationSelfDecoratedResizable) {
+        // Self-decorated windows have no X-Plane opaque round-rect backdrop behind ImGui;
+        // start at 100% opaque so windows never bleed through until explicitly opting into Glass.
+        ImGui::GetStyle().Colors[ImGuiCol_WindowBg].w = 1.0f;
+    }
     SetWindowTitle("FlyWithLua");
     SetVisible(true);
 }

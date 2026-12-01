@@ -68,6 +68,15 @@ public:
     void setScrollingAllowed(bool allow) { mAllowScrolling = allow; }
     bool isScrollingAllowed() const { return mAllowScrolling; }
 
+    void requestPendingPositionMode(int mode) { mPendingPositionMode = mode; }
+    void processPendingPositionMode() {
+        if (mPendingPositionMode >= 0) {
+            int mode = mPendingPositionMode;
+            mPendingPositionMode = -1;
+            setPositioningMode(mode, -1);
+        }
+    }
+
     void setAutoMarkdownBaseDir(const std::string& dir) { mAutoMarkdownBaseDir = dir; }
     const std::string& getAutoMarkdownBaseDir() const { return mAutoMarkdownBaseDir; }
 
@@ -95,6 +104,7 @@ private:
     bool isCmdVisible = false;
     bool mUseImgCursors = true;
     bool mAllowScrolling = true;
+    int mPendingPositionMode = -1;
     bool mHasExplicitMarkdownBaseDir = false;
     std::string mAutoMarkdownBaseDir;
     std::string mExplicitMarkdownBaseDir;

@@ -130,7 +130,8 @@ enum class LogSeverity {
     Warning,
     Error,
     ReplInput,
-    ReplOutput
+    ReplOutput,
+    Divider
 };
 
 struct LogEntry {
@@ -223,7 +224,8 @@ LogSeverity ClassifyMessage(const std::string& msg) {
     }
     if (ContainsCaseInsensitive(msg, "FlyWithLua Warning:") ||
         ContainsCaseInsensitive(msg, "Warning:") ||
-        ContainsCaseInsensitive(msg, "Quarantine")) {
+        ContainsCaseInsensitive(msg, "has been quarantined") ||
+        ContainsCaseInsensitive(msg, "have been quarantined")) {
         return LogSeverity::Warning;
     }
     return LogSeverity::Info;
@@ -1326,10 +1328,18 @@ protected:
             {
                 std::ostringstream oss;
                 auto appendLine = [&](const LogEntry& e, bool trailingNewline) {
-                    if (mCopyTimestamps) {
-                        oss << "[" << e.timestamp << "] ";
+                    if (e.severity == LogSeverity::Divider) {
+                        if (mCopyTimestamps) {
+                            oss << "--- " << e.text << " [" << e.timestamp << "] ---";
+                        } else {
+                            oss << "--- " << e.text << " ---";
+                        }
+                    } else {
+                        if (mCopyTimestamps) {
+                            oss << "[" << e.timestamp << "] ";
+                        }
+                        oss << e.text;
                     }
-                    oss << e.text;
                     if (trailingNewline) {
                         oss << "\n";
                     }
@@ -1421,14 +1431,50 @@ protected:
                     case LogSeverity::Warning:    return ImVec4(1.0f, 0.80f, 0.30f, 1.0f);
                     case LogSeverity::ReplInput:  return ImVec4(0.45f, 0.85f, 1.0f, 1.0f);
                     case LogSeverity::ReplOutput: return ImVec4(0.55f, 0.92f, 0.62f, 1.0f);
+                    case LogSeverity::Divider:    return ImVec4(0.59f, 0.83f, 1.0f, 1.0f);
                     case LogSeverity::Info:
                     default:                      return ImVec4(0.86f, 0.88f, 0.90f, 1.0f);
                 }
             };
 
+            auto drawDividerBanner = [](ImDrawList* dl, float bandX0, float bandX1, float rowY0, float rowY1,
+                                        const LogEntry& e, bool isSelected, bool isHovered) {
+                char label[160];
+                std::snprintf(label, sizeof(label), "%s  [%s]", e.text.c_str(), e.timestamp.c_str());
+                const ImVec2 labelSz = ImGui::CalcTextSize(label);
+                const float midY = 0.5f * (rowY0 + rowY1);
+                const float bandW = bandX1 - bandX0;
+                const float labelX = (bandW > labelSz.x + 12.0f)
+                                         ? (bandX0 + 0.5f * (bandW - labelSz.x))
+                                         : (bandX0 + 6.0f);
+                const float labelY = midY - 0.5f * labelSz.y;
+
+                const ImU32 bgCol = isSelected
+                                        ? IM_COL32(55, 110, 185, 122)
+                                        : (isHovered ? IM_COL32(62, 118, 184, 68) : IM_COL32(52, 98, 154, 42));
+                const ImU32 ruleCol = isSelected
+                                          ? IM_COL32(145, 205, 255, 205)
+                                          : IM_COL32(105, 175, 230, 145);
+                const ImU32 textCol = IM_COL32(160, 218, 255, 255);
+
+                dl->AddRectFilled(ImVec2(bandX0, rowY0 - 1.0f), ImVec2(bandX1, rowY1 + 1.0f), bgCol, 2.0f);
+                const float leftRuleEnd = labelX - 10.0f;
+                const float rightRuleStart = labelX + labelSz.x + 10.0f;
+                if (leftRuleEnd > bandX0 + 12.0f) {
+                    dl->AddLine(ImVec2(bandX0 + 8.0f, midY), ImVec2(leftRuleEnd, midY), ruleCol, 1.5f);
+                }
+                if (bandX1 - 8.0f > rightRuleStart + 4.0f) {
+                    dl->AddLine(ImVec2(rightRuleStart, midY), ImVec2(bandX1 - 8.0f, midY), ruleCol, 1.5f);
+                }
+                dl->AddText(ImVec2(labelX, labelY), textCol, label);
+            };
+
             auto handleRowSelection = [&](int row, const LogEntry& e, bool doubleClicked) {
                 if (doubleClicked) {
-                    ImGui::SetClipboardText(e.text.c_str());
+                    std::string clipText = (e.severity == LogSeverity::Divider)
+                                               ? ("--- " + e.text + " [" + e.timestamp + "] ---")
+                                               : e.text;
+                    ImGui::SetClipboardText(clipText.c_str());
                     mCopiedToastTimer = 1.5f;
                     mSelStart = mSelEnd = mSelAnchor = row;
                     return;
@@ -1471,10 +1517,18 @@ protected:
                     std::ostringstream oss;
                     for (int idx = mSelStart; idx <= mSelEnd && idx < filteredCount; ++idx) {
                         const auto& e = filtered[static_cast<size_t>(idx)];
-                        if (mCopyTimestamps) {
-                            oss << "[" << e.timestamp << "] ";
+                        if (e.severity == LogSeverity::Divider) {
+                            if (mCopyTimestamps) {
+                                oss << "--- " << e.text << " [" << e.timestamp << "] ---";
+                            } else {
+                                oss << "--- " << e.text << " ---";
+                            }
+                        } else {
+                            if (mCopyTimestamps) {
+                                oss << "[" << e.timestamp << "] ";
+                            }
+                            oss << e.text;
                         }
-                        oss << e.text;
                         if (mSelStart != mSelEnd) {
                             oss << "\n";
                         }
@@ -1488,8 +1542,12 @@ protected:
                 ImGui::TextDisabled("(No matching log entries -- type :help in the Lua prompt below to get started)");
             } else if (mWrapLines) {
                 // 2-column borderless table gives pixel-perfect hanging indent + full-row selection highlight
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImVec2 logClipMin = dl->GetClipRectMin();
+                const ImVec2 logClipMax = dl->GetClipRectMax();
                 const float winLeft = ImGui::GetWindowPos().x;
                 const float winRight = winLeft + ImGui::GetWindowWidth();
+                const float lineH = ImGui::GetTextLineHeight();
                 const bool logHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
                 if (ImGui::BeginTable("##DevConWrapTbl", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoPadOuterX)) {
                     ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed);
@@ -1498,6 +1556,33 @@ protected:
                         const LogEntry& e = filtered[static_cast<size_t>(row)];
                         const bool isSelected = (mSelStart >= 0 && row >= mSelStart && row <= mSelEnd);
                         ImGui::TableNextRow();
+
+                        if (e.severity == LogSeverity::Divider) {
+                            ImGui::TableSetColumnIndex(0);
+                            const float rowY0 = ImGui::GetCursorScreenPos().y;
+                            ImGui::Dummy(ImVec2(0.0f, lineH));
+
+                            ImGui::TableSetColumnIndex(1);
+                            ImGui::PushID(row);
+                            ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, lineH));
+                            const float rowY1 = rowY0 + lineH;
+                            const bool rowHovered = logHovered &&
+                                                    ImGui::IsMouseHoveringRect(ImVec2(winLeft, rowY0), ImVec2(winRight, rowY1));
+                            dl->PushClipRect(logClipMin, logClipMax, false);
+                            drawDividerBanner(dl, logClipMin.x + 2.0f, logClipMax.x - 2.0f, rowY0, rowY1,
+                                              e, isSelected, rowHovered);
+                            dl->PopClipRect();
+                            if (rowHovered) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                                    handleRowSelection(row, e, true);
+                                } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                                    handleRowSelection(row, e, false);
+                                }
+                            }
+                            ImGui::PopID();
+                            continue;
+                        }
 
                         ImGui::TableSetColumnIndex(0);
                         const float rowY0 = ImGui::GetCursorScreenPos().y;
@@ -1536,6 +1621,9 @@ protected:
                 ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.22f, 0.43f, 0.73f, 0.48f));
                 ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.22f, 0.43f, 0.73f, 0.65f));
                 ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImVec2 logClipMin = dl->GetClipRectMin();
+                const ImVec2 logClipMax = dl->GetClipRectMax();
+                const float lineH = ImGui::GetTextLineHeight();
                 ImGuiListClipper clipper;
                 clipper.Begin(filteredCount);
                 while (clipper.Step()) {
@@ -1543,6 +1631,28 @@ protected:
                         const LogEntry& e = filtered[static_cast<size_t>(row)];
                         const bool isSelected = (mSelStart >= 0 && row >= mSelStart && row <= mSelEnd);
                         ImGui::PushID(row);
+                        if (e.severity == LogSeverity::Divider) {
+                            const float rowY0 = ImGui::GetCursorScreenPos().y;
+                            const float rowY1 = rowY0 + lineH;
+                            // Exact lineH height keeps ImGuiListClipper calculations 100% uniform
+                            ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+                            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+                            ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
+                            if (ImGui::Selectable("##DevConDivider", isSelected,
+                                                  ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_SpanAllColumns,
+                                                  ImVec2(0.0f, lineH))) {
+                                handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+                            }
+                            ImGui::PopStyleColor(3);
+                            const bool rowHovered = ImGui::IsItemHovered();
+                            drawDividerBanner(dl, logClipMin.x + 2.0f, logClipMax.x - 2.0f, rowY0, rowY1,
+                                              e, isSelected, rowHovered);
+                            if (rowHovered) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                            }
+                            ImGui::PopID();
+                            continue;
+                        }
                         const ImVec2 tsPos = ImGui::GetCursorScreenPos();
                         char tsBuf[24];
                         std::snprintf(tsBuf, sizeof(tsBuf), "[%s]", e.timestamp.c_str());
@@ -1683,29 +1793,25 @@ protected:
             dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part1);
             curX += p1Sz.x + 2.0f;
 
-            // Compact ImGee-style 3D [Up] keycap matching <kbd>Up</kbd> in the (i) tooltip
-            ImFont* keyFont = smallFont ? smallFont : bodyFont;
-            const float keyFontSz = 12.5f;
-            const ImVec2 upSz = keyFont
-                                    ? keyFont->CalcTextSizeA(keyFontSz, FLT_MAX, 0.0f, "Up")
-                                    : ImVec2(16.0f, keyFontSz);
-            const float kPadX = 5.0f;
-            const float kPadY = 1.5f;
+            // Compact ImGee-style 3D [arrow-up] keycap matching <kbd>↑</kbd> in the (i) tooltip.
+            // Integer-snap kMin.x and use an odd width (19px) with an odd icon size (11px) so
+            // the arrow shaft center (kMin.x + 9.5) sits dead-center between the 1px borders.
+            const float iconSz = 11.0f;
+            const float kPadX = 4.0f;
+            const float kPadY = 2.5f;
             const float kBevel = 1.0f;
-            const float kW = std::floor(upSz.x + kPadX * 2.0f + 0.5f);
-            const float kH = std::floor(upSz.y + kPadY * 2.0f + kBevel + 0.5f);
+            const float kW = iconSz + kPadX * 2.0f; // 19.0f (odd)
+            const float kH = std::floor(iconSz + kPadY * 2.0f + kBevel + 0.5f); // 17.0f
+            const float kX = std::floor(curX + 0.5f);
             const float kY = std::floor(0.5f * (replRectMin.y + replRectMax.y - kH) + 0.5f);
-            const ImVec2 kMin(curX, kY);
-            const ImVec2 kMax(curX + kW, kY + kH);
-            dl->AddRectFilled(ImVec2(kMin.x, kMin.y + kBevel), kMax, IM_COL32(16, 18, 24, 220), 3.0f);
-            dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(46, 51, 62, 225), 3.0f);
-            dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(124, 136, 156, 200), 3.0f, 0, 1.0f);
-            dl->AddText(
-                keyFont ? keyFont : ImGui::GetFont(),
-                keyFontSz,
-                ImVec2(kMin.x + kPadX, kMin.y + kPadY - 0.5f),
-                IM_COL32(226, 232, 242, 235),
-                "Up");
+            const ImVec2 kMin(kX, kY);
+            const ImVec2 kMax(kX + kW, kY + kH);
+            dl->AddRectFilled(ImVec2(kMin.x, kMin.y + kBevel), kMax, IM_COL32(16, 18, 24, 175), 3.0f);
+            dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(46, 51, 62, 185), 3.0f);
+            dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - kBevel), IM_COL32(124, 136, 156, 165), 3.0f, 0, 1.0f);
+            const float iconX = kMin.x + kPadX;
+            const float iconY = kMin.y + 0.5f * ((kH - kBevel) - iconSz);
+            ImGui::DrawVectorIcon(dl, ImVec2(iconX, iconY), iconSz, hintCol, "arrow-up");
 
             curX += kW + 2.0f;
             dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part2);
@@ -1780,7 +1886,7 @@ protected:
                 "**Protected Lua Prompt** (Press <kbd>Enter</kbd> to Run)\n\n"
                 "Everything typed here executes safely inside `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or move scripts to Quarantine.\n\n"
                 "* Press <kbd>Enter</kbd> to run (toggle **Multi** for a 4-line editor)\n"
-                "* Press <kbd>Up</kbd> / <kbd>Down</kbd> for persistent command history\n"
+                "* Press <kbd>\xE2\x86\x91</kbd> / <kbd>\xE2\x86\x93</kbd> for persistent command history\n"
                 "* Type `=expr` or any `path/to/dataref[i]` to inspect values directly (even when Lua is halted)");
         }
 
@@ -1792,7 +1898,7 @@ protected:
         ImGui::TimedTooltip::TextMD(
             mMultilineRepl
                 ? "**Multiline Editor Mode**  <badge=success>ON</badge>\n\n4-line Lua editor (`Enter` adds newlines; click **Run** or press `Ctrl/Cmd+Enter` to execute). Toggle OFF to return to 1-line mode."
-                : "**Multiline Editor Mode**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nSingle-line mode (`Enter` executes, `Up`/`Down` recalls history). Toggle ON to expand into a 4-line Lua editor.");
+                : "**Multiline Editor Mode**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nSingle-line mode (<kbd>Enter</kbd> executes, <kbd>\xE2\x86\x91</kbd>/<kbd>\xE2\x86\x93</kbd> recalls history). Toggle ON to expand into a 4-line Lua editor.");
 
         ImGui::SameLine();
         if (replFont) ImGui::PushFont(replFont);
@@ -1899,6 +2005,13 @@ std::shared_ptr<FWLDevConsoleWindow> gConsoleWindow;
 void AppendLog(const std::string& message) {
     LogSeverity sev = ClassifyMessage(message);
     AppendMultilineInternal(message, sev, true);
+}
+
+void AppendReloadDivider(int runNumber) {
+    AppendEntryInternal(
+        "Scripts Reloaded (Run #" + std::to_string(runNumber) + ")",
+        LogSeverity::Divider,
+        false);
 }
 
 void OnPluginEnable() {

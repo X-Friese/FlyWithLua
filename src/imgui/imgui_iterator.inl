@@ -78,7 +78,7 @@ IMGUI_FUNCTION(ShowUserGuide)
 CALL_FUNCTION_NO_RET(ShowUserGuide)
 END_IMGUI_FUNC
 //    IMGUI_API const char*   GetVersion();                               // get the compiled version string e.g. "1.80 WIP" (essentially the value for IMGUI_VERSION from the compiled version of imgui.cpp)
-IMGUI_FUNCTION(GetVersion)
+IMGUI_FUNCTION_NO_CTX(GetVersion)
 CALL_FUNCTION(GetVersion, const char*)
 PUSH_STRING(ret)
 END_IMGUI_FUNC
@@ -330,12 +330,14 @@ END_IMGUI_FUNC
 IMGUI_FUNCTION(PushStyleColor)
 INT_ARG(idx)
 UINT_ARG(col)
+CHECK_IMGUI_COL_ARG(idx)
 CALL_FUNCTION_NO_RET(PushStyleColor, idx, col)
 END_IMGUI_FUNC
 //    IMGUI_API void          PushStyleColor(ImGuiCol idx, const ImVec4& col);
 IMGUI_FUNCTION(PushStyleColor_2)
 INT_ARG(idx)
 IM_VEC_4_ARG(col)
+CHECK_IMGUI_COL_ARG(idx)
 CALL_FUNCTION_NO_RET(PushStyleColor, idx, col)
 END_IMGUI_FUNC
 //    IMGUI_API void          PopStyleColor(int count = 1);
@@ -1847,7 +1849,7 @@ PUSH_NUMBER(ret.x)
 PUSH_NUMBER(ret.y)
 END_IMGUI_FUNC
 //    IMGUI_API ImVec4        ColorConvertU32ToFloat4(ImU32 in);
-IMGUI_FUNCTION(ColorConvertU32ToFloat4)
+IMGUI_FUNCTION_NO_CTX(ColorConvertU32ToFloat4)
 UINT_ARG(in)
 CALL_FUNCTION(ColorConvertU32ToFloat4, ImVec4, in)
 PUSH_NUMBER(ret.x)
@@ -1856,7 +1858,7 @@ PUSH_NUMBER(ret.z)
 PUSH_NUMBER(ret.w)
 END_IMGUI_FUNC
 //    IMGUI_API ImU32         ColorConvertFloat4ToU32(const ImVec4& in);
-IMGUI_FUNCTION(ColorConvertFloat4ToU32)
+IMGUI_FUNCTION_NO_CTX(ColorConvertFloat4ToU32)
 IM_VEC_4_ARG(in)
 CALL_FUNCTION(ColorConvertFloat4ToU32, unsigned int, in)
 PUSH_NUMBER(ret)
