@@ -53,12 +53,20 @@ namespace {
 
 // ImgWindow's constructor activates the newly created ImGuiContext without restoring the
 // caller's context. Whenever a window is constructed while another ImGui window is mid-frame
-// (e.g. from a Lua imgui builder callback), leaving GImGui pointed at the unstarted context
-// causes the next ImGui call to dereference CurrentWindow == nullptr (EXC_BAD_ACCESS).
+// (e.g. from a Lua imgui builder callback, where prev != nullptr), leaving GImGui pointed at
+// the unstarted context causes the next ImGui call to dereference CurrentWindow == nullptr.
+// When prev == nullptr (top-level Lua or do_often()), leave the newly created context active
+// to match ImGui::CreateContext() and legacy FlyWithLua v2.8.12 behavior so scripts such as
+// LandingRate-1.84VR.lua / LandingRate_v2.00.lua can call imgui.PushStyleColor(Col.WindowBg, ...)
+// immediately after float_wnd_create().
 struct ScopedRestoreImGuiContext {
     ImGuiContext* prev;
     ScopedRestoreImGuiContext() : prev(ImGui::GetCurrentContext()) {}
-    ~ScopedRestoreImGuiContext() { ImGui::SetCurrentContext(prev); }
+    ~ScopedRestoreImGuiContext() {
+        if (prev != nullptr && ImGui::GetCurrentContext() != prev) {
+            ImGui::SetCurrentContext(prev);
+        }
+    }
     ScopedRestoreImGuiContext(const ScopedRestoreImGuiContext&) = delete;
     ScopedRestoreImGuiContext& operator=(const ScopedRestoreImGuiContext&) = delete;
 };
