@@ -171,7 +171,7 @@ It brings physical avionics controls, hover-latching menu strips, intelligent st
 * **Tactile Avionics Widgets:** Animated toggle switches, rotary dials, mouse-wheel stepped sliders/drags/combos with 1-click Reset/Undo memory, upward-blossoming pulldown selectors, and zero-callback **Hover-Latching Menu Strips** (`imgui.BeginMenuStrip` / `BeginStripMenu`).
 * **Smart Typography:** Inline sized text tags (`<tiny>`, `<small>`, `<regular>`, `<big>`, `<huge>`), direct semantic text helpers (`imgui.SmallText`, `imgui.TinyText`, `imgui.TitleText`, `imgui.MonoText`, `imgui.BoldItalicText`), and dynamic multi-size font scaling.
 * **CommonMark 4.1, GFM Tables & Callout Cards:** Native blockquotes and all 5 GFM callout cards (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), drag-resizable sortable data tables with per-table tooltip directives, text-wrapping floated images (`float=left|right`), captions, and in-context modal lightboxes.
-* **In-Sim Manuals & Live Find-in-Doc:** `imgui.DocWindow.Create` and `imgui.DocumentViewer` include 1.0x fixed header toolbars, TOC section jumping, **Find in Doc** (`Ctrl+F` / `Cmd+F` + magnifying glass), 5 themes including **Paper Light**, and glass HUD opacity.
+* **In-Sim Manuals & Live Find-in-Doc:** `imgui.DocWindow.Create` and `imgui.DocumentViewer` include 1.0x fixed header toolbars, TOC section jumping, **Find in Doc** (magnifying glass search bar), 5 themes including **Paper Light**, and glass HUD opacity.
 * **Two-Layer Zoomable Viewports:** `imgui.BeginZoomedViewport` + `imgui.ZoomViewportControls` keep header/footer chrome crisp at 1.0x while scaling scrollable inner document bodies from 50% to 250% via toolbar steppers and 1-click A/B toggle.
 * **Stationary Adaptive Tooltips:** `imgui.TimedTooltip` provides jitter-free hover documentation with reading-delay adaptation, zero-arg `End()` scope pairing, and embedded Markdown.
 * **Built-In ImGee Interactive Showcase:** Call `imgui.ShowImGeeDemoContent()` (inside any `float_wnd`) or `imgui.ShowImGeeDemoWindow()` to explore the upstream 8-tab C++ widget playground live in X-Plane.
@@ -1842,7 +1842,7 @@ imgui.MD.Text("Status: <pill icon=live_radar color=#3498db>ONLINE</pill>")
                     elseif imgui.Button("Open Illustrated LuiGee UX Guide Window") then
                         open_luigee_user_guide()
                     end
-                    imgui.TimedTooltip.TextMD("Launches `Documentation/FlyWithLua_LuiGee_UX_Guide.md` in a dedicated `ImgDocWindow` with TOC jump, **Find in Doc** (`Ctrl+F`/`Cmd+F`), opacity, themes, and Retina lightboxes.")
+                    imgui.TimedTooltip.TextMD("Launches `Documentation/FlyWithLua_LuiGee_UX_Guide.md` in a dedicated `ImgDocWindow` with TOC jump, **Find in Doc**, opacity, themes, and Retina lightboxes.")
 
                     if imgui.ShowImGeeDemoContent then
                         imgui.SameLine()
@@ -1866,7 +1866,7 @@ Verify **LOC** frequency `108.90 MHz` and inbound course `281°` prior to the in
 Maintain RNAV cross-track tolerance within `0.3 NM` during initial course alignment. Cross `WAYPT` at or above `5,000 ft MSL`.
 
 > [!NOTE]
-> Use `Ctrl/Cmd+Wheel` to zoom, click the **Section** pulldown, press `Ctrl/Cmd+F` (or click the magnifying glass) for live **Find in Doc** (`Enter` / `Shift+Enter` for next/previous match), or follow [Jump to Missed Approach](#3-missed-approach-holding) to test internal `#slug` anchor scrolling!
+> Adjust **Zoom** in the toolbar, click the **Section** pulldown, click the magnifying glass for live **Find in Doc** (`Enter` / `Shift+Enter` for next/previous match), or follow [Jump to Missed Approach](#3-missed-approach-holding) to test internal `#slug` anchor scrolling!
 
 ## 2. Vertical Profile & Minima
 Intercept the electronic glideslope or VNAV advisory path at `3,200 ft MSL`. Set missed approach altitude in the MCP window once glideslope is captured.
