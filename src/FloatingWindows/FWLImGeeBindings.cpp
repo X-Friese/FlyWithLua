@@ -2769,8 +2769,19 @@ static int LuaPillNamed(lua_State* L) {
 }
 
 static int LuaKbd(lua_State* L) {
+    const int top = lua_gettop(L);
     const char* key_label = luaL_checkstring(L, 1);
-    if (key_label) {
+    if (!key_label) return 0;
+
+    if (top >= 2 && !lua_isnil(L, 2)) {
+        if (IsCustomBadgeColorArg(L, 2)) {
+            ImU32 bg_col = ParseLuaColor(L, 2);
+            ImU32 fg_col = (top >= 3 && IsCustomBadgeColorArg(L, 3)) ? ParseLuaColor(L, 3) : 0;
+            ImGui::Kbd(key_label, bg_col, fg_col);
+        } else {
+            ImGui::Kbd(key_label, ParseLuaBadgeVariant(L, 2));
+        }
+    } else {
         ImGui::Kbd(key_label);
     }
     return 0;
