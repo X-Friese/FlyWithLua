@@ -990,10 +990,21 @@ int LuaFloatingWindowIsMoving(lua_State *L) {
     return 1;
 }
 
+namespace {
+struct ActiveLuaChromeFrame {
+    FlyWithLuaWindow* wnd = nullptr;
+    bool showPopOut = true;
+    float padX = 8.0f;
+    float topRowY = 8.0f;
+};
+std::vector<ActiveLuaChromeFrame> gActiveLuaChromeStack;
+} // namespace
+
 // Draws FlyWithLua's sleek self-decorated Row-1 chrome bar ([X] Close | Left-Drag Bar + Title | [Pop-Out])
 // for decoration=3 (xplm_WindowDecorationSelfDecoratedResizable) glass windows and opens a cleanly inset,
 // transparent inner child body so ImGuiCol_WindowBg.w controls live glass transparency over X-Plane.
-// Automatically hides Row 1 when popped out or in VR. Must be paired with float_wnd_end_chrome_body().
+// Automatically hides Row 1 when popped out or in VR, and draws a top-right [Pop-In / Dock] button
+// in float_wnd_end_chrome_body() when popped out into an OS window.
 int LuaFloatingWindowBeginChromeBody(lua_State *L) {
     if (!lua_islightuserdata(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_begin_chrome_body");
@@ -1009,6 +1020,9 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
 
     const char* title = (lua_gettop(L) >= 2 && lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : nullptr;
     const bool showPopOut = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (lua_toboolean(L, 3) != 0) : true;
+    if (title && title[0] != '\0' && fwlWnd->getSavedTitle() != title) {
+        fwlWnd->setTitle(title);
+    }
 
     const bool inSimSelfResizable =
         fwlWnd->IsInsideSim() && (fwlWnd->GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
@@ -1128,6 +1142,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
     // Keep content directly inside the host window (no nested BeginChild) so widgets like
     // ImGui::ShowImGeeDemoContent() see the full host window rect for edge-to-edge backdrops.
     const float bodyStartY = showDragBar ? (topBarY + barItemH + 6.0f) : ImGui::GetStyle().WindowPadding.y;
+    gActiveLuaChromeStack.push_back(ActiveLuaChromeFrame{fwlWnd, showPopOut, padX, bodyStartY});
     ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
     lua_pushboolean(L, true);
     return 1;
@@ -1135,6 +1150,47 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
 
 int LuaFloatingWindowEndChromeBody(lua_State *L) {
     (void)L;
+    if (!gActiveLuaChromeStack.empty()) {
+        const ActiveLuaChromeFrame frame = gActiveLuaChromeStack.back();
+        gActiveLuaChromeStack.pop_back();
+
+        // When popped out into a native OS window, Row 1 is hidden so draw a compact top-right
+        // [Pop-In / Dock] vector button aligned with the first content row (e.g. Showcase top bar).
+        if (frame.wnd && frame.showPopOut && frame.wnd->IsPoppedOut() && !frame.wnd->IsInVR()) {
+            const float winW = ImGui::GetWindowWidth();
+            const float dockW = 24.0f;
+            const float dockH = (std::max)(22.0f, ImGui::GetFrameHeight());
+            const ImVec2 savedCursor = ImGui::GetCursorPos();
+            const ImVec4 winBg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+            const bool isLightBg = (winBg.x + winBg.y + winBg.z) > 1.5f;
+            ImGui::SetCursorPos(ImVec2((std::max)(frame.padX, winW - frame.padX - dockW), frame.topRowY));
+            ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.65f) : ImVec4(0.32f, 0.34f, 0.38f, 0.45f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.88f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+            if (ImGui::ButtonLink("##LuaChromeDock", ImVec2(dockW, dockH))) {
+                frame.wnd->requestPendingPositionMode(xplm_WindowPositionFree);
+            }
+            const ImVec2 bMin = ImGui::GetItemRectMin();
+            const ImVec2 bMax = ImGui::GetItemRectMax();
+            const bool dockHov = ImGui::IsItemHovered();
+            const ImU32 glyphCol = dockHov
+                ? IM_COL32(255, 255, 255, 255)
+                : (isLightBg ? IM_COL32(36, 40, 48, 235) : IM_COL32(220, 225, 232, 225));
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float cx = 0.5f * (bMin.x + bMax.x);
+            const float cy = 0.5f * (bMin.y + bMax.y);
+            const float s = (std::min)(bMax.x - bMin.x, bMax.y - bMin.y) * 0.32f;
+            // Dock-in vector glyph: box with inward bottom-left arrow (matches FWLWindowChrome)
+            dl->AddRect(ImVec2(cx - s * 1.05f, cy - s * 1.05f), ImVec2(cx + s * 1.05f, cy + s * 1.05f), glyphCol, 1.0f, 1.25f, ImDrawFlags_None);
+            dl->AddLine(ImVec2(cx + s * 0.65f, cy - s * 0.65f), ImVec2(cx - s * 0.45f, cy + s * 0.45f), glyphCol, 1.4f);
+            dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx + s * 0.20f, cy + s * 0.45f), glyphCol, 1.4f);
+            dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx - s * 0.45f, cy - s * 0.20f), glyphCol, 1.4f);
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(2);
+            ImGui::TimedTooltip::TextMD("**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
+            ImGui::SetCursorPos(savedCursor);
+        }
+    }
     ImGui::PopID();
     return 0;
 }

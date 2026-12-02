@@ -133,7 +133,9 @@ public:
     }
 
     void ProcessPendingChrome() {
-        flywithlua::ProcessPendingWindowChromeActions("MacroBrowser", *this, mChromeState);
+        if (flywithlua::ProcessPendingWindowChromeActions("MacroBrowser", *this, mChromeState)) {
+            SetWindowTitle("FlyWithLua -- Macros Browser");
+        }
     }
 
     void SavePrefsBeforeClose() {

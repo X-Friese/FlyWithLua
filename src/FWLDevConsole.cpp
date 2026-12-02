@@ -876,7 +876,9 @@ public:
     }
 
     void ProcessPendingChrome() {
-        flywithlua::ProcessPendingWindowChromeActions("DevCon", *this, mChromeState);
+        if (flywithlua::ProcessPendingWindowChromeActions("DevCon", *this, mChromeState)) {
+            SetWindowTitle("FlyWithLua -- Developer Console");
+        }
     }
 
     void SavePrefsBeforeClose() {

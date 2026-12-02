@@ -67,13 +67,26 @@ public:
 
     void setScrollingAllowed(bool allow) { mAllowScrolling = allow; }
     bool isScrollingAllowed() const { return mAllowScrolling; }
+    const std::string& getSavedTitle() const { return mSavedTitle; }
 
     void requestPendingPositionMode(int mode) { mPendingPositionMode = mode; }
     void processPendingPositionMode() {
         if (mPendingPositionMode >= 0) {
-            int mode = mPendingPositionMode;
+            const int mode = mPendingPositionMode;
             mPendingPositionMode = -1;
+            if (mode == xplm_WindowPopOut && IsInsideSim()) {
+                GetWindowGeometry(mSavedSimL, mSavedSimT, mSavedSimR, mSavedSimB);
+                mHasSavedSimGeom = (mSavedSimR > mSavedSimL && mSavedSimT > mSavedSimB);
+            }
             setPositioningMode(mode, -1);
+            if (mode == xplm_WindowPopOut && !mSavedTitle.empty()) {
+                // SelfDecoratedResizable windows spawn a fresh OS window on Pop-Out with X-Plane's
+                // default app title unless SetWindowTitle is re-applied after switching to PopOut.
+                SetWindowTitle(mSavedTitle);
+            }
+            if (mode == xplm_WindowPositionFree && mHasSavedSimGeom) {
+                SetWindowGeometry(mSavedSimL, mSavedSimT, mSavedSimR, mSavedSimB);
+            }
         }
     }
 
@@ -105,6 +118,12 @@ private:
     bool mUseImgCursors = true;
     bool mAllowScrolling = true;
     int mPendingPositionMode = -1;
+    int mSavedSimL = 0;
+    int mSavedSimT = 0;
+    int mSavedSimR = 0;
+    int mSavedSimB = 0;
+    bool mHasSavedSimGeom = false;
+    std::string mSavedTitle;
     bool mHasExplicitMarkdownBaseDir = false;
     std::string mAutoMarkdownBaseDir;
     std::string mExplicitMarkdownBaseDir;

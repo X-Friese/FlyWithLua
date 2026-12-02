@@ -43,6 +43,7 @@ struct FWLWindowChromeState {
     double lastGeomChangeTime = -100.0;
     bool geomSavePending = false;
     bool prefsLoaded = false;
+    std::string lastTitle;
 };
 
 struct FWLWindowChromeConfig {
@@ -328,8 +329,11 @@ inline ImGuiWindowFlags_ ApplyWindowChromeStyle(ImgWindow& wnd, const FWLWindowC
         ImGuiWindowFlags_NoSavedSettings);
 }
 
-// Call from OnFlightLoopTick() outside ImGui draw callbacks
-inline void ProcessPendingWindowChromeActions(const char* idPrefix, ImgWindow& wnd, FWLWindowChromeState& state) {
+// Call from OnFlightLoopTick() outside ImGui draw callbacks.
+// Returns true if the window just switched into xplm_WindowPopOut (so the subclass can
+// re-apply its OS titlebar via SetWindowTitle()).
+inline bool ProcessPendingWindowChromeActions(const char* idPrefix, ImgWindow& wnd, FWLWindowChromeState& state) {
+    bool poppedOutNow = false;
     if (state.pendingPositionMode >= 0) {
         const XPLMWindowPositioningMode targetMode =
             static_cast<XPLMWindowPositioningMode>(state.pendingPositionMode);
@@ -342,6 +346,9 @@ inline void ProcessPendingWindowChromeActions(const char* idPrefix, ImgWindow& w
 
         wnd.SetWindowPositioningMode(targetMode);
 
+        if (targetMode == xplm_WindowPopOut) {
+            poppedOutNow = true;
+        }
         if (targetMode == xplm_WindowPositionFree && state.hasSavedSimGeom) {
             wnd.SetWindowGeometry(state.savedSimL, state.savedSimT, state.savedSimR, state.savedSimB);
         }
@@ -362,6 +369,7 @@ inline void ProcessPendingWindowChromeActions(const char* idPrefix, ImgWindow& w
             }
         }
     }
+    return poppedOutNow;
 }
 
 // Renders the 3-tier self-decorated chrome prototype:
@@ -376,6 +384,9 @@ inline bool BeginWindowChromeBody(
     const std::function<void()>& drawRow3AfterSubtitle = nullptr)
 {
     LoadWindowChromePrefs(cfg.idPrefix, state, wnd);
+    if (cfg.title && cfg.title[0] != '\0') {
+        state.lastTitle = cfg.title;
+    }
 
     const bool inSimSelfResizable =
         wnd.IsInsideSim() && (wnd.GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);

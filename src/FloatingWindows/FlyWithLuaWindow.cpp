@@ -86,7 +86,8 @@ void FlyWithLuaWindow::reportClose() {
 }
 
 void FlyWithLuaWindow::setTitle(const char *title) {
-    SetWindowTitle(title ? title : "");
+    mSavedTitle = title ? title : "";
+    SetWindowTitle(mSavedTitle);
 }
 
 void FlyWithLuaWindow::setPosition(int posx, int posy) {
