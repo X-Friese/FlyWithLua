@@ -1015,7 +1015,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
     const bool showDragBar = fwlWnd->IsSelfDecorated() && !fwlWnd->IsPoppedOut() && !fwlWnd->IsInVR();
 
     const float winW = ImGui::GetWindowWidth();
-    const float padX = (std::max)(inSimSelfResizable ? 15.0f : 8.0f, ImGui::GetStyle().WindowPadding.x);
+    const float padX = (std::max)(inSimSelfResizable ? 17.0f : 8.0f, ImGui::GetStyle().WindowPadding.x);
     const float topBarY = inSimSelfResizable ? 6.0f : 4.0f;
     const float barItemH = 18.0f;
 

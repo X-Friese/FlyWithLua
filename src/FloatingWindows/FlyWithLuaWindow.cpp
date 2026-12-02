@@ -58,7 +58,7 @@ ImGuiWindowFlags_ FlyWithLuaWindow::beforeBegin() {
         // inside left, right, and bottom edges; inset WindowPadding so edge controls and scrollbars
         // never collide with X-Plane's resize cursor while full-bleed backdrops still reach the edges.
         ImGuiStyle &st = ImGui::GetStyle();
-        st.WindowPadding = IsInsideSim() ? ImVec2(15.0f, 10.0f) : ImVec2(8.0f, 8.0f);
+        st.WindowPadding = IsInsideSim() ? ImVec2(17.0f, 10.0f) : ImVec2(8.0f, 8.0f);
     }
     ImGuiWindowFlags_ flags = static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_HorizontalScrollbar);
     if (!mAllowScrolling) {
