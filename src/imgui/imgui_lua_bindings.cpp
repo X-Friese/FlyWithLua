@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <vector>
 #include "imgui.h"
+#include "imgui_internal.h"
 
 extern "C" {
   #include "lua.h"
@@ -90,15 +91,32 @@ const char * RunString(
 
 #define IMGUI_FUNCTION_DRAW_LIST(name) \
 static int impl_draw_list_##name(lua_State *L) { \
+  if (ImGui::GetCurrentContext() == nullptr || ImGui::GetCurrentContext()->CurrentWindow == nullptr) { \
+    return luaL_error(L, "imgui.DrawList_%s() called outside an active float_wnd imgui builder callback", #name); \
+  } \
   int max_args = lua_gettop(L); \
   int arg = 1; \
   int stackval = 0;
 
 #define IMGUI_FUNCTION(name) \
 static int impl_##name(lua_State *L) { \
+  if (ImGui::GetCurrentContext() == nullptr) { \
+    return luaL_error(L, "imgui.%s() called with no active ImGui context (must be called inside a float_wnd imgui builder callback)", #name); \
+  } \
   int max_args = lua_gettop(L); \
   int arg = 1; \
   int stackval = 0;
+
+#define IMGUI_FUNCTION_NO_CTX(name) \
+static int impl_##name(lua_State *L) { \
+  int max_args = lua_gettop(L); \
+  int arg = 1; \
+  int stackval = 0;
+
+#define CHECK_IMGUI_COL_ARG(name) \
+  if ((name) < 0 || (name) >= ImGuiCol_COUNT) { \
+    return luaL_error(L, "imgui.PushStyleColor(): color index %d out of range [0, %d)", (int)(name), (int)ImGuiCol_COUNT); \
+  }
 
 // I use OpenGL so this is a GLuint
 // Using unsigned int cause im lazy don't copy me
@@ -344,8 +362,12 @@ static void ImEndStack(int type) { \
 static const struct luaL_Reg imguilib [] = {
 #undef IMGUI_FUNCTION
 #define IMGUI_FUNCTION(name) {#name, impl_##name},
+#undef IMGUI_FUNCTION_NO_CTX
+#define IMGUI_FUNCTION_NO_CTX(name) {#name, impl_##name},
 #undef IMGUI_FUNCTION_DRAW_LIST
 #define IMGUI_FUNCTION_DRAW_LIST(name) {"DrawList_" #name, impl_draw_list_##name},
+#undef CHECK_IMGUI_COL_ARG
+#define CHECK_IMGUI_COL_ARG(name)
 // These defines are just redefining everything to nothing so
 // we can get the function names
 #undef IM_TEXTURE_ID_ARG
@@ -471,8 +493,12 @@ static void PushImguiEnums(lua_State* lState, const char* tableName) {
 // we get only the enums.
 #undef IMGUI_FUNCTION
 #define IMGUI_FUNCTION(name)
+#undef IMGUI_FUNCTION_NO_CTX
+#define IMGUI_FUNCTION_NO_CTX(name)
 #undef IMGUI_FUNCTION_DRAW_LIST
 #define IMGUI_FUNCTION_DRAW_LIST(name)
+#undef CHECK_IMGUI_COL_ARG
+#define CHECK_IMGUI_COL_ARG(name)
 #undef IM_TEXTURE_ID_ARG
 #define IM_TEXTURE_ID_ARG(name)
 #undef DEFAULT_ARG
