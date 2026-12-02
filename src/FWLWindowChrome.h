@@ -22,7 +22,7 @@ namespace flywithlua {
 
 struct FWLWindowChromeState {
     bool transparentHud = false;
-    float hudOpacity = 0.80f;
+    float hudOpacity = 0.85f;
     float contentZoom = 1.0f;
     float committedWindowZoom = 1.0f;
     float priorNonDefaultZoom = 1.25f;
@@ -53,6 +53,9 @@ struct FWLWindowChromeConfig {
     bool showGlass = true;
     bool showZoom = true;
     bool scaleWindowOnZoom = true;
+    // Experimental A/B layout (OFF by default): render the window title in crisp monospace inside
+    // the top drag bar instead of the grip pill, and promote the subtitle up into Row 2.
+    bool compactTitleInDragBar = false;
 };
 
 namespace ChromeDetail {
@@ -446,7 +449,7 @@ inline bool BeginWindowChromeBody(
         const bool dragHovered = ImGui::IsMouseHoveringRect(stripMin, stripMax) && !wnd.IsWindowMoving();
         const bool dragActive = wnd.IsWindowMoving();
 
-        // Subtle drag bar track + centered grip pill aligned flush with [X] and Pop-Out icon
+        // Subtle drag bar track + centered monospace title (experimental) or grip pill aligned flush with [X] and Pop-Out icon
         dl->AddRectFilled(
             stripMin,
             stripMax,
@@ -454,13 +457,30 @@ inline bool BeginWindowChromeBody(
             3.0f);
         const float midX = 0.5f * (stripMin.x + stripMax.x);
         const float midY = 0.5f * (stripMin.y + stripMax.y);
-        const float pillHalfW = std::min(36.0f, 0.35f * (stripMax.x - stripMin.x));
-        dl->AddRectFilled(
-            ImVec2(midX - pillHalfW, midY - 1.75f),
-            ImVec2(midX + pillHalfW, midY + 1.75f),
-            dragActive ? IM_COL32(255, 255, 255, 130)
-                       : (dragHovered ? IM_COL32(255, 255, 255, 95) : IM_COL32(255, 255, 255, 45)),
-            2.0f);
+        if (cfg.compactTitleInDragBar && cfg.title && cfg.title[0] != '\0') {
+            ImFont* monoBarFont = flywithlua::GetFontByName("RobotoMono-Regular-13");
+            if (!monoBarFont) monoBarFont = ImGui::GetDefaultFont();
+            if (!monoBarFont) monoBarFont = ImGui::GetFont();
+            const float fSz = monoBarFont ? monoBarFont->LegacySize : ImGui::GetFontSize();
+            const ImVec2 tSz = monoBarFont->CalcTextSizeA(fSz, FLT_MAX, 0.0f, cfg.title);
+            const float tx = std::max(stripMin.x + 8.0f, midX - 0.5f * tSz.x);
+            const float ty = midY - 0.5f * tSz.y;
+            const ImVec4 textCol4 = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+            const ImU32 tCol = ImGui::GetColorU32(ImVec4(
+                textCol4.x, textCol4.y, textCol4.z,
+                dragActive ? 0.96f : (dragHovered ? 0.92f : 0.78f)));
+            dl->PushClipRect(stripMin, stripMax, true);
+            dl->AddText(monoBarFont, fSz, ImVec2(tx, ty), tCol, cfg.title);
+            dl->PopClipRect();
+        } else {
+            const float pillHalfW = std::min(36.0f, 0.35f * (stripMax.x - stripMin.x));
+            dl->AddRectFilled(
+                ImVec2(midX - pillHalfW, midY - 1.75f),
+                ImVec2(midX + pillHalfW, midY + 1.75f),
+                dragActive ? IM_COL32(255, 255, 255, 130)
+                           : (dragHovered ? IM_COL32(255, 255, 255, 95) : IM_COL32(255, 255, 255, 45)),
+                2.0f);
+        }
 
         if (dragHovered || dragActive) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
@@ -492,23 +512,85 @@ inline bool BeginWindowChromeBody(
         ImGui::SetCursorPosY(4.0f);
         ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
 
-        // --------------------------------------------------------------------
-        // ROW 2: Bold Title + inline status (left) | Content Zoom (right)
-        // --------------------------------------------------------------------
-        ImFont* titleFont = flywithlua::GetFontByName("Roboto-Bold-20");
-        if (!titleFont) titleFont = flywithlua::GetFontByName("Roboto-Medium-20");
-        if (titleFont) ImGui::PushFont(titleFont);
-        ImGui::TextUnformatted(cfg.title ? cfg.title : "");
-        if (titleFont) ImGui::PopFont();
+        const bool hasSubtitle = (cfg.subtitle && cfg.subtitle[0] != '\0');
+        const bool showGlassControls = cfg.showGlass && wnd.IsSelfDecorated() && !wnd.IsPoppedOut();
+        const bool hasAfterSub = static_cast<bool>(drawRow3AfterSubtitle);
+        const bool titleMovedToBar = (showDragBar && cfg.compactTitleInDragBar && cfg.title && cfg.title[0] != '\0');
+        bool glassDrawnInline = false;
 
-        if (drawTitleSuffix) {
-            ImGui::SameLine(0.0f, 10.0f);
-            drawTitleSuffix();
+        auto drawGlassBlock = [&]() {
+            if (ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud)) {
+                flywithlua::scu::UpdatePrefInIniFile(
+                    std::string(cfg.idPrefix) + "Glass", state.transparentHud ? "1" : "0");
+                // Whenever Glass transitions from OFF -> ON, clamp opacity into [85%, 95%] so
+                // tinted-glass translucency is immediately subtle and visible (never too transparent
+                // from a prior low setting, and never pegged at 100% opaque).
+                if (state.transparentHud) {
+                    const float clamped = std::clamp(state.hudOpacity, 0.85f, 0.95f);
+                    if (std::fabs(clamped - state.hudOpacity) > 0.001f) {
+                        state.hudOpacity = clamped;
+                        const int pct = static_cast<int>(std::lround(clamped * 100.0f));
+                        flywithlua::scu::UpdatePrefInIniFile(
+                            std::string(cfg.idPrefix) + "Opacity", std::to_string(pct));
+                    }
+                }
+            }
+            ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay. Saved automatically.");
+            if (state.transparentHud) {
+                ImGui::SameLine(0.0f, 6.0f);
+                int pct = static_cast<int>(std::lround(state.hudOpacity * 100.0f));
+                int newPct = pct;
+                ImGui::SetNextItemWidth(74.0f);
+                if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 5.0f)) {
+                    state.hudOpacity = static_cast<float>(newPct) / 100.0f;
+                    flywithlua::scu::UpdatePrefInIniFile(
+                        std::string(cfg.idPrefix) + "Opacity", std::to_string(newPct));
+                }
+                ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%%-95%%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency. Saved automatically.");
+            }
+        };
+
+        // --------------------------------------------------------------------
+        // ROW 2: Bold Title + inline status (classic) OR promoted Subtitle (compact experiment)
+        //        | Content Zoom (right)
+        // --------------------------------------------------------------------
+        if (!titleMovedToBar) {
+            ImFont* titleFont = flywithlua::GetFontByName("Roboto-Bold-20");
+            if (!titleFont) titleFont = flywithlua::GetFontByName("Roboto-Medium-20");
+            if (titleFont) ImGui::PushFont(titleFont);
+            ImGui::TextUnformatted(cfg.title ? cfg.title : "");
+            if (titleFont) ImGui::PopFont();
+
+            if (drawTitleSuffix) {
+                ImGui::SameLine(0.0f, 10.0f);
+                drawTitleSuffix();
+            }
+        } else {
+            if (smallFont) ImGui::PushFont(smallFont);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+            ImGui::AlignTextToFramePadding();
+            if (hasSubtitle) {
+                ImGui::TextDisabled("%s", cfg.subtitle);
+            }
+            if (drawTitleSuffix) {
+                if (hasSubtitle) ImGui::SameLine(0.0f, 8.0f);
+                drawTitleSuffix();
+            }
+            if (hasAfterSub) {
+                if (hasSubtitle || drawTitleSuffix) {
+                    ImGui::SameLine(0.0f, 8.0f);
+                    ImGui::TextDisabled("|");
+                    ImGui::SameLine(0.0f, 8.0f);
+                }
+                drawRow3AfterSubtitle();
+            }
+            ImGui::PopStyleVar();
+            if (smallFont) ImGui::PopFont();
         }
 
-        // Right-aligned Zoom suite + Dock button (when popped out)
+        // Right-aligned Zoom suite (+ optional inline Glass when compact & wide) + Dock button (when popped out)
         const bool showDock = (cfg.showPopOut && wnd.IsPoppedOut());
-        if (cfg.showZoom || showDock) {
+        if (cfg.showZoom || showDock || (titleMovedToBar && showGlassControls)) {
             if (smallFont) ImGui::PushFont(smallFont);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
 
@@ -519,12 +601,34 @@ inline bool BeginWindowChromeBody(
                                          ? (lblW + 5.0f + btnSz + 3.0f + sliderW + 3.0f + btnSz + 3.0f + btnSz)
                                          : 0.0f;
             const float dockBlockW = showDock ? (btnSz + 4.0f) : 0.0f;
-            const float totalRightW = zoomBlockW + dockBlockW + (cfg.showZoom && showDock ? 6.0f : 0.0f);
+            const float glassLabelW = ImGui::CalcTextSize("Glass").x + btnSz + 6.0f;
+            const float glassBlockW = showGlassControls ? (glassLabelW + (state.transparentHud ? (6.0f + 74.0f) : 0.0f)) : 0.0f;
+
+            const bool hasLeftRow2 = (!titleMovedToBar) || hasSubtitle || static_cast<bool>(drawTitleSuffix) || hasAfterSub;
+            const float leftEndX = hasLeftRow2 ? (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x) : 0.0f;
+            const float zoomDockW = zoomBlockW + dockBlockW + (cfg.showZoom && showDock ? 6.0f : 0.0f);
+            const bool fitGlassInline =
+                titleMovedToBar && showGlassControls &&
+                ((ImGui::GetWindowContentRegionMax().x - zoomDockW - glassBlockW - 12.0f) > (leftEndX + 12.0f));
+
+            const float totalRightW = zoomDockW + (fitGlassInline ? (glassBlockW + (zoomDockW > 0.0f ? 12.0f : 0.0f)) : 0.0f);
             float rx = ImGui::GetWindowContentRegionMax().x - totalRightW;
-            if (rx > ImGui::GetCursorPosX() + 10.0f) {
-                ImGui::SameLine(rx);
-            } else {
-                ImGui::SameLine();
+            if (hasLeftRow2) {
+                if (rx > leftEndX + 10.0f) {
+                    ImGui::SameLine(rx);
+                } else {
+                    ImGui::SameLine();
+                }
+            } else if (rx > 0.0f) {
+                ImGui::SetCursorPosX(rx);
+            }
+
+            if (fitGlassInline) {
+                drawGlassBlock();
+                glassDrawnInline = true;
+                if (cfg.showZoom || showDock) {
+                    ImGui::SameLine(0.0f, 12.0f);
+                }
             }
 
             if (cfg.showZoom) {
@@ -621,35 +725,36 @@ inline bool BeginWindowChromeBody(
         }
 
         // --------------------------------------------------------------------
-        // ROW 3: Subtitle + "| toggle" (left) | Glass HUD & Opacity (right)
+        // ROW 3: Subtitle + "| toggle" (classic) | Glass HUD & Opacity (right)
         // --------------------------------------------------------------------
-        const bool hasSubtitle = (cfg.subtitle && cfg.subtitle[0] != '\0');
-        const bool showGlassControls = cfg.showGlass && wnd.IsSelfDecorated() && !wnd.IsPoppedOut();
-        const bool hasAfterSub = static_cast<bool>(drawRow3AfterSubtitle);
-        if (hasSubtitle || hasAfterSub || showGlassControls) {
+        const bool needRow3Sub = (!titleMovedToBar && (hasSubtitle || hasAfterSub));
+        const bool needRow3Glass = (showGlassControls && !glassDrawnInline);
+        if (needRow3Sub || needRow3Glass) {
             if (smallFont) ImGui::PushFont(smallFont);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
 
-            ImGui::AlignTextToFramePadding();
-            if (hasSubtitle) {
-                ImGui::TextDisabled("%s", cfg.subtitle);
-            }
-            if (hasAfterSub) {
+            if (needRow3Sub) {
+                ImGui::AlignTextToFramePadding();
                 if (hasSubtitle) {
-                    ImGui::SameLine(0.0f, 8.0f);
-                    ImGui::TextDisabled("|");
-                    ImGui::SameLine(0.0f, 8.0f);
+                    ImGui::TextDisabled("%s", cfg.subtitle);
                 }
-                drawRow3AfterSubtitle();
+                if (hasAfterSub) {
+                    if (hasSubtitle) {
+                        ImGui::SameLine(0.0f, 8.0f);
+                        ImGui::TextDisabled("|");
+                        ImGui::SameLine(0.0f, 8.0f);
+                    }
+                    drawRow3AfterSubtitle();
+                }
             }
-            if (showGlassControls) {
+            if (needRow3Glass) {
                 const float glassLabelW = ImGui::CalcTextSize("Glass").x + ImGui::GetFrameHeight() + 6.0f;
                 const float glassBlockW = glassLabelW + (state.transparentHud ? (6.0f + 74.0f) : 0.0f);
-                const float leftEndX = (hasSubtitle || hasAfterSub)
+                const float leftEndX = needRow3Sub
                                            ? (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x)
                                            : 0.0f;
                 float rx = ImGui::GetWindowContentRegionMax().x - glassBlockW;
-                if (hasSubtitle || hasAfterSub) {
+                if (needRow3Sub) {
                     if (rx > leftEndX + 10.0f) {
                         ImGui::SameLine(rx);
                     } else {
@@ -659,29 +764,7 @@ inline bool BeginWindowChromeBody(
                     ImGui::SetCursorPosX(rx);
                 }
 
-                if (ImGui::CheckboxLink("Glass##ChromeGlass", &state.transparentHud)) {
-                    flywithlua::scu::UpdatePrefInIniFile(
-                        std::string(cfg.idPrefix) + "Glass", state.transparentHud ? "1" : "0");
-                    // Nudge low opacity back up to 80% when enabling Glass so the window & slider stay clearly visible
-                    if (state.transparentHud && state.hudOpacity < 0.80f) {
-                        state.hudOpacity = 0.80f;
-                        flywithlua::scu::UpdatePrefInIniFile(
-                            std::string(cfg.idPrefix) + "Opacity", "80");
-                    }
-                }
-                ImGui::TimedTooltip::TextMD("**Glass HUD Mode**\n\nToggle translucent cockpit HUD overlay. Saved automatically.");
-                if (state.transparentHud) {
-                    ImGui::SameLine(0.0f, 6.0f);
-                    int pct = static_cast<int>(std::lround(state.hudOpacity * 100.0f));
-                    int newPct = pct;
-                    ImGui::SetNextItemWidth(74.0f);
-                    if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 5.0f)) {
-                        state.hudOpacity = static_cast<float>(newPct) / 100.0f;
-                        flywithlua::scu::UpdatePrefInIniFile(
-                            std::string(cfg.idPrefix) + "Opacity", std::to_string(newPct));
-                    }
-                    ImGui::TimedTooltip::TextMD("**Glass Opacity (`25%%-95%%`)**\n\nDrag or roll mouse wheel to adjust HUD translucency. Saved automatically.");
-                }
+                drawGlassBlock();
             }
 
             ImGui::PopStyleVar();

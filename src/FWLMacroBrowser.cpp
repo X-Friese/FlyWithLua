@@ -170,6 +170,7 @@ protected:
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
         chromeCfg.scaleWindowOnZoom = true;
+        chromeCfg.compactTitleInDragBar = mExperimentalCompactTitle;
 
         if (!flywithlua::BeginWindowChromeBody(*this, mChromeState, chromeCfg)) {
             flywithlua::EndWindowChromeBody();
@@ -234,26 +235,44 @@ protected:
         }
         char prevSearchBuf[sizeof(mSearchBuf)];
         std::memcpy(prevSearchBuf, mSearchBuf, sizeof(mSearchBuf));
+        mPendingArrowDelta = 0;
         bool enterPressed = flywithlua::DrawFilterInputWithHint(
             "##MacroBrowserSearch",
-            "Type to filter macros... (Enter runs top match)",
+            "Type to filter... (Up/Down select, Enter runs)",
             mSearchBuf,
             sizeof(mSearchBuf),
             searchW,
-            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways,
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_CallbackHistory,
             &FWLMacroBrowserWindow::SearchInputCallbackStub,
             this);
-        if (ImGui::IsItemActivated() || std::strcmp(prevSearchBuf, mSearchBuf) != 0) {
+        const bool searchTextChanged = (std::strcmp(prevSearchBuf, mSearchBuf) != 0);
+        if (searchTextChanged) {
             mLastClickedMacroIndex = -1;
+            mBreadcrumbRow = 0;
+            mKeyboardNavActive = (mSearchBuf[0] != '\0');
+            mScrollToBreadcrumb = true;
+        } else if (ImGui::IsItemActivated()) {
+            if (mRefocusFromEnter) {
+                mRefocusFromEnter = false;
+            } else {
+                mLastClickedMacroIndex = -1;
+            }
         }
-        const bool searchFocused = ImGui::IsItemActive() || enterPressed;
+        const bool searchFocused = ImGui::IsItemActive() || enterPressed || mRefocusFromEnter;
         if (enterPressed) {
-            // Re-focus immediately with cursor at the end so pressing Enter again toggles/re-runs cleanly
+            // Re-focus immediately with cursor at the end so pressing Enter again toggles/re-runs
+            // the active breadcrumb row cleanly without moving focus out of the search box.
             mFocusSearch = true;
             mMoveCursorToEnd = true;
+            mRefocusFromEnter = true;
         }
 
         const bool anyFilterActive = (mSearchBuf[0] != '\0' || mSwitchesOnly);
+        if (!searchFocused) {
+            mKeyboardNavActive = false;
+        } else if (anyFilterActive) {
+            mKeyboardNavActive = true;
+        }
         const float filterRowH = ImGui::GetFrameHeight();
         ImGui::SameLine(0.0f, clearGap);
         if (flywithlua::DrawClearFilterButton(
@@ -266,12 +285,16 @@ protected:
             mSearchBuf[0] = '\0';
             mSwitchesOnly = false;
             mLastClickedMacroIndex = -1;
+            mBreadcrumbRow = 0;
+            mKeyboardNavActive = false;
             mFocusSearch = true;
         }
 
         ImGui::SameLine(0.0f, 10.0f);
         if (ImGui::CheckboxLink("Switches##MacroSwOnly", &mSwitchesOnly)) {
             mLastClickedMacroIndex = -1;
+            mBreadcrumbRow = 0;
+            mScrollToBreadcrumb = true;
         }
         ImGui::TimedTooltip::TextMD("Show only toggleable ON/OFF switch macros.");
 
@@ -279,6 +302,8 @@ protected:
             ImGui::SameLine(0.0f, 8.0f);
             if (ImGui::CheckboxLink(atcLbl, &mIncludeATC)) {
                 mLastClickedMacroIndex = -1;
+                mBreadcrumbRow = 0;
+                mScrollToBreadcrumb = true;
             }
             ImGui::TimedTooltip::TextMD("Include macros registered via `add_ATC_macro()`.");
         }
@@ -350,6 +375,8 @@ protected:
                     mSortCol = static_cast<int>(s.ColumnUserID);
                     mSortAscending = (s.SortDirection == ImGuiSortDirection_Ascending);
                     mLastClickedMacroIndex = -1;
+                    mBreadcrumbRow = 0;
+                    mScrollToBreadcrumb = true;
                     specs->SpecsDirty = false;
                 }
             }
@@ -370,9 +397,30 @@ protected:
                 return mSortAscending ? less : !less;
             });
 
-            if (enterPressed && anyFilterActive && !rows.empty()) {
-                gPendingTriggerIndex = rows.front().summary.index;
-                mLastClickedMacroIndex = rows.front().summary.index;
+            // Apply Up/Down arrow breadcrumb stepping strictly from inside the focused search InputText
+            if (!rows.empty()) {
+                const int maxRow = static_cast<int>(rows.size()) - 1;
+                if (mPendingArrowDelta != 0 && searchFocused) {
+                    if (!mKeyboardNavActive) {
+                        mKeyboardNavActive = true;
+                        mBreadcrumbRow = (mPendingArrowDelta > 0) ? 0 : maxRow;
+                    } else {
+                        mBreadcrumbRow = std::clamp(mBreadcrumbRow + mPendingArrowDelta, 0, maxRow);
+                    }
+                    mLastClickedMacroIndex = -1;
+                    mScrollToBreadcrumb = true;
+                } else {
+                    mBreadcrumbRow = std::clamp(mBreadcrumbRow, 0, maxRow);
+                }
+            } else {
+                mBreadcrumbRow = 0;
+            }
+
+            const bool keyboardTargetActive = (searchFocused && mKeyboardNavActive && !rows.empty());
+            if (enterPressed && keyboardTargetActive) {
+                const auto& chosen = rows[static_cast<size_t>(mBreadcrumbRow)].summary;
+                gPendingTriggerIndex = chosen.index;
+                mLastClickedMacroIndex = chosen.index;
             }
 
             if (rows.empty()) {
@@ -387,16 +435,22 @@ protected:
                 const float slotW = std::floor(ImGui::GetFontSize() * 0.78f * 1.90f + 0.5f) + 6.0f;
                 const float tableLeftX = ImGui::GetWindowPos().x;
                 ImDrawList* tblDL = ImGui::GetWindowDrawList();
+                bool sawTargetInClipper = false;
                 ImGuiListClipper clipper;
                 clipper.Begin(static_cast<int>(rows.size()));
                 while (clipper.Step()) {
                     for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
                         const auto& item = rows[static_cast<size_t>(r)];
                         const auto& m = item.summary;
-                        const bool isEnterTarget = (r == 0 && searchFocused && anyFilterActive);
-                        const bool isBreadcrumb = (mLastClickedMacroIndex >= 0 && m.index == mLastClickedMacroIndex);
+                        const bool isEnterTarget = (keyboardTargetActive && r == mBreadcrumbRow);
+                        const bool isBreadcrumb = (!keyboardTargetActive && mLastClickedMacroIndex >= 0 && m.index == mLastClickedMacroIndex);
                         const bool isHighlighted = isBreadcrumb || isEnterTarget;
                         ImGui::TableNextRow();
+                        if (isEnterTarget && mScrollToBreadcrumb) {
+                            ImGui::SetScrollHereY(0.5f);
+                            sawTargetInClipper = true;
+                            mScrollToBreadcrumb = false;
+                        }
                         if (isHighlighted) {
                             ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(60, 120, 200, 62));
                         }
@@ -414,6 +468,7 @@ protected:
                             if (ImGui::ToggleButton("##sw", &state)) {
                                 gPendingTriggerIndex = m.index;
                                 mLastClickedMacroIndex = m.index;
+                                mBreadcrumbRow = r;
                             }
                             ImGui::SameLine(0.0f, 6.0f);
                             if (state) {
@@ -422,6 +477,7 @@ protected:
                             if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;
                                 mLastClickedMacroIndex = m.index;
+                                mBreadcrumbRow = r;
                             }
                             if (state) {
                                 ImGui::PopStyleColor();
@@ -447,6 +503,7 @@ protected:
                             if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;
                                 mLastClickedMacroIndex = m.index;
+                                mBreadcrumbRow = r;
                             }
                             if (ImGui::IsItemHovered()) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -490,6 +547,19 @@ protected:
                         ImGui::PopID();
                     }
                 }
+                if (clipper.ItemsHeight > 0.0f) {
+                    mLastRowHeight = clipper.ItemsHeight;
+                }
+                // If the newly arrowed breadcrumb row was outside the clipped viewport, scroll it into view
+                if (mScrollToBreadcrumb && !sawTargetInClipper && keyboardTargetActive) {
+                    const float rowH = (mLastRowHeight > 0.0f)
+                        ? mLastRowHeight
+                        : (ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().CellPadding.y * 2.0f);
+                    const float viewH = ImGui::GetWindowHeight();
+                    const float targetY = std::max(0.0f, static_cast<float>(mBreadcrumbRow) * rowH - viewH * 0.4f);
+                    ImGui::SetScrollY(std::min(targetY, ImGui::GetScrollMaxY()));
+                    mScrollToBreadcrumb = false;
+                }
             }
 
             ImGui::SetWindowFontScale(1.0f);
@@ -507,6 +577,26 @@ protected:
             ImGui::TextDisabled("%zu macros", allMacros.size());
         } else {
             ImGui::TextDisabled("Showing %zu of %zu macros", rows.size(), allMacros.size());
+        }
+
+        // Subtle live A/B toggle for the experimental monospace drag-bar title (OFF by default)
+        if (IsSelfDecorated() && !IsPoppedOut() && !IsInVR()) {
+            ImGui::SameLine(0.0f, 8.0f);
+            if (mExperimentalCompactTitle) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.40f, 0.64f, 0.72f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.50f, 0.78f, 0.90f));
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.22f, 0.24f, 0.29f, 0.48f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.32f, 0.38f, 0.78f));
+            }
+            if (ImGui::ButtonLink(mExperimentalCompactTitle ? "Bar Title##ExpHdr" : "Classic##ExpHdr")) {
+                mExperimentalCompactTitle = !mExperimentalCompactTitle;
+            }
+            ImGui::PopStyleColor(2);
+            ImGui::TimedTooltip::TextMD(
+                mExperimentalCompactTitle
+                    ? "**Experimental Bar Title**  <badge=info>ON</badge>\n\nShowing the window title in monospace inside the top drag bar with the subtitle promoted up a line.\n\nClick to switch back to the classic header."
+                    : "**Experimental Bar Title**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nClick to preview moving the window title into the top monospace drag bar (promoting the subtitle up a line).");
         }
 
         const float padX2 = ImGui::GetStyle().FramePadding.x * 2.0f;
@@ -559,7 +649,16 @@ protected:
 private:
     static int SearchInputCallbackStub(ImGuiInputTextCallbackData* data) {
         auto* self = static_cast<FWLMacroBrowserWindow*>(data->UserData);
-        if (self && self->mMoveCursorToEnd) {
+        if (!self) return 0;
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
+            if (data->EventKey == ImGuiKey_DownArrow) {
+                self->mPendingArrowDelta += 1;
+            } else if (data->EventKey == ImGuiKey_UpArrow) {
+                self->mPendingArrowDelta -= 1;
+            }
+            return 0;
+        }
+        if (self->mMoveCursorToEnd) {
             data->CursorPos = data->BufTextLen;
             data->SelectionStart = data->BufTextLen;
             data->SelectionEnd = data->BufTextLen;
@@ -572,6 +671,13 @@ private:
     flywithlua::FWLWindowChromeState mChromeState;
     bool mFocusSearch = true;
     bool mMoveCursorToEnd = false;
+    bool mRefocusFromEnter = false;
+    bool mKeyboardNavActive = false;
+    bool mScrollToBreadcrumb = false;
+    bool mExperimentalCompactTitle = false;
+    int mBreadcrumbRow = 0;
+    int mPendingArrowDelta = 0;
+    float mLastRowHeight = 0.0f;
     bool mIncludeATC = true;
     bool mSwitchesOnly = false;
     int mSortCol = 0;

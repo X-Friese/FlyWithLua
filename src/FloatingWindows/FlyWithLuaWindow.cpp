@@ -53,6 +53,13 @@ void FlyWithLuaWindow::buildInterface() {
 ImGuiWindowFlags_ FlyWithLuaWindow::beforeBegin() {
     auto &io = ImGui::GetIO();
     io.ConfigDebugHighlightIdConflicts = (flywithlua::imgui_debug_popup == 1);
+    if (GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable) {
+        // X-Plane's invisible resize grab border on SelfDecoratedResizable windows extends ~12px
+        // inside left, right, and bottom edges; inset WindowPadding so edge controls and scrollbars
+        // never collide with X-Plane's resize cursor while full-bleed backdrops still reach the edges.
+        ImGuiStyle &st = ImGui::GetStyle();
+        st.WindowPadding = IsInsideSim() ? ImVec2(15.0f, 10.0f) : ImVec2(8.0f, 8.0f);
+    }
     ImGuiWindowFlags_ flags = static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_HorizontalScrollbar);
     if (!mAllowScrolling) {
         flags = static_cast<ImGuiWindowFlags_>(flags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
