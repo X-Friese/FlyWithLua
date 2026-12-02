@@ -349,7 +349,7 @@ if imgui.ShowImGeeDemoContent then
     )
 end
 
-add_macro("FlyWithLua: LuiGee Modern UI Demo", "command_once('FlyWithLua/LuiGee/toggle')")
+add_macro("ImGui LuiGee Demo (Modern UI)", "command_once('FlyWithLua/LuiGee/toggle')")
 
 -- Configure responsive tooltips (~0.4s delay at 60fps instead of 1.1s)
 if imgui.TimedTooltip and imgui.TimedTooltip.SetHoverDelay then

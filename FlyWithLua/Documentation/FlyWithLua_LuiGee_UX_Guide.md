@@ -19,7 +19,7 @@ FlyWithLua integrates **LuiGee** (*"The Lua Companion to ImGee"*), bringing mode
 All bindings live natively in `src/FloatingWindows/FWLImGeeBindings.cpp` and `FWLDocWindow.h`, bridging Lua scripts directly to `ImgWindow` and `ImGee`.
 
 > [!TIP]
-> **Read This Manual Live Inside X-Plane:** Open `Plugins > FlyWithLua > FlyWithLua Macros > FlyWithLua: LuiGee User Guide (Live Manual)` (or click **User Guide** in `ImGui_LuiGee_Demo.lua`) to browse this exact `.md` document in a live `ImgDocWindow` -- complete with instant Table-of-Contents jumping, glass HUD opacity, 5 color themes, and click-to-enlarge zoom/pan image lightboxes!
+> **Read This Manual Live Inside X-Plane:** Open `Plugins > FlyWithLua > FlyWithLua Macros > ImGui LuiGee Demo (Modern UI)` and click **User Guide** (or trigger command `FlyWithLua/LuiGee/toggle_guide`) to browse this exact `.md` document in a live `ImgDocWindow` -- complete with instant Table-of-Contents jumping, glass HUD opacity, 5 color themes, and click-to-enlarge zoom/pan image lightboxes!
 
 ### Key Capabilities
 - **Rich CommonMark & GFM Markdown (`imgui.MD`):** Headings, tristate sortable/resizable GFM tables, all five GFM callout cards (`> [!NOTE]` .. `[!CAUTION]`), fenced code blocks with 1-click `[Copy]`, and 3-tier images (memory, disk, async HTTP/HTTPS) with text-wrapping floats and zoom/pan lightboxes.
@@ -1121,8 +1121,9 @@ FlyWithLua includes production-grade example scripts and turnkey add-ons pre-ins
 
 ### 1. `ImGui_LuiGee_Demo.lua` (Visual Feature Showcase & Live Manual Launcher)
 Pre-installed in `FlyWithLua/Scripts/` and registered under `Plugins > FlyWithLua > FlyWithLua Macros`:
-- **`FlyWithLua: LuiGee Modern UI Demo`** (`FlyWithLua/LuiGee/toggle`) -- Interactive 6-tab widget & extension sandbox.
-- **`FlyWithLua: LuiGee User Guide (Live Manual)`** (`FlyWithLua/LuiGee/toggle_guide`) -- Opens this illustrated UX Guide live inside X-Plane via `imgui.DocWindow.Create`.
+- **`ImGui LuiGee Demo (Modern UI)`** (`FlyWithLua/LuiGee/toggle`) -- Interactive 6-tab widget & extension sandbox (from `Scripts/ImGui_LuiGee_Demo.lua`).
+- **`ImGui Interactive Showcase`** (`FlyWithLua/ImGee/toggle_demo`, command-only) -- Opens the built-in 8-tab ImGee Interactive Showcase window.
+- **Live LuiGee User Guide** (click **User Guide** in the demo, or bind `FlyWithLua/LuiGee/toggle_guide`) -- Opens this illustrated UX Guide live inside X-Plane via `imgui.DocWindow.Create`.
 
 A comprehensive interactive sandbox window demonstrating:
 - Headings, soft-wrapping, bold, italic, and strikethrough typography.
