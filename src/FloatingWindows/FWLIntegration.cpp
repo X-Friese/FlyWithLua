@@ -1160,7 +1160,6 @@ int LuaFloatingWindowEndChromeBody(lua_State *L) {
             const float winW = ImGui::GetWindowWidth();
             const float dockW = 24.0f;
             const float dockH = (std::max)(22.0f, ImGui::GetFrameHeight());
-            const ImVec2 savedCursor = ImGui::GetCursorPos();
             const ImVec4 winBg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
             const bool isLightBg = (winBg.x + winBg.y + winBg.z) > 1.5f;
             ImGui::SetCursorPos(ImVec2((std::max)(frame.padX, winW - frame.padX - dockW), frame.topRowY));
@@ -1188,7 +1187,6 @@ int LuaFloatingWindowEndChromeBody(lua_State *L) {
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
             ImGui::TimedTooltip::TextMD("**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
-            ImGui::SetCursorPos(savedCursor);
         }
     }
     ImGui::PopID();
