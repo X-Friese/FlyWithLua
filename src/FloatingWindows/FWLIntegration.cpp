@@ -1060,9 +1060,9 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
             const float y0 = bMin.y + (bh - iconSz) * 0.5f;
             const float x1 = x0 + iconSz;
             const float y1 = y0 + iconSz;
-            dl->AddRect(ImVec2(x0, y0 + iconSz * 0.25f), ImVec2(x1 - iconSz * 0.25f, y1), glyphCol, 1.0f, 0, 1.4f);
+            dl->AddRect(ImVec2(x0, y0 + iconSz * 0.25f), ImVec2(x1 - iconSz * 0.25f, y1), glyphCol, 1.0f, 1.4f, ImDrawFlags_None);
             dl->AddRectFilled(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), IM_COL32(36, 40, 48, 220), 1.0f);
-            dl->AddRect(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), glyphCol, 1.0f, 0, 1.4f);
+            dl->AddRect(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), glyphCol, 1.0f, 1.4f, ImDrawFlags_None);
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
             ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");

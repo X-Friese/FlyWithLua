@@ -276,13 +276,13 @@ inline void DrawPopOutGlyph(ImDrawList* dl, const ImVec2& pMin, const ImVec2& pM
     const float s = std::min(pMax.x - pMin.x, pMax.y - pMin.y) * 0.34f;
     if (!isPoppedOut) {
         // Two overlapping window rectangles (classic X-Plane pop-out icon)
-        dl->AddRect(ImVec2(cx - s * 1.05f, cy - s * 0.45f), ImVec2(cx + s * 0.45f, cy + s * 1.05f), col, 1.0f, 0, 1.25f);
+        dl->AddRect(ImVec2(cx - s * 1.05f, cy - s * 0.45f), ImVec2(cx + s * 0.45f, cy + s * 1.05f), col, 1.0f, 1.25f, ImDrawFlags_None);
         dl->AddRectFilled(ImVec2(cx - s * 0.35f, cy - s * 1.05f), ImVec2(cx + s * 1.15f, cy + s * 0.45f), IM_COL32(34, 37, 43, 220), 1.0f);
-        dl->AddRect(ImVec2(cx - s * 0.35f, cy - s * 1.05f), ImVec2(cx + s * 1.15f, cy + s * 0.45f), col, 1.0f, 0, 1.25f);
+        dl->AddRect(ImVec2(cx - s * 0.35f, cy - s * 1.05f), ImVec2(cx + s * 1.15f, cy + s * 0.45f), col, 1.0f, 1.25f, ImDrawFlags_None);
         dl->AddLine(ImVec2(cx - s * 0.35f, cy - s * 0.65f), ImVec2(cx + s * 1.15f, cy - s * 0.65f), col, 1.25f);
     } else {
         // Dock-in: box with inward bottom-left arrow
-        dl->AddRect(ImVec2(cx - s * 1.05f, cy - s * 1.05f), ImVec2(cx + s * 1.05f, cy + s * 1.05f), col, 1.0f, 0, 1.25f);
+        dl->AddRect(ImVec2(cx - s * 1.05f, cy - s * 1.05f), ImVec2(cx + s * 1.05f, cy + s * 1.05f), col, 1.0f, 1.25f, ImDrawFlags_None);
         dl->AddLine(ImVec2(cx + s * 0.65f, cy - s * 0.65f), ImVec2(cx - s * 0.45f, cy + s * 0.45f), col, 1.4f);
         dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx + s * 0.20f, cy + s * 0.45f), col, 1.4f);
         dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx - s * 0.45f, cy - s * 0.20f), col, 1.4f);
