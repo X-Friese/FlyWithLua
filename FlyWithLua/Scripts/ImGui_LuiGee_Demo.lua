@@ -59,6 +59,8 @@ local first_run_about        = true
 -- Theme Preset Selection State (5 ImGee Themes)
 local active_theme_idx          = 0
 local current_applied_theme_idx = nil
+local glass_hud_enabled         = false
+local glass_opacity_pct         = 85
 local theme_names = {
     "Charcoal (Default)",
     "Rusty (Aviation)",
@@ -69,8 +71,8 @@ local theme_names = {
 local theme_tips = {
     "**Charcoal (Default)**\nSleek modern slate/graphite flight deck palette.",
     "**Rusty (Aviation)**\nWarm aviation bronze & terracotta palette (ABC classic).",
-    "**ImGui Dark**\nStock Dear ImGui dark gray color scheme.",
-    "**ImGui Classic**\nLegacy Dear ImGui purplish-blue color scheme.",
+    "**ImGui Dark**\nStock ImGui dark gray color scheme.",
+    "**ImGui Classic**\nLegacy ImGui purplish-blue color scheme.",
     "**Paper Light**\nClean, publication-grade light palette for daytime flight & manuals."
 }
 
@@ -206,7 +208,12 @@ function show_luigee_demo()
     local wnd_x = saved_wnd_x or demo_x
     local wnd_y = saved_wnd_y or demo_y
 
-    luigee_demo_wnd = float_wnd_create(wnd_w, wnd_h, 1, true)
+    -- Decoration 3 = xplm_WindowDecorationSelfDecoratedResizable (sleek self-decorated glass-capable window!)
+    local deco_mode = (float_wnd_begin_chrome_body and 3) or 1
+    luigee_demo_wnd = float_wnd_create(wnd_w, wnd_h, deco_mode, true)
+    if float_wnd_set_glass then
+        float_wnd_set_glass(luigee_demo_wnd, glass_hud_enabled, glass_opacity_pct / 100.0)
+    end
     if saved_wnd_x and saved_wnd_y and float_wnd_set_geometry then
         float_wnd_set_geometry(luigee_demo_wnd, saved_wnd_x, saved_wnd_y + wnd_h, saved_wnd_x + wnd_w, saved_wnd_y)
     else
@@ -450,23 +457,42 @@ function luigee_demo_on_build(wnd, x, y)
         end
     end
 
-    -- 1. Window Chrome: Fixed baseline 1.0x scale (rock-solid, non-twitching controls)
+    -- 1. Window Chrome: Sleek self-decorated top bar ([X] | Title | [Pop-Out]) + fixed 1.0x toolbar
+    local is_popped = (float_wnd_is_popped and float_wnd_is_popped(wnd)) or false
+    local is_vr = (float_wnd_is_vr and float_wnd_is_vr(wnd)) or false
+    if float_wnd_set_glass then
+        float_wnd_set_glass(wnd, glass_hud_enabled, glass_opacity_pct / 100.0)
+    end
+    local using_chrome = false
+    if float_wnd_begin_chrome_body then
+        if not float_wnd_begin_chrome_body(wnd, "LuiGee Modern UI Demo", true) then
+            float_wnd_end_chrome_body()
+            return
+        end
+        using_chrome = true
+    end
+
     if imgui.SetWindowFontScale then
         imgui.SetWindowFontScale(1.0)
     end
     imgui.PushFont("Roboto-Regular-16")
 
-    -- Top Header Row: Title on Left, About button, Zoom Suite on Right
+    -- Top Header Row: About / User Guide / Theme / Glass+Opacity on Left, Zoom Suite on Right
     local win_w = (imgui.GetWindowWidth and imgui.GetWindowWidth()) or baseline_w
 
-    -- Title using Roboto-Medium-20 if available
-    if imgui.PushFont then imgui.PushFont("Roboto-Medium-20") end
-    imgui.TextUnformatted("LuiGee Modern UI Demo")
-    if imgui.PopFont then imgui.PopFont() end
+    -- Show inline title only when fallback chrome or popped out/VR (in-sim drag bar shows the title)
+    local title_in_bar = using_chrome and (not is_popped) and (not is_vr)
+    if not title_in_bar then
+        if imgui.PushFont then imgui.PushFont("Roboto-Medium-20") end
+        imgui.TextUnformatted("LuiGee Modern UI Demo")
+        if imgui.PopFont then imgui.PopFont() end
+        imgui.SameLine(0, 10)
+    end
 
-    imgui.SameLine(0, 10)
     local about_clicked = false
-    if imgui.SmallButton then
+    if imgui.SmallButtonLink then
+        about_clicked = imgui.SmallButtonLink("About LuiGee...##btn_about")
+    elseif imgui.SmallButton then
         about_clicked = imgui.SmallButton("About LuiGee...##btn_about")
     else
         about_clicked = imgui.Button("About LuiGee...##btn_about")
@@ -481,7 +507,9 @@ function luigee_demo_on_build(wnd, x, y)
     if imgui.DocWindow and imgui.DocWindow.Create then
         imgui.SameLine(0, 6)
         local guide_clicked = false
-        if imgui.SmallButton then
+        if imgui.SmallButtonLink then
+            guide_clicked = imgui.SmallButtonLink("User Guide##btn_live_guide")
+        elseif imgui.SmallButton then
             guide_clicked = imgui.SmallButton("User Guide##btn_live_guide")
         else
             guide_clicked = imgui.Button("User Guide##btn_live_guide")
@@ -494,7 +522,7 @@ function luigee_demo_on_build(wnd, x, y)
         end
     end
 
-    imgui.SameLine(0, 6)
+    imgui.SameLine(0, 8)
     imgui.TextUnformatted("Theme:")
     imgui.SameLine(0, 4)
     if imgui.SelectPulldown then
@@ -529,19 +557,62 @@ function luigee_demo_on_build(wnd, x, y)
             "• **Charcoal**: Sleek modern slate/graphite flight deck palette (default).\n" ..
             "• **Rusty**: Warm aviation bronze & terracotta palette (ABC classic).\n" ..
             "• **Paper Light**: Clean, publication-grade daytime manual palette.\n" ..
-            "• **ImGui Dark / Classic**: Stock Dear ImGui fallback schemes.\n\n" ..
+            "• **ImGui Dark / Classic**: Stock ImGui fallback schemes.\n\n" ..
             "*(Synchronized across active FlyWithLua windows)*"
         )
     end
 
+    -- Live Glass HUD Toggle + Opacity Slider (in-sim self-decorated windows only)
+    if using_chrome and float_wnd_set_glass and (not is_popped) then
+        imgui.SameLine(0, 10)
+        local glass_changed, new_glass = false, glass_hud_enabled
+        if imgui.ToggleButton then
+            glass_changed, new_glass = imgui.ToggleButton("Glass##demo_glass", glass_hud_enabled)
+        elseif imgui.CheckboxLink then
+            glass_changed, new_glass = imgui.CheckboxLink("Glass##demo_glass", glass_hud_enabled)
+        end
+        if glass_changed then
+            glass_hud_enabled = new_glass
+            -- Clamp OFF -> ON transition into 85%..95% for an immediately subtle, visible tinted-glass look
+            if glass_hud_enabled then
+                if glass_opacity_pct < 85 then glass_opacity_pct = 85
+                elseif glass_opacity_pct > 95 then glass_opacity_pct = 95 end
+            end
+            float_wnd_set_glass(wnd, glass_hud_enabled, glass_opacity_pct / 100.0)
+        end
+        if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
+            imgui.TimedTooltip.TextMD("**Glass HUD Mode**\n\nToggle live translucent cockpit overlay vs. 100% solid opaque backdrop -- zero window recreation required.")
+        end
+
+        if glass_hud_enabled then
+            imgui.SameLine(0, 6)
+            if imgui.SetNextItemWidth then imgui.SetNextItemWidth(68) end
+            local op_changed, new_op = false, glass_opacity_pct
+            if imgui.MouseWheelSlider then
+                op_changed, new_op = imgui.MouseWheelSlider("##demo_glass_op", glass_opacity_pct, 25, 95, "%d%%", 0, 5.0)
+            else
+                op_changed, new_op = imgui.SliderInt("##demo_glass_op", glass_opacity_pct, 25, 95, "%d%%")
+            end
+            if op_changed and new_op then
+                glass_opacity_pct = new_op
+                float_wnd_set_glass(wnd, glass_hud_enabled, glass_opacity_pct / 100.0)
+            end
+            if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
+                imgui.TimedTooltip.TextMD("**Glass Opacity (`25%-95%`)**\n\nDrag or roll mouse wheel to tune live cockpit translucency.")
+            end
+        end
+    end
+
     -- Align Zoom Suite cleanly to the right margin of the content area
+    -- Reserve room on the right for the top-right [Pop-In / Dock] button when popped out!
     -- Suite width: [-](22) + 3 + Slider(78) + 3 + [+](22) + 3 + [↺](24) + 3 + [Fit](30) = 188px
     local zoom_suite_w = 188
+    local right_margin = (using_chrome and is_popped) and 32 or 6
     imgui.SameLine(0, 8)
     local min_x = (imgui.GetCursorPosX and imgui.GetCursorPosX()) or 510
     local avail_w = (imgui.GetContentRegionAvail and imgui.GetContentRegionAvail()) or (win_w - min_x)
     local content_right = min_x + avail_w
-    local desired_x = content_right - zoom_suite_w - 6
+    local desired_x = content_right - zoom_suite_w - right_margin
     local target_x = math.max(min_x, desired_x)
     if target_x > min_x then
         if imgui.SetCursorPosX then
@@ -1989,4 +2060,7 @@ Execute immediately on reaching DA without visual contact, or if lateral deviati
     end
 
     imgui.PopFont()
+    if using_chrome and float_wnd_end_chrome_body then
+        float_wnd_end_chrome_body()
+    end
 end

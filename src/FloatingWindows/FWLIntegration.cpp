@@ -990,6 +990,28 @@ int LuaFloatingWindowIsMoving(lua_State *L) {
     return 1;
 }
 
+// Configure live Glass translucency vs. 100% solid opaque mode for self-decorated (decoration=2/3)
+// ImGui windows. Applied cleanly in FlyWithLuaWindow::beforeBegin() before ImGui::Begin() so
+// theme switches never bleed through when Glass is OFF or when popped out into an OS window.
+// Usage: float_wnd_set_glass(wnd, enabled [, opacity_0_to_1_or_10_to_100])
+int LuaFloatingWindowSetGlass(lua_State *L) {
+    if (!lua_islightuserdata(L, 1)) {
+        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_glass");
+        return 0;
+    }
+    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
+    if (!fwlWnd) return 0;
+
+    const bool enabled = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : false;
+    float opacity = fwlWnd->getGlassOpacity();
+    if (lua_gettop(L) >= 3 && lua_isnumber(L, 3)) {
+        opacity = static_cast<float>(lua_tonumber(L, 3));
+    }
+    fwlWnd->setGlassMode(enabled, opacity);
+    return 0;
+}
+
 namespace {
 struct ActiveLuaChromeFrame {
     FlyWithLuaWindow* wnd = nullptr;
@@ -1107,8 +1129,8 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         const float midX = 0.5f * (stripMin.x + stripMax.x);
         const float midY = 0.5f * (stripMin.y + stripMax.y);
         if (title && title[0] != '\0') {
-            ImFont* barFont = flywithlua::GetFontByName("Roboto-Medium-14");
-            if (!barFont) barFont = flywithlua::GetFontByName("Roboto-Regular-14");
+            ImFont* barFont = flywithlua::GetFontByName("RobotoMono-Regular-13");
+            if (!barFont) barFont = ImGui::GetDefaultFont();
             if (!barFont) barFont = ImGui::GetFont();
             const float fSz = barFont ? barFont->LegacySize : ImGui::GetFontSize();
             const ImVec2 tSz = barFont->CalcTextSizeA(fSz, FLT_MAX, 0.0f, title);
@@ -1442,6 +1464,7 @@ void initFloatingWindowSupport() {
     lua_register(L, "float_wnd_set_drag_area", LuaFloatingWindowSetDragArea);
     lua_register(L, "float_wnd_clear_drag_area", LuaFloatingWindowClearDragArea);
     lua_register(L, "float_wnd_is_moving", LuaFloatingWindowIsMoving);
+    lua_register(L, "float_wnd_set_glass", LuaFloatingWindowSetGlass);
     lua_register(L, "float_wnd_begin_chrome_body", LuaFloatingWindowBeginChromeBody);
     lua_register(L, "float_wnd_end_chrome_body", LuaFloatingWindowEndChromeBody);
 

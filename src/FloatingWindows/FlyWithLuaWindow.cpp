@@ -60,6 +60,21 @@ ImGuiWindowFlags_ FlyWithLuaWindow::beforeBegin() {
         ImGuiStyle &st = ImGui::GetStyle();
         st.WindowPadding = IsInsideSim() ? ImVec2(17.0f, 10.0f) : ImVec2(8.0f, 8.0f);
     }
+    if (mGlassManaged) {
+        ImGuiStyle &st = ImGui::GetStyle();
+        const bool glassActive = mGlassEnabled && IsSelfDecorated() && !IsPoppedOut();
+        if (glassActive) {
+            st.Colors[ImGuiCol_WindowBg].w = mGlassOpacity;
+            if (st.Colors[ImGuiCol_ChildBg].w > 0.01f) {
+                st.Colors[ImGuiCol_ChildBg].w = (std::min)(st.Colors[ImGuiCol_ChildBg].w, mGlassOpacity * 0.62f);
+            }
+        } else {
+            st.Colors[ImGuiCol_WindowBg].w = 1.0f;
+            if (st.Colors[ImGuiCol_ChildBg].w > 0.01f) {
+                st.Colors[ImGuiCol_ChildBg].w = 1.0f;
+            }
+        }
+    }
     ImGuiWindowFlags_ flags = static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_HorizontalScrollbar);
     if (!mAllowScrolling) {
         flags = static_cast<ImGuiWindowFlags_>(flags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);

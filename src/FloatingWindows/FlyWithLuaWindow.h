@@ -69,6 +69,16 @@ public:
     bool isScrollingAllowed() const { return mAllowScrolling; }
     const std::string& getSavedTitle() const { return mSavedTitle; }
 
+    void setGlassMode(bool enabled, float opacity) {
+        mGlassManaged = true;
+        mGlassEnabled = enabled;
+        if (opacity > 1.0f) opacity *= 0.01f;
+        mGlassOpacity = (opacity < 0.10f) ? 0.10f : ((opacity > 1.0f) ? 1.0f : opacity);
+    }
+    bool isGlassManaged() const { return mGlassManaged; }
+    bool isGlassEnabled() const { return mGlassEnabled; }
+    float getGlassOpacity() const { return mGlassOpacity; }
+
     void requestPendingPositionMode(int mode) { mPendingPositionMode = mode; }
     void processPendingPositionMode() {
         if (mPendingPositionMode >= 0) {
@@ -117,6 +127,9 @@ private:
     bool isCmdVisible = false;
     bool mUseImgCursors = true;
     bool mAllowScrolling = true;
+    bool mGlassManaged = false;
+    bool mGlassEnabled = false;
+    float mGlassOpacity = 0.85f;
     int mPendingPositionMode = -1;
     int mSavedSimL = 0;
     int mSavedSimT = 0;
