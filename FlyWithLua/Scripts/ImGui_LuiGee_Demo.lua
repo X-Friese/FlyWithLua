@@ -41,26 +41,26 @@ local last_zoom              = 1.0
 local last_frame_time        = nil
 local prior_zoom_rect        = nil  -- { l, t, w, h }
 
--- Release-to-resize & debounce timers
-local slider_start_zoom      = 1.0
-local wheel_quiet_timer      = 0.0
-local wheel_start_zoom       = 1.0
-local wheel_resize_pending   = false
-local stepper_quiet_timer    = 0.0
-local stepper_start_zoom     = 1.0
-local stepper_resize_pending = false
+-- Consolidated UI Chrome, Debounce, About & Glass State (keeps upvalue count well below LuaJIT's 60-upvalue cap)
+local ui_state = {
+    slider_start_zoom      = 1.0,
+    wheel_quiet_timer      = 0.0,
+    wheel_start_zoom       = 1.0,
+    wheel_resize_pending   = false,
+    stepper_quiet_timer    = 0.0,
+    stepper_start_zoom     = 1.0,
+    stepper_resize_pending = false,
+    show_about_popup       = false,
+    first_run_about        = true,
+    glass_hud_enabled      = false,
+    glass_opacity_pct      = 85,
+}
 local dec_repeat_count       = 0
 local inc_repeat_count       = 0
-
--- "About LuiGee" Dialog State (opens automatically on first display)
-local show_about_popup       = false
-local first_run_about        = true
 
 -- Theme Preset Selection State (5 ImGee Themes)
 local active_theme_idx          = 0
 local current_applied_theme_idx = nil
-local glass_hud_enabled         = false
-local glass_opacity_pct         = 85
 local theme_names = {
     "Charcoal (Default)",
     "Rusty (Aviation)",
@@ -212,7 +212,7 @@ function show_luigee_demo()
     local deco_mode = (float_wnd_begin_chrome_body and 3) or 1
     luigee_demo_wnd = float_wnd_create(wnd_w, wnd_h, deco_mode, true)
     if float_wnd_set_glass then
-        float_wnd_set_glass(luigee_demo_wnd, glass_hud_enabled, glass_opacity_pct / 100.0)
+        float_wnd_set_glass(luigee_demo_wnd, ui_state.glass_hud_enabled, ui_state.glass_opacity_pct / 100.0)
     end
     if saved_wnd_x and saved_wnd_y and float_wnd_set_geometry then
         float_wnd_set_geometry(luigee_demo_wnd, saved_wnd_x, saved_wnd_y + wnd_h, saved_wnd_x + wnd_w, saved_wnd_y)
@@ -422,9 +422,9 @@ function luigee_demo_on_build(wnd, x, y)
     end
 
     -- First-run: auto-display the About modal popup
-    if first_run_about then
-        show_about_popup = true
-        first_run_about = false
+    if ui_state.first_run_about then
+        ui_state.show_about_popup = true
+        ui_state.first_run_about = false
     end
 
     -- Frame delta time calculation for smooth debouncing
@@ -434,25 +434,25 @@ function luigee_demo_on_build(wnd, x, y)
     if dt < 0.0 or dt > 0.5 then dt = 0.016 end
 
     -- Debounce timer for mouse wheel zoom: window geometry stays stationary while spinning!
-    if wheel_quiet_timer > 0.0 then
-        wheel_quiet_timer = wheel_quiet_timer - dt
-        if wheel_quiet_timer <= 0.0 and wheel_resize_pending then
-            wheel_resize_pending = false
-            if math.abs(content_zoom - wheel_start_zoom) > 0.001 then
-                scale_window_geometry(wheel_start_zoom, content_zoom)
-                wheel_start_zoom = content_zoom
+    if ui_state.wheel_quiet_timer > 0.0 then
+        ui_state.wheel_quiet_timer = ui_state.wheel_quiet_timer - dt
+        if ui_state.wheel_quiet_timer <= 0.0 and ui_state.wheel_resize_pending then
+            ui_state.wheel_resize_pending = false
+            if math.abs(content_zoom - ui_state.wheel_start_zoom) > 0.001 then
+                scale_window_geometry(ui_state.wheel_start_zoom, content_zoom)
+                ui_state.wheel_start_zoom = content_zoom
             end
         end
     end
 
     -- Debounce timer for stepper buttons: hold to step smoothly, resize on release
-    if stepper_quiet_timer > 0.0 then
-        stepper_quiet_timer = stepper_quiet_timer - dt
-        if stepper_quiet_timer <= 0.0 and stepper_resize_pending then
-            stepper_resize_pending = false
-            if math.abs(content_zoom - stepper_start_zoom) > 0.001 then
-                scale_window_geometry(stepper_start_zoom, content_zoom)
-                stepper_start_zoom = content_zoom
+    if ui_state.stepper_quiet_timer > 0.0 then
+        ui_state.stepper_quiet_timer = ui_state.stepper_quiet_timer - dt
+        if ui_state.stepper_quiet_timer <= 0.0 and ui_state.stepper_resize_pending then
+            ui_state.stepper_resize_pending = false
+            if math.abs(content_zoom - ui_state.stepper_start_zoom) > 0.001 then
+                scale_window_geometry(ui_state.stepper_start_zoom, content_zoom)
+                ui_state.stepper_start_zoom = content_zoom
             end
         end
     end
@@ -461,7 +461,7 @@ function luigee_demo_on_build(wnd, x, y)
     local is_popped = (float_wnd_is_popped and float_wnd_is_popped(wnd)) or false
     local is_vr = (float_wnd_is_vr and float_wnd_is_vr(wnd)) or false
     if float_wnd_set_glass then
-        float_wnd_set_glass(wnd, glass_hud_enabled, glass_opacity_pct / 100.0)
+        float_wnd_set_glass(wnd, ui_state.glass_hud_enabled, ui_state.glass_opacity_pct / 100.0)
     end
     local using_chrome = false
     if float_wnd_begin_chrome_body then
@@ -498,7 +498,7 @@ function luigee_demo_on_build(wnd, x, y)
         about_clicked = imgui.Button("About LuiGee...##btn_about")
     end
     if about_clicked then
-        show_about_popup = true
+        ui_state.show_about_popup = true
     end
     if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
         imgui.TimedTooltip.TextMD("**About LuiGee**\n\nView toolkit capabilities, version info, and architecture credits.")
@@ -565,37 +565,37 @@ function luigee_demo_on_build(wnd, x, y)
     -- Live Glass HUD Toggle + Opacity Slider (in-sim self-decorated windows only)
     if using_chrome and float_wnd_set_glass and (not is_popped) then
         imgui.SameLine(0, 10)
-        local glass_changed, new_glass = false, glass_hud_enabled
+        local glass_changed, new_glass = false, ui_state.glass_hud_enabled
         if imgui.ToggleButton then
-            glass_changed, new_glass = imgui.ToggleButton("Glass##demo_glass", glass_hud_enabled)
+            glass_changed, new_glass = imgui.ToggleButton("Glass##demo_glass", ui_state.glass_hud_enabled)
         elseif imgui.CheckboxLink then
-            glass_changed, new_glass = imgui.CheckboxLink("Glass##demo_glass", glass_hud_enabled)
+            glass_changed, new_glass = imgui.CheckboxLink("Glass##demo_glass", ui_state.glass_hud_enabled)
         end
         if glass_changed then
-            glass_hud_enabled = new_glass
+            ui_state.glass_hud_enabled = new_glass
             -- Clamp OFF -> ON transition into 85%..95% for an immediately subtle, visible tinted-glass look
-            if glass_hud_enabled then
-                if glass_opacity_pct < 85 then glass_opacity_pct = 85
-                elseif glass_opacity_pct > 95 then glass_opacity_pct = 95 end
+            if ui_state.glass_hud_enabled then
+                if ui_state.glass_opacity_pct < 85 then ui_state.glass_opacity_pct = 85
+                elseif ui_state.glass_opacity_pct > 95 then ui_state.glass_opacity_pct = 95 end
             end
-            float_wnd_set_glass(wnd, glass_hud_enabled, glass_opacity_pct / 100.0)
+            float_wnd_set_glass(wnd, ui_state.glass_hud_enabled, ui_state.glass_opacity_pct / 100.0)
         end
         if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
             imgui.TimedTooltip.TextMD("**Glass HUD Mode**\n\nToggle live translucent cockpit overlay vs. 100% solid opaque backdrop -- zero window recreation required.")
         end
 
-        if glass_hud_enabled then
+        if ui_state.glass_hud_enabled then
             imgui.SameLine(0, 6)
             if imgui.SetNextItemWidth then imgui.SetNextItemWidth(68) end
-            local op_changed, new_op = false, glass_opacity_pct
+            local op_changed, new_op = false, ui_state.glass_opacity_pct
             if imgui.MouseWheelSlider then
-                op_changed, new_op = imgui.MouseWheelSlider("##demo_glass_op", glass_opacity_pct, 25, 95, "%d%%", 0, 5.0)
+                op_changed, new_op = imgui.MouseWheelSlider("##demo_glass_op", ui_state.glass_opacity_pct, 25, 95, "%d%%", 0, 5.0)
             else
-                op_changed, new_op = imgui.SliderInt("##demo_glass_op", glass_opacity_pct, 25, 95, "%d%%")
+                op_changed, new_op = imgui.SliderInt("##demo_glass_op", ui_state.glass_opacity_pct, 25, 95, "%d%%")
             end
             if op_changed and new_op then
-                glass_opacity_pct = new_op
-                float_wnd_set_glass(wnd, glass_hud_enabled, glass_opacity_pct / 100.0)
+                ui_state.glass_opacity_pct = new_op
+                float_wnd_set_glass(wnd, ui_state.glass_hud_enabled, ui_state.glass_opacity_pct / 100.0)
             end
             if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
                 imgui.TimedTooltip.TextMD("**Glass Opacity (`25%-95%`)**\n\nDrag or roll mouse wheel to tune live cockpit translucency.")
@@ -651,28 +651,28 @@ function luigee_demo_on_build(wnd, x, y)
         zoom_pct = new_val
     end
     if imgui.IsItemActivated and imgui.IsItemActivated() then
-        slider_start_zoom = pre_slider_zoom
+        ui_state.slider_start_zoom = pre_slider_zoom
     end
     if imgui.IsItemDeactivatedAfterEdit and imgui.IsItemDeactivatedAfterEdit() then
-        if math.abs(content_zoom - slider_start_zoom) > 0.001 then
-            scale_window_geometry(slider_start_zoom, content_zoom)
-            slider_start_zoom = content_zoom
+        if math.abs(content_zoom - ui_state.slider_start_zoom) > 0.001 then
+            scale_window_geometry(ui_state.slider_start_zoom, content_zoom)
+            ui_state.slider_start_zoom = content_zoom
         end
     end
     -- Debounced mouse wheel: font updates in real time, window resizes after 350ms quiet pause
     if imgui.IsItemHovered and imgui.IsItemHovered() then
         local wheel = (imgui.GetMouseWheel and imgui.GetMouseWheel(true)) or 0
         if wheel ~= 0 then
-            if not wheel_resize_pending then
-                wheel_start_zoom = content_zoom
-                wheel_resize_pending = true
+            if not ui_state.wheel_resize_pending then
+                ui_state.wheel_start_zoom = content_zoom
+                ui_state.wheel_resize_pending = true
             end
             local cur_pct = math.floor(content_zoom * 100.0 + 0.5)
             local step = (wheel > 0) and 2 or -2
             local new_pct = math.max(50, math.min(200, cur_pct + step))
             content_zoom = new_pct / 100.0
             zoom_pct = new_pct
-            wheel_quiet_timer = 0.35
+            ui_state.wheel_quiet_timer = 0.35
         end
     end
     if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
@@ -1974,11 +1974,11 @@ Execute immediately on reaching DA without visual contact, or if lateral deviati
     end
 
     -- 3. About LuiGee Modal Popup Dialog
-    if show_about_popup then
+    if ui_state.show_about_popup then
         if imgui.OpenPopup then
             imgui.OpenPopup("About FlyWithLua LuiGee")
         end
-        show_about_popup = false
+        ui_state.show_about_popup = false
     end
 
     if imgui.SetNextWindowSize then
