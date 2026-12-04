@@ -24,6 +24,7 @@ void onFlightLoop();
 bool FindAndQuarantine (lua_State *L);
 FloatingWindow* GetValidFloatingWindow(void* ptr);
 void RegisterManagedFloatingWindow(const std::shared_ptr<FloatingWindow>& wnd);
+float GetActiveLuaChromeTopRightInset();
 
 // Built-in native C++ documentation window(s) owned by FlyWithLua itself
 void OpenBuiltInLuiGeeGuide();

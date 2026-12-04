@@ -1022,6 +1022,17 @@ struct ActiveLuaChromeFrame {
 std::vector<ActiveLuaChromeFrame> gActiveLuaChromeStack;
 } // namespace
 
+float GetActiveLuaChromeTopRightInset() {
+    if (!gActiveLuaChromeStack.empty()) {
+        const ActiveLuaChromeFrame& frame = gActiveLuaChromeStack.back();
+        if (frame.wnd && frame.showPopOut && frame.wnd->IsPoppedOut() && !frame.wnd->IsInVR()) {
+            // Reserve space for the 24px [Pop-In / Dock] button drawn by LuaFloatingWindowEndChromeBody + 6px gap.
+            return 30.0f;
+        }
+    }
+    return 0.0f;
+}
+
 // Draws FlyWithLua's sleek self-decorated Row-1 chrome bar ([X] Close | Left-Drag Bar + Title | [Pop-Out])
 // for decoration=3 (xplm_WindowDecorationSelfDecoratedResizable) glass windows and opens a cleanly inset,
 // transparent inner child body so ImGuiCol_WindowBg.w controls live glass transparency over X-Plane.

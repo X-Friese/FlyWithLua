@@ -4485,6 +4485,7 @@ static int LuaShowImGeeDemoContent(lua_State* L) {
 
     ImGui::ImGeeDemoHostHooks hooks;
     hooks.supports_transparency = host_supports_transparency;
+    hooks.top_right_inset = flwnd::GetActiveLuaChromeTopRightInset();
     if (auto* activeWnd = flwnd::FlyWithLuaWindow::getCurrentBuildingWindow()) {
         hooks.user_data = activeWnd;
         hooks.on_zoom_changed = [](float old_zoom, float new_zoom,
