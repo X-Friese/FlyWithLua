@@ -118,6 +118,9 @@ public:
     virtual void buildInterface() override;
     virtual ImGuiWindowFlags_ beforeBegin() override;
 
+    // Returns the FlyWithLuaWindow currently executing buildInterface(), or nullptr outside draw callbacks.
+    static FlyWithLuaWindow* getCurrentBuildingWindow();
+
 private:
     BuildCallback doBuild;
     ErrorHandler onError;

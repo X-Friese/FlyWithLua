@@ -307,7 +307,7 @@ function open_imgee_showcase_window()
     float_wnd_set_imgui_builder(imgee_showcase_wnd, "imgee_showcase_on_build")
     float_wnd_set_onclose(imgee_showcase_wnd, "imgee_showcase_on_close")
     if float_wnd_set_resizing_limits then
-        float_wnd_set_resizing_limits(imgee_showcase_wnd, 760, 500, 10000, 10000)
+        float_wnd_set_resizing_limits(imgee_showcase_wnd, 640, 440, 10000, 10000)
     end
     if float_wnd_set_scrolling then
         float_wnd_set_scrolling(imgee_showcase_wnd, false)

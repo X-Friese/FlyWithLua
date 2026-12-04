@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <cmath>
 #include <cstdlib>
 #include <cctype>
 #include <cstdint>
@@ -4481,7 +4482,28 @@ static int LuaShowImGeeDemoContent(lua_State* L) {
                              : "##ImGeeDemo";
     const bool host_supports_transparency =
         (top >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : true;
-    ImGui::ShowImGeeDemoContent(str_id, host_supports_transparency);
+
+    ImGui::ImGeeDemoHostHooks hooks;
+    hooks.supports_transparency = host_supports_transparency;
+    if (auto* activeWnd = flwnd::FlyWithLuaWindow::getCurrentBuildingWindow()) {
+        hooks.user_data = activeWnd;
+        hooks.on_zoom_changed = [](float old_zoom, float new_zoom,
+                                   int unscaled_chrome_w, int unscaled_chrome_h,
+                                   void* user_data) {
+            auto* w = static_cast<flwnd::FlyWithLuaWindow*>(user_data);
+            if (!w || old_zoom <= 0.05f || new_zoom <= 0.05f) {
+                return;
+            }
+            const ImVec2 dispSz = ImGui::GetIO().DisplaySize;
+            const ImVec2 hostSz = ImGui::GetWindowSize();
+            const int outerW = (dispSz.x > hostSz.x) ? static_cast<int>(std::round(dispSz.x - hostSz.x)) : 0;
+            const int outerH = (dispSz.y > hostSz.y) ? static_cast<int>(std::round(dispSz.y - hostSz.y)) : 0;
+            w->SetUnscaledChrome(outerW + unscaled_chrome_w, outerH + unscaled_chrome_h);
+            w->ScaleWindowGeometry(old_zoom, new_zoom);
+        };
+    }
+
+    ImGui::ShowImGeeDemoContent(str_id, hooks);
     return 0;
 }
 
@@ -4495,6 +4517,23 @@ static int LuaSetImGeeDemoTheme(lua_State* L) {
     int theme_idx = static_cast<int>(luaL_checkinteger(L, 1));
     ImGui::SetImGeeDemoTheme(theme_idx);
     return 0;
+}
+
+static int LuaSetImGeeDemoZoom(lua_State* L) {
+    float zoom = static_cast<float>(luaL_checknumber(L, 1));
+    ImGui::SetImGeeDemoZoom(zoom);
+    return 0;
+}
+
+static int LuaToggleResetImGeeDemoZoom(lua_State* L) {
+    (void)L;
+    ImGui::ToggleResetImGeeDemoZoom();
+    return 0;
+}
+
+static int LuaGetImGeeDemoZoom(lua_State* L) {
+    lua_pushnumber(L, static_cast<lua_Number>(ImGui::GetImGeeDemoZoom()));
+    return 1;
 }
 #endif // IMGEE_DEMO_H
 
@@ -5520,7 +5559,7 @@ void InitImGeeSupport(lua_State* L) {
 #endif
 
 #if defined(IMGEE_DEMO_H)
-    // 18. Opt-In ImGee Interactive Showcase (v1.4.0 / v1.5.0)
+    // 18. Opt-In ImGee Interactive Showcase (v1.4.0 / v1.5.0 / v1.6.0)
     lua_pushcfunction(L, LuaShowImGeeDemoWindow);             lua_setfield(L, -2, "ShowImGeeDemoWindow");
     lua_pushcfunction(L, LuaShowImGeeDemoWindow);             lua_setfield(L, -2, "show_imgee_demo_window");
     lua_pushcfunction(L, LuaShowImGeeDemoContent);            lua_setfield(L, -2, "ShowImGeeDemoContent");
@@ -5529,6 +5568,12 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaSetImGeeDemoTab);                 lua_setfield(L, -2, "set_imgee_demo_tab");
     lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "SetImGeeDemoTheme");
     lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "set_imgee_demo_theme");
+    lua_pushcfunction(L, LuaSetImGeeDemoZoom);                lua_setfield(L, -2, "SetImGeeDemoZoom");
+    lua_pushcfunction(L, LuaSetImGeeDemoZoom);                lua_setfield(L, -2, "set_imgee_demo_zoom");
+    lua_pushcfunction(L, LuaToggleResetImGeeDemoZoom);        lua_setfield(L, -2, "ToggleResetImGeeDemoZoom");
+    lua_pushcfunction(L, LuaToggleResetImGeeDemoZoom);        lua_setfield(L, -2, "toggle_reset_imgee_demo_zoom");
+    lua_pushcfunction(L, LuaGetImGeeDemoZoom);                lua_setfield(L, -2, "GetImGeeDemoZoom");
+    lua_pushcfunction(L, LuaGetImGeeDemoZoom);                lua_setfield(L, -2, "get_imgee_demo_zoom");
 #endif
 
     // 19. Live Hardware Modifier Keys (XPLMGetModifierKeys / OS fallback)

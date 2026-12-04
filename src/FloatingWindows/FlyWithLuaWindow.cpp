@@ -13,6 +13,22 @@ namespace {
     inline WindowGeometry GetDefaultFlyWithLuaGeometry(int width, int height, XPLMWindowDecoration decoration) {
         return WindowGeometry::FromMainMonitorTopLeft(100, 70, width, height, decoration);
     }
+
+    FlyWithLuaWindow* sCurrentBuildingWindow = nullptr;
+
+    struct ScopedCurrentBuildingWindow {
+        FlyWithLuaWindow* prev;
+        explicit ScopedCurrentBuildingWindow(FlyWithLuaWindow* w) : prev(sCurrentBuildingWindow) {
+            sCurrentBuildingWindow = w;
+        }
+        ~ScopedCurrentBuildingWindow() {
+            sCurrentBuildingWindow = prev;
+        }
+    };
+}
+
+FlyWithLuaWindow* FlyWithLuaWindow::getCurrentBuildingWindow() {
+    return sCurrentBuildingWindow;
 }
 
 FlyWithLuaWindow::FlyWithLuaWindow(int width, int height, int decoration) :
@@ -38,6 +54,7 @@ void FlyWithLuaWindow::buildInterface() {
         return;
     }
 
+    ScopedCurrentBuildingWindow activeGuard(this);
     try {
         if (doBuild) {
             doBuild(*this);
