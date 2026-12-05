@@ -808,7 +808,7 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
             ImGui::SetNextItemWidth(popCtrlW);
         } else {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("Theme:");
+            ImGui::TextUnformatted("Theme:");
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::SetNextItemWidth(108.0f);
         }
