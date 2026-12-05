@@ -363,20 +363,35 @@ int LuaCreateFloatingWindow(lua_State *L) {
     }
 }
 
+static bool IsWindowHandleArg(lua_State *L, int idx) {
+    if (lua_islightuserdata(L, idx)) return true;
+    if (lua_istable(L, idx)) {
+        lua_getfield(L, idx, "_ptr");
+        const bool ok = lua_islightuserdata(L, -1);
+        lua_pop(L, 1);
+        return ok;
+    }
+    return false;
+}
+
 int LuaDestroyFloatingWindow(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: wrong arguments given to float_wnd_destroy.");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = (FloatingWindow *) lua_touserdata(L, 1);
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     for (auto wndPtr: floatingWindows) {
         if (wndPtr.get() == wnd) {
             // this will lead to actual destruction in the flightloop callback
-            wndPtr->setIsCmdVisible(1);
-            wndPtr->setVisible(false);
+            if (auto *lgWnd = dynamic_cast<FWLLuiGeeWindow *>(wnd)) {
+                lgWnd->markDestroyedFromLua();
+            } else {
+                wndPtr->setIsCmdVisible(1);
+                wndPtr->setVisible(false);
+            }
         }
     }
 
@@ -384,14 +399,14 @@ int LuaDestroyFloatingWindow(lua_State *L) {
 }
 
 int LuaSetFloatingWindowTitle(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isstring(L, 2)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isstring(L, 2)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_title");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (wnd) {
         wnd->setTitle(lua_tostring(L, 2));
     }
@@ -498,14 +513,14 @@ int LuaImguiGetFontList(lua_State *L) {
 
 
 int LuaSetFloatingWindowPosition(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_position");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (wnd) {
         wnd->setPosition(lua_tonumber(L, 2), lua_tonumber(L, 3));
     }
@@ -592,14 +607,14 @@ void LuaSetOnDrawCallback(sol::light<FloatingWindow> wnd, CallbackProvider const
 }
 
 int LuaGetXPLMWindowHandle(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_get_xplm_handle.");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushnil(L);
         return 1;
@@ -610,14 +625,14 @@ int LuaGetXPLMWindowHandle(lua_State *L) {
 }
 
 int LuaGetFloatingWindowDimensions(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_get_dimensions");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushnumber(L, 0);
         lua_pushnumber(L, 0);
@@ -635,14 +650,14 @@ int LuaGetFloatingWindowDimensions(lua_State *L) {
 }
 
 int LuaFloatingWindowGetVisible(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_get_visible");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -654,14 +669,14 @@ int LuaFloatingWindowGetVisible(lua_State *L) {
 }
 
 int LuaFloatingWindowSetVisible(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || (!lua_isnumber(L, 2) && !lua_isboolean(L, 2))) {
+    if (!IsWindowHandleArg(L, 1) || (!lua_isnumber(L, 2) && !lua_isboolean(L, 2))) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_visible");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -683,14 +698,14 @@ int LuaFloatingWindowSetVisible(lua_State *L) {
 }
 
 int LuaFloatingWindowIsPopped(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_is_popped");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -702,14 +717,14 @@ int LuaFloatingWindowIsPopped(lua_State *L) {
 }
 
 int LuaFloatingWindowIsFront(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_is_front");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -721,14 +736,14 @@ int LuaFloatingWindowIsFront(lua_State *L) {
 }
 
 int LuaFloatingWindowBringToFront(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_bring_to_front");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -739,14 +754,14 @@ int LuaFloatingWindowBringToFront(lua_State *L) {
 }
 
 int LuaFloatingWindowIsVR(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_is_vr");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -758,14 +773,14 @@ int LuaFloatingWindowIsVR(lua_State *L) {
 }
 
 int LuaSetFloatingWindowResizingLimits(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_resizing_limits");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -776,14 +791,14 @@ int LuaSetFloatingWindowResizingLimits(lua_State *L) {
 }
 
 int LuaSetFloatingWindowPositioningMode(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_positioning_mode");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -794,14 +809,14 @@ int LuaSetFloatingWindowPositioningMode(lua_State *L) {
 }
 
 int LuaSetFloatingWindowGravity(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_gravity");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -812,14 +827,14 @@ int LuaSetFloatingWindowGravity(lua_State *L) {
 }
 
 int LuaGetFloatingWindowGeometry(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_get_geometry");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushnumber(L, 0);
         lua_pushnumber(L, 0);
@@ -856,9 +871,9 @@ int LuaGetFloatingWindowGeometry(lua_State *L) {
 
 int LuaSetFloatingWindowGeometry(lua_State *L) {
 
-    if (lua_islightuserdata(L, 1)) {
+    if (IsWindowHandleArg(L, 1)) {
 
-        FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+        FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
         if (wnd) {
             if (wnd->isVR() && lua_isnumber(L, 2) && lua_isnumber(L, 3)) {
                 wnd->setWindowGeometryVR(lua_tonumber(L, 2), lua_tonumber(L, 3));
@@ -883,12 +898,12 @@ int LuaSetFloatingWindowGeometry(lua_State *L) {
 }
 
 int LuaFloatingWindowSetImguiCursorHandling(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || (!lua_isboolean(L, 2) && !lua_isnumber(L, 2))) {
+    if (!IsWindowHandleArg(L, 1) || (!lua_isboolean(L, 2) && !lua_isnumber(L, 2))) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_imgui_cursor_handling");
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) return 0;
 
     bool enable = false;
@@ -898,20 +913,21 @@ int LuaFloatingWindowSetImguiCursorHandling(lua_State *L) {
         enable = (lua_tointeger(L, 2) != 0);
     }
 
-    auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
-    if (fwlWnd) {
+    if (auto *lgWnd = dynamic_cast<FWLLuiGeeWindow *>(wnd)) {
+        lgWnd->setLuiGeeCursors(enable);
+    } else if (auto *fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd)) {
         fwlWnd->setImguiCursorHandling(enable);
     }
     return 0;
 }
 
 int LuaFloatingWindowGetImguiCursorHandling(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_get_imgui_cursor_handling");
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -927,12 +943,12 @@ int LuaFloatingWindowGetImguiCursorHandling(lua_State *L) {
 }
 
 int LuaFloatingWindowSetScrolling(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || (!lua_isboolean(L, 2) && !lua_isnumber(L, 2))) {
+    if (!IsWindowHandleArg(L, 1) || (!lua_isboolean(L, 2) && !lua_isnumber(L, 2))) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_scrolling");
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) return 0;
 
     bool enable = false;
@@ -950,12 +966,12 @@ int LuaFloatingWindowSetScrolling(lua_State *L) {
 }
 
 int LuaFloatingWindowSetDragArea(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) ||
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) ||
         !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_drag_area");
         return 0;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     if (fwlWnd) {
         fwlWnd->SetWindowDragArea(
@@ -968,11 +984,11 @@ int LuaFloatingWindowSetDragArea(lua_State *L) {
 }
 
 int LuaFloatingWindowClearDragArea(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_clear_drag_area");
         return 0;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     if (fwlWnd) {
         fwlWnd->ClearWindowDragArea();
@@ -981,11 +997,11 @@ int LuaFloatingWindowClearDragArea(lua_State *L) {
 }
 
 int LuaFloatingWindowIsMoving(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         lua_pushboolean(L, false);
         return 1;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     lua_pushboolean(L, fwlWnd ? fwlWnd->IsWindowMoving() : false);
     return 1;
@@ -996,11 +1012,18 @@ int LuaFloatingWindowIsMoving(lua_State *L) {
 // theme switches never bleed through when Glass is OFF or when popped out into an OS window.
 // Usage: float_wnd_set_glass(wnd, enabled [, opacity_0_to_1_or_10_to_100])
 int LuaFloatingWindowSetGlass(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_glass");
         return 0;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
+    if (auto *lgWnd = dynamic_cast<FWLLuiGeeWindow *>(wnd)) {
+        const bool enabled = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : false;
+        const bool hasOp = (lua_gettop(L) >= 3 && lua_isnumber(L, 3));
+        const float op = hasOp ? static_cast<float>(lua_tonumber(L, 3)) : lgWnd->getLuiGeeOpacity();
+        lgWnd->setLuiGeeGlass(enabled, op, hasOp);
+        return 0;
+    }
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     if (!fwlWnd) return 0;
 

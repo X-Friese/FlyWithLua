@@ -1,6 +1,7 @@
 #include "FWLImGeeBindings.h"
 #include "FWLIntegration.h"
 #include "FlyWithLuaWindow.h"
+#include "FWLLuiGeeWindow.h"
 #include "FWLDocWindow.h"
 #include "../FlyWithLuaImGui.h"
 #include "../FlyWithLua.h"
@@ -607,10 +608,10 @@ static int LuaMarkdownGetBaseDir(lua_State* L) {
 }
 
 static int LuaMarkdownSetWindowBaseDir(lua_State* L) {
-    if (!lua_islightuserdata(L, 1)) {
+    flwnd::FloatingWindow* wnd = flwnd::UnwrapFloatingWindowFromLua(L, 1);
+    if (!wnd && !lua_islightuserdata(L, 1) && !lua_istable(L, 1)) {
         return luaL_error(L, "SetWindowBaseDir: expected floating window handle as argument 1");
     }
-    flwnd::FloatingWindow* wnd = flwnd::GetValidFloatingWindow(lua_touserdata(L, 1));
     auto* fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd);
     if (!fwlWnd) {
         return 0;
@@ -633,11 +634,7 @@ static int LuaMarkdownSetWindowBaseDir(lua_State* L) {
 }
 
 static int LuaMarkdownGetWindowBaseDir(lua_State* L) {
-    if (!lua_islightuserdata(L, 1)) {
-        lua_pushnil(L);
-        return 1;
-    }
-    flwnd::FloatingWindow* wnd = flwnd::GetValidFloatingWindow(lua_touserdata(L, 1));
+    flwnd::FloatingWindow* wnd = flwnd::UnwrapFloatingWindowFromLua(L, 1);
     auto* fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd);
     if (!fwlWnd) {
         lua_pushnil(L);
@@ -2849,11 +2846,11 @@ static int LuaGetMouseWheelEither(lua_State* L) {
 
 static int LuaSetCursorHandling(lua_State* L) {
     if (lua_gettop(L) >= 1) {
-        if (lua_islightuserdata(L, 1) && lua_gettop(L) >= 2) {
-            auto wnd = reinterpret_cast<flwnd::FloatingWindow*>(lua_touserdata(L, 1));
+        if (auto* wnd = flwnd::UnwrapFloatingWindowFromLua(L, 1); wnd != nullptr && lua_gettop(L) >= 2) {
             bool enable = lua_toboolean(L, 2) != 0;
-            auto fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd);
-            if (fwlWnd) {
+            if (auto* lgWnd = dynamic_cast<flwnd::FWLLuiGeeWindow*>(wnd)) {
+                lgWnd->setLuiGeeCursors(enable);
+            } else if (auto* fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd)) {
                 fwlWnd->setImguiCursorHandling(enable);
             }
         } else if (lua_isboolean(L, 1) || lua_isnumber(L, 1)) {
@@ -2866,12 +2863,12 @@ static int LuaSetCursorHandling(lua_State* L) {
 }
 
 static int LuaGetCursorHandling(lua_State* L) {
-    if (lua_gettop(L) >= 1 && lua_islightuserdata(L, 1)) {
-        auto wnd = reinterpret_cast<flwnd::FloatingWindow*>(lua_touserdata(L, 1));
-        auto fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd);
-        if (fwlWnd) {
-            lua_pushboolean(L, fwlWnd->getImguiCursorHandling());
-            return 1;
+    if (lua_gettop(L) >= 1) {
+        if (auto* wnd = flwnd::UnwrapFloatingWindowFromLua(L, 1)) {
+            if (auto* fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd)) {
+                lua_pushboolean(L, fwlWnd->getImguiCursorHandling());
+                return 1;
+            }
         }
     }
     lua_pushboolean(L, flywithlua::imgui_mouse_cursors != 0);
