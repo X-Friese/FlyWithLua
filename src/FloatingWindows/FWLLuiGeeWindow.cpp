@@ -756,8 +756,9 @@ void FWLLuiGeeWindow::renderFitButton(float btnH) {
 }
 
 void FWLLuiGeeWindow::renderCursorToggleButton(float btnW, float btnH, bool isLightBg) {
+    const bool wasDisabled = !mCursorsEnabled;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-    if (!mCursorsEnabled) {
+    if (wasDisabled) {
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.58f);
     }
     if (ImGui::ButtonLink("##LGCursorToggle", ImVec2(btnW, btnH))) {
@@ -768,7 +769,7 @@ void FWLLuiGeeWindow::renderCursorToggleButton(float btnW, float btnH, bool isLi
         ? IM_COL32(255, 255, 255, 255)
         : (isLightBg ? IM_COL32(36, 40, 48, 235) : IM_COL32(228, 232, 240, 235));
     drawCursorGlyph(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), col, mCursorsEnabled);
-    if (!mCursorsEnabled) {
+    if (wasDisabled) {
         ImGui::PopStyleVar();
     }
     ImGui::PopStyleVar();
