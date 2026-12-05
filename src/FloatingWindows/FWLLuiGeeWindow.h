@@ -50,6 +50,10 @@ struct LuiGeeWindowConfig {
     bool enableTheme = true;
     bool enableGlass = true;
     bool enableZoom = true;
+    bool enableFit = true;                // [Fit] button (shown automatically only when resizable=true)
+    bool enableCursorToggle = true;       // Dynamic ImGui cursor pointer toggle button
+    bool hasInitialCursors = false;
+    bool initialCursors = true;
     float initialZoom = 1.0f;
     bool scaleOnZoom = true;
 
@@ -97,6 +101,10 @@ public:
 
     void setLuiGeeZoom(float zoom);
     float getLuiGeeZoom() const { return mContentZoom; }
+    void fitToBaseline();
+
+    void setLuiGeeCursors(bool enabled);
+    bool getLuiGeeCursors() const { return mCursorsEnabled; }
 
     std::string getCustomPref(const std::string& key, const std::string& fallback, bool* found = nullptr) const;
     void setCustomPref(const std::string& key, const std::string& value);
@@ -112,9 +120,12 @@ private:
 
     void applyThemeToCurrentContext();
     void applyGlassAlphaToCurrentContext();
-    void renderAppearanceControls(bool verticalPopover);
+    void renderAppearanceControls(bool verticalPopover, bool isLightBg);
     void renderZoomSuite(bool compact);
+    void renderFitButton(float btnH);
+    void renderCursorToggleButton(float btnW, float btnH, bool isLightBg);
     void drawGearIcon(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col) const;
+    void drawCursorGlyph(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col, bool filled) const;
     void drawPopGlyph(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col, bool isDockIn) const;
     void invokeLuaCallback(int fnRef, const std::string& fnName, bool syncDataRefs);
     void commitPendingZoomIfNeeded(int measuredChromeW, int measuredChromeH);
@@ -148,6 +159,9 @@ private:
     bool mHasPriorZoom = false;
     bool mZoomSliderDragging = false;
     double mLastZoomRepeatTime = -10.0;
+    bool mCursorsEnabled = true;
+    int mOriginalWidth = 560;
+    int mOriginalHeight = 420;
     int mBaseWidth = 560;
     int mBaseHeight = 420;
     int mLastMeasuredChromeW = 16;

@@ -358,6 +358,9 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
       mOpacity(ClampOpacityValue(cfg.initialOpacity)),
       mContentZoom(ClampZoomValue(cfg.initialZoom)),
       mCommittedZoom(1.0f),
+      mCursorsEnabled(cfg.hasInitialCursors ? cfg.initialCursors : (flywithlua::imgui_mouse_cursors != 0)),
+      mOriginalWidth((std::max)(160, cfg.width)),
+      mOriginalHeight((std::max)(100, cfg.height)),
       mBaseWidth((std::max)(160, cfg.width)),
       mBaseHeight((std::max)(100, cfg.height))
 {
@@ -407,7 +410,12 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
                 mContentZoom = ClampZoomValue(static_cast<float>(pct) / 100.0f);
             }
         }
+        auto itCursors = mPrefs.find("Cursors");
+        if (itCursors != mPrefs.end() && !itCursors->second.empty()) {
+            mCursorsEnabled = (std::atoi(itCursors->second.c_str()) != 0);
+        }
     }
+    setImguiCursorHandling(mCursorsEnabled);
 
     if (hadSavedRect && mConfig.resizable) {
         // Saved rect on a user-resizable window already reflects the saved zoom level.
@@ -502,6 +510,7 @@ void FWLLuiGeeWindow::savePrefsNow() {
     mPrefs["Glass"] = mGlassOn ? "1" : "0";
     mPrefs["Opacity"] = std::to_string(static_cast<int>(std::round(mOpacity * 100.0f)));
     mPrefs["Zoom"] = std::to_string(static_cast<int>(std::round(mContentZoom * 100.0f)));
+    mPrefs["Cursors"] = mCursorsEnabled ? "1" : "0";
 
     try {
         std::filesystem::path p(mPrefsPath);
@@ -558,6 +567,35 @@ void FWLLuiGeeWindow::setLuiGeeZoom(float zoom) {
         mHasPriorZoom = true;
     }
     mContentZoom = nextZ;
+    mPrefsDirty = true;
+    savePrefsNow();
+}
+
+void FWLLuiGeeWindow::fitToBaseline() {
+    mBaseWidth  = mOriginalWidth;
+    mBaseHeight = mOriginalHeight;
+    SetUnscaledChrome(mLastMeasuredChromeW, mLastMeasuredChromeH);
+    SetBaselineWindowSize(mBaseWidth, mBaseHeight);
+    ResizeToScale(mContentZoom, 1.0f);
+    mCommittedZoom = mContentZoom;
+    mNeedInitialZoomScale = false;
+    if (IsInsideSim()) {
+        int l = 0, t = 0, r = 0, b = 0;
+        GetWindowGeometry(l, t, r, b);
+        mLastFrameWinW = r - l;
+        mLastFrameWinH = t - b;
+    }
+    trackGeometryForPersistence();
+    mPrefsDirty = true;
+    savePrefsNow();
+}
+
+void FWLLuiGeeWindow::setLuiGeeCursors(bool enabled) {
+    mCursorsEnabled = enabled;
+    setImguiCursorHandling(enabled);
+    if (!enabled && ImGui::GetCurrentContext() != nullptr) {
+        ImGui::GetIO().MouseDrawCursor = false;
+    }
     mPrefsDirty = true;
     savePrefsNow();
 }
@@ -672,6 +710,63 @@ void FWLLuiGeeWindow::drawGearIcon(ImDrawList* dl, const ImVec2& bMin, const ImV
     ImGui::DrawVectorIcon(dl, ImVec2(ix, iy), sz, col, "gear");
 }
 
+void FWLLuiGeeWindow::drawCursorGlyph(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col, bool filled) const {
+    const float bw = bMax.x - bMin.x;
+    const float bh = bMax.y - bMin.y;
+    const float sz = (std::min)(bw, bh) * 0.68f;
+    const float r  = sz * 0.5f;
+    const float sw = (std::max)(1.25f, sz * 0.11f);
+    const ImVec2 c(0.5f * (bMin.x + bMax.x), 0.5f * (bMin.y + bMax.y));
+    const ImVec2 poly[7] = {
+        ImVec2(c.x - r * 0.52f, c.y - r * 0.78f),
+        ImVec2(c.x - r * 0.52f, c.y + r * 0.54f),
+        ImVec2(c.x - r * 0.16f, c.y + r * 0.22f),
+        ImVec2(c.x + r * 0.08f, c.y + r * 0.78f),
+        ImVec2(c.x + r * 0.30f, c.y + r * 0.68f),
+        ImVec2(c.x + r * 0.06f, c.y + r * 0.14f),
+        ImVec2(c.x + r * 0.48f, c.y + r * 0.14f)
+    };
+    if (filled) {
+        dl->AddTriangleFilled(poly[0], poly[1], poly[6], col);
+        const ImVec2 stem[4] = { poly[2], poly[3], poly[4], poly[5] };
+        dl->AddConvexPolyFilled(stem, 4, col);
+    } else {
+        dl->AddPolyline(poly, 7, col, ImDrawFlags_Closed, sw);
+    }
+}
+
+void FWLLuiGeeWindow::renderFitButton(float btnH) {
+    if (ImGui::ButtonLink("Fit##LGFit", ImVec2(32.0f, btnH))) {
+        fitToBaseline();
+    }
+    ImGui::TimedTooltip::TextMD(
+        "**Fit Window to Baseline**\n\nRestores original aspect ratio and fits window cleanly to current **%d%%** zoom.",
+        static_cast<int>(std::round(mContentZoom * 100.0f)));
+}
+
+void FWLLuiGeeWindow::renderCursorToggleButton(float btnW, float btnH, bool isLightBg) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+    if (!mCursorsEnabled) {
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.58f);
+    }
+    if (ImGui::ButtonLink("##LGCursorToggle", ImVec2(btnW, btnH))) {
+        setLuiGeeCursors(!mCursorsEnabled);
+    }
+    const bool hov = ImGui::IsItemHovered();
+    const ImU32 col = hov
+        ? IM_COL32(255, 255, 255, 255)
+        : (isLightBg ? IM_COL32(36, 40, 48, 235) : IM_COL32(228, 232, 240, 235));
+    drawCursorGlyph(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), col, mCursorsEnabled);
+    if (!mCursorsEnabled) {
+        ImGui::PopStyleVar();
+    }
+    ImGui::PopStyleVar();
+    ImGui::TimedTooltip::TextMD(
+        mCursorsEnabled
+            ? "**Dynamic Cursors:** <pill color=#2ecc71>ACTIVE</pill>\n\nClick to switch to standard OS arrow cursor."
+            : "**Dynamic Cursors:** <pill color=#7f8c8d>DISABLED</pill>\n\nClick to enable contextual hand & resize cursors.");
+}
+
 void FWLLuiGeeWindow::drawPopGlyph(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col, bool isDockIn) const {
     const float bw = bMax.x - bMin.x;
     const float bh = bMax.y - bMin.y;
@@ -783,7 +878,7 @@ void FWLLuiGeeWindow::renderZoomSuite(bool compact) {
     ImGui::PopID();
 }
 
-void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
+void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover, bool isLightBg) {
     static const char* const kThemes[5] = {
         "Charcoal", "Rusty", "Dark", "Classic", "Paper Light"
     };
@@ -810,7 +905,7 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("Theme:");
             ImGui::SameLine(0.0f, 4.0f);
-            ImGui::SetNextItemWidth(108.0f);
+            ImGui::SetNextItemWidth(104.0f);
         }
         int idx = mThemeIdx;
         if (ImGui::MouseWheelCombo("##LGTheme", &idx, kThemes, 5, -1, true)) {
@@ -854,6 +949,12 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
                 mOpacity * 100.0f);
         }
 
+        if (verticalPopover && mConfig.enableCursorToggle) {
+            const float btnH = ImGui::GetFrameHeight();
+            ImGui::SameLine(popColX + popCtrlW - 24.0f);
+            renderCursorToggleButton(24.0f, btnH, isLightBg);
+        }
+
         if (verticalPopover) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(liveGlass ? "Opacity" : "Tint");
@@ -861,7 +962,7 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
             ImGui::SetNextItemWidth(popCtrlW);
         } else {
             ImGui::SameLine(0.0f, 6.0f);
-            ImGui::SetNextItemWidth(82.0f);
+            ImGui::SetNextItemWidth(78.0f);
         }
 
         const char* sliderLbl = verticalPopover
@@ -879,6 +980,11 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
                 ? "**Glass Opacity (`%.0f%%`)**\n\nScroll wheel or drag to tune live translucency (`10%%..100%%`)."
                 : "**Theme Saturation (`%.0f%%`)**\n\nTunes theme tint over a 100%% opaque neutral backdrop with 0%% see-through.",
             mOpacity * 100.0f);
+    } else if (verticalPopover && mConfig.enableCursorToggle) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Cursors");
+        ImGui::SameLine(popColX);
+        renderCursorToggleButton(24.0f, ImGui::GetFrameHeight(), isLightBg);
     }
 }
 
@@ -1042,9 +1148,17 @@ void FWLLuiGeeWindow::buildInterface() {
         IsInsideSim() && (GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
     const bool showDragBar = IsSelfDecorated() && !IsPoppedOut() && !IsInVR();
     const bool showDockBtn = IsPoppedOut() && !IsInVR();
-    const bool hasAnyControls = mConfig.enableTheme || mConfig.enableGlass || mConfig.enableZoom;
+    const bool showFitBtn = mConfig.resizable && mConfig.enableZoom && mConfig.scaleOnZoom && mConfig.enableFit;
+    const bool hasAnyControls = mConfig.enableTheme || mConfig.enableGlass || mConfig.enableZoom || showFitBtn || mConfig.enableCursorToggle;
+    const float minInlinePanelW =
+        (mConfig.enableTheme ? 160.0f : 0.0f) +
+        (mConfig.enableGlass ? 215.0f : 0.0f) +
+        (mConfig.enableZoom ? 135.0f : 0.0f) +
+        (showFitBtn ? 38.0f : 0.0f) +
+        (mConfig.enableCursorToggle ? 30.0f : 0.0f) +
+        (showDockBtn ? 32.0f : 0.0f) + 34.0f;
     const bool useCompactGear = hasAnyControls &&
-        (mConfig.chromeStyle == LuiGeeChromeStyle::Widget || winSz.x < 500.0f);
+        (mConfig.chromeStyle == LuiGeeChromeStyle::Widget || winSz.x < (std::max)(500.0f, minInlinePanelW));
 
     const float padX = (std::max)(inSimSelfResizable ? 17.0f : 8.0f, ImGui::GetStyle().WindowPadding.x);
     const float topBarY = inSimSelfResizable ? 6.0f : 4.0f;
@@ -1161,7 +1275,7 @@ void FWLLuiGeeWindow::buildInterface() {
             dl->AddText(barFont, fSz, ImVec2(tx, ty), tCol, mSavedTitle.c_str());
             dl->PopClipRect();
         }
-        if (dragHovered || dragActive) {
+        if ((dragHovered || dragActive) && mCursorsEnabled) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
         }
         ImGui::TimedTooltip::TextMDProxy(
@@ -1185,16 +1299,37 @@ void FWLLuiGeeWindow::buildInterface() {
     if (hasAnyControls && !useCompactGear) {
         const float rowY = ImGui::GetCursorPosY();
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
-        renderAppearanceControls(false);
+        const bool hasLeftAppearance = mConfig.enableTheme || mConfig.enableGlass;
+        if (hasLeftAppearance) {
+            renderAppearanceControls(false, isLightBg);
+        }
 
-        if (mConfig.enableZoom) {
+        const bool hasRightCluster = mConfig.enableZoom || showFitBtn || mConfig.enableCursorToggle;
+        if (hasRightCluster) {
             const float btnH = ImGui::GetFrameHeight();
-            const float zoomSuiteW = btnH * 3.0f + 66.0f + 7.0f;
-            const float dockInset = showDockBtn ? 30.0f : 0.0f;
-            const float prevRightX = ImGui::GetItemRectMax().x - winPos.x;
-            const float targetX = winSz.x - padX - dockInset - zoomSuiteW;
-            ImGui::SameLine((std::max)(prevRightX + 8.0f, targetX));
-            renderZoomSuite(false);
+            const float zoomSuiteW = mConfig.enableZoom ? (btnH * 3.0f + 66.0f + 7.0f) : 0.0f;
+            const float fitW       = showFitBtn ? ((mConfig.enableZoom ? 4.0f : 0.0f) + 32.0f) : 0.0f;
+            const float curW       = mConfig.enableCursorToggle ? (((mConfig.enableZoom || showFitBtn) ? 6.0f : 0.0f) + 24.0f) : 0.0f;
+            const float rightClusterW = zoomSuiteW + fitW + curW;
+            const float dockInset  = showDockBtn ? 30.0f : 0.0f;
+            const float targetX    = winSz.x - padX - dockInset - rightClusterW;
+            if (hasLeftAppearance) {
+                const float prevRightX = ImGui::GetItemRectMax().x - winPos.x;
+                ImGui::SameLine((std::max)(prevRightX + 8.0f, targetX));
+            } else {
+                ImGui::SetCursorPos(ImVec2((std::max)(padX, targetX), rowY));
+            }
+            if (mConfig.enableZoom) {
+                renderZoomSuite(false);
+            }
+            if (showFitBtn) {
+                if (mConfig.enableZoom) ImGui::SameLine(0.0f, 4.0f);
+                renderFitButton(btnH);
+            }
+            if (mConfig.enableCursorToggle) {
+                if (mConfig.enableZoom || showFitBtn) ImGui::SameLine(0.0f, 6.0f);
+                renderCursorToggleButton(24.0f, btnH, isLightBg);
+            }
         }
 
         if (showDockBtn) {
@@ -1282,14 +1417,20 @@ void FWLLuiGeeWindow::buildInterface() {
         if (isWindowMoving || (!IsPoppedOut() && !IsWindowInFront())) {
             ImGui::CloseCurrentPopup();
         } else {
-            renderAppearanceControls(true);
+            renderAppearanceControls(true, isLightBg);
             ImGui::Spacing();
+            const float btnH = ImGui::GetFrameHeight();
             const float closeBtnW = 54.0f;
+            const float rowStartX = ImGui::GetCursorPosX();
             const float availW = ImGui::GetContentRegionAvail().x;
-            if (availW > closeBtnW) {
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + availW - closeBtnW);
+            if (showFitBtn) {
+                renderFitButton(btnH);
+                ImGui::SameLine();
             }
-            if (ImGui::ButtonLink("Close##LGCloseCfg", ImVec2(closeBtnW, 0.0f))) {
+            if (availW > closeBtnW) {
+                ImGui::SetCursorPosX(rowStartX + availW - closeBtnW);
+            }
+            if (ImGui::ButtonLink("Close##LGCloseCfg", ImVec2(closeBtnW, btnH))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::TimedTooltip::TextMD("Close Widget Configurator (`Esc` or click `[⚙]` again).");
@@ -1530,6 +1671,28 @@ int LGGetZoom(lua_State* L) {
     return 0;
 }
 
+int LGFit(lua_State* L) {
+    if (auto* w = CheckLuiGeeWindow(L, 1)) {
+        w->fitToBaseline();
+    }
+    return 0;
+}
+
+int LGSetCursors(lua_State* L) {
+    if (auto* w = CheckLuiGeeWindow(L, 1)) {
+        w->setLuiGeeCursors(lua_toboolean(L, 2) != 0);
+    }
+    return 0;
+}
+
+int LGGetCursors(lua_State* L) {
+    if (auto* w = CheckLuiGeeWindow(L, 1)) {
+        lua_pushboolean(L, w->getLuiGeeCursors());
+        return 1;
+    }
+    return 0;
+}
+
 int LGGetPref(lua_State* L) {
     auto* w = CheckLuiGeeWindow(L, 1);
     const char* key = luaL_checkstring(L, 2);
@@ -1759,6 +1922,15 @@ int LuaCreateLuiGeeWindow(lua_State* L) {
         readBool("persist", "save_prefs", cfg.persist);
         readBool("destroy_on_close", nullptr, cfg.destroyOnClose);
         readBool("scale_on_zoom", nullptr, cfg.scaleOnZoom);
+        readBool("fit", "fit_button", cfg.enableFit);
+        readBool("cursor_toggle", "cursors_control", cfg.enableCursorToggle);
+
+        lua_getfield(L, optsIdx, "cursors");
+        if (!lua_isnil(L, -1)) {
+            cfg.hasInitialCursors = true;
+            cfg.initialCursors = (lua_toboolean(L, -1) != 0);
+        }
+        lua_pop(L, 1);
 
         // Theme (bool false disables picker; string/int sets initial preset)
         lua_getfield(L, optsIdx, "theme");
@@ -1955,6 +2127,9 @@ void RegisterLuiGeeWindowAPI(lua_State* L) {
             {"get_theme",      LGGetTheme},
             {"set_zoom",       LGSetZoom},
             {"get_zoom",       LGGetZoom},
+            {"fit",            LGFit},
+            {"set_cursors",    LGSetCursors},
+            {"get_cursors",    LGGetCursors},
             {"get_pref",       LGGetPref},
             {"set_pref",       LGSetPref},
             {"save_prefs",     LGSavePrefs},
