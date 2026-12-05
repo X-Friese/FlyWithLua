@@ -1153,7 +1153,7 @@ void FWLLuiGeeWindow::buildInterface() {
     const float minInlinePanelW =
         (mConfig.enableTheme ? 160.0f : 0.0f) +
         (mConfig.enableGlass ? 215.0f : 0.0f) +
-        (mConfig.enableZoom ? 135.0f : 0.0f) +
+        (mConfig.enableZoom ? 178.0f : 0.0f) +
         (showFitBtn ? 38.0f : 0.0f) +
         (mConfig.enableCursorToggle ? 30.0f : 0.0f) +
         (showDockBtn ? 32.0f : 0.0f) + 34.0f;
@@ -1307,7 +1307,8 @@ void FWLLuiGeeWindow::buildInterface() {
         const bool hasRightCluster = mConfig.enableZoom || showFitBtn || mConfig.enableCursorToggle;
         if (hasRightCluster) {
             const float btnH = ImGui::GetFrameHeight();
-            const float zoomSuiteW = mConfig.enableZoom ? (btnH * 3.0f + 66.0f + 7.0f) : 0.0f;
+            const float zoomLblW   = mConfig.enableZoom ? (ImGui::CalcTextSize("Zoom:").x + 4.0f) : 0.0f;
+            const float zoomSuiteW = mConfig.enableZoom ? (zoomLblW + btnH * 3.0f + 66.0f + 7.0f) : 0.0f;
             const float fitW       = showFitBtn ? ((mConfig.enableZoom ? 4.0f : 0.0f) + 32.0f) : 0.0f;
             const float curW       = mConfig.enableCursorToggle ? (((mConfig.enableZoom || showFitBtn) ? 6.0f : 0.0f) + 24.0f) : 0.0f;
             const float rightClusterW = zoomSuiteW + fitW + curW;
@@ -1320,6 +1321,9 @@ void FWLLuiGeeWindow::buildInterface() {
                 ImGui::SetCursorPos(ImVec2((std::max)(padX, targetX), rowY));
             }
             if (mConfig.enableZoom) {
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted("Zoom:");
+                ImGui::SameLine(0.0f, 4.0f);
                 renderZoomSuite(false);
             }
             if (showFitBtn) {
