@@ -41,8 +41,8 @@ create_luigee_window({
     id           = "luigee_sound_settings",
     title        = "ImGui LuiGee Sound Settings",
     chrome       = "widget",
-    width        = 370,
-    height       = 225,
+    width        = 415,
+    height       = 265,
     placement    = "center",
     resizable    = false,
     visible      = false,
@@ -56,7 +56,7 @@ create_luigee_window({
         end
 
         local zoom = (wnd and wnd.get_zoom and wnd:get_zoom()) or 1.0
-        local gap  = math.floor(18 * zoom + 0.5)
+        local gap  = math.floor(14 * zoom + 0.5)
 
         if imgui.SmallText then
             imgui.SmallText("Hover + Wheel / Drag (Double-click to reset):")

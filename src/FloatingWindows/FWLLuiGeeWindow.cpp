@@ -264,13 +264,20 @@ WindowGeometry FWLLuiGeeWindow::ComputeInitialGeometry(const LuiGeeWindowConfig&
     const int minW = (cfg.minWidth > 0) ? cfg.minWidth : (cfg.chromeStyle == LuiGeeChromeStyle::Widget ? 220 : 380);
     const int minH = (cfg.minHeight > 0) ? cfg.minHeight : (cfg.chromeStyle == LuiGeeChromeStyle::Widget ? 120 : 220);
 
-    // 1. Saved geometry in <id>_prefs.ini always wins over initial placement
+    // 1. Saved geometry in <id>_prefs.ini always wins for position; for resizable=false
+    // fixed-aspect widgets, always keep the script's authoritative (width, height) so
+    // layout updates or prior clamps never permanently trap a non-resizable window.
     if (cfg.persist) {
         auto it = prefs.find("Rect");
         if (it != prefs.end() && !it->second.empty()) {
             int l = 0, t = 0, r = 0, b = 0;
             if (std::sscanf(it->second.c_str(), "%d,%d,%d,%d", &l, &t, &r, &b) == 4 &&
                 r > l + 100 && t > b + 60) {
+                if (!cfg.resizable) {
+                    const int w = (std::max)(160, cfg.width);
+                    const int h = (std::max)(100, cfg.height);
+                    return ClampRectToMonitor(l, t, l + w, t - h, (std::min)(minW, w), (std::min)(minH, h));
+                }
                 return ClampRectToMonitor(l, t, r, b, (std::min)(minW, cfg.width), (std::min)(minH, cfg.height));
             }
         }
@@ -350,7 +357,9 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
       mGlassOn(cfg.initialGlass),
       mOpacity(ClampOpacityValue(cfg.initialOpacity)),
       mContentZoom(ClampZoomValue(cfg.initialZoom)),
-      mCommittedZoom(1.0f)
+      mCommittedZoom(1.0f),
+      mBaseWidth((std::max)(160, cfg.width)),
+      mBaseHeight((std::max)(100, cfg.height))
 {
     sLiveLuiGeeWindows.push_back(this);
 
@@ -400,18 +409,33 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
         }
     }
 
-    if (hadSavedRect) {
-        // Saved rect already reflects the saved zoom level.
+    if (hadSavedRect && mConfig.resizable) {
+        // Saved rect on a user-resizable window already reflects the saved zoom level.
+        // Recover the exact 1.0x baseline dimensions so zooming back to 100% has zero drift.
+        int l = 0, t = 0, r = 0, b = 0;
+        GetWindowGeometry(l, t, r, b);
+        const int curW = r - l;
+        const int curH = t - b;
+        const int estChromeW = (mConfig.chromeStyle == LuiGeeChromeStyle::Widget) ? 34 : 34;
+        const int estChromeH = (mConfig.chromeStyle == LuiGeeChromeStyle::Widget) ? 40 : 76;
+        if (curW > estChromeW && curH > estChromeH && mContentZoom > 0.05f) {
+            mBaseWidth  = estChromeW + static_cast<int>(std::round(static_cast<float>(curW - estChromeW) / mContentZoom));
+            mBaseHeight = estChromeH + static_cast<int>(std::round(static_cast<float>(curH - estChromeH) / mContentZoom));
+        }
         mCommittedZoom = mContentZoom;
     } else if (mConfig.enableZoom && mConfig.scaleOnZoom && std::fabs(mContentZoom - 1.0f) > 0.005f) {
+        // Fresh window or fixed-aspect (resizable=false) widget: scale from exact 1.0x baseline once chrome is measured.
         mCommittedZoom = 1.0f;
         mNeedInitialZoomScale = true;
     } else {
         mCommittedZoom = mContentZoom;
     }
+    SetBaselineWindowSize(mBaseWidth, mBaseHeight);
 
     if (IsInsideSim()) {
         GetWindowGeometry(mLastPersistedL, mLastPersistedT, mLastPersistedR, mLastPersistedB);
+        mLastFrameWinW = mLastPersistedR - mLastPersistedL;
+        mLastFrameWinH = mLastPersistedT - mLastPersistedB;
     }
 
     applyThemeToCurrentContext();
@@ -673,7 +697,7 @@ void FWLLuiGeeWindow::renderZoomSuite(bool compact) {
     ImGui::PushID("##LGZoom");
     const float btnH = ImGui::GetFrameHeight();
     const float btnW = btnH;
-    const float sliderW = compact ? 74.0f : 66.0f;
+    const float sliderW = compact ? 64.0f : 66.0f;
     int zoomPct = static_cast<int>(std::round(mContentZoom * 100.0f));
     int nextPct = zoomPct;
 
@@ -763,13 +787,15 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
 
     const bool supportsTransparency = IsSelfDecorated() && !IsPoppedOut();
     const bool liveGlass = supportsTransparency && mGlassOn;
+    const float popColX = 62.0f;
+    const float popCtrlW = 136.0f;
 
     if (mConfig.enableTheme) {
         if (verticalPopover) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextDisabled("Theme");
-            ImGui::SameLine(72.0f);
-            ImGui::SetNextItemWidth(148.0f);
+            ImGui::SameLine(popColX);
+            ImGui::SetNextItemWidth(popCtrlW);
         } else {
             ImGui::AlignTextToFramePadding();
             ImGui::TextDisabled("Theme:");
@@ -788,10 +814,9 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
 
     if (mConfig.enableGlass) {
         if (verticalPopover) {
-            ImGui::Spacing();
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("Backdrop");
-            ImGui::SameLine(72.0f);
+            ImGui::TextDisabled("Mode");
+            ImGui::SameLine(popColX);
         } else if (mConfig.enableTheme) {
             ImGui::SameLine(0.0f, 10.0f);
         }
@@ -821,9 +846,9 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
 
         if (verticalPopover) {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("%s", liveGlass ? "Opacity" : "Saturation");
-            ImGui::SameLine(72.0f);
-            ImGui::SetNextItemWidth(148.0f);
+            ImGui::TextDisabled("%s", liveGlass ? "Opacity" : "Tint");
+            ImGui::SameLine(popColX);
+            ImGui::SetNextItemWidth(popCtrlW);
         } else {
             ImGui::SameLine(0.0f, 6.0f);
             ImGui::SetNextItemWidth(82.0f);
@@ -847,12 +872,9 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
     }
 
     if (verticalPopover && mConfig.enableZoom) {
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("Zoom");
-        ImGui::SameLine(72.0f);
+        ImGui::SameLine(popColX);
         renderZoomSuite(true);
     }
 }
@@ -860,6 +882,25 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
 void FWLLuiGeeWindow::commitPendingZoomIfNeeded(int measuredChromeW, int measuredChromeH) {
     mLastMeasuredChromeW = (std::max)(8, measuredChromeW);
     mLastMeasuredChromeH = (std::max)(24, measuredChromeH);
+
+    // If the user manually drag-resized a resizable=true window (without a zoom change),
+    // update the 1.0x baseline dimensions to match their chosen size!
+    if (mConfig.resizable && IsInsideSim() && !mNeedInitialZoomScale &&
+        std::fabs(mContentZoom - mCommittedZoom) <= 0.001f) {
+        int l = 0, t = 0, r = 0, b = 0;
+        GetWindowGeometry(l, t, r, b);
+        const int curW = r - l;
+        const int curH = t - b;
+        if (mLastFrameWinW > 0 && mLastFrameWinH > 0 &&
+            (curW != mLastFrameWinW || curH != mLastFrameWinH) &&
+            mCommittedZoom > 0.05f) {
+            mBaseWidth  = mLastMeasuredChromeW + static_cast<int>(std::round(static_cast<float>((std::max)(0, curW - mLastMeasuredChromeW)) / mCommittedZoom));
+            mBaseHeight = mLastMeasuredChromeH + static_cast<int>(std::round(static_cast<float>((std::max)(0, curH - mLastMeasuredChromeH)) / mCommittedZoom));
+            SetBaselineWindowSize(mBaseWidth, mBaseHeight);
+        }
+        mLastFrameWinW = curW;
+        mLastFrameWinH = curH;
+    }
 
     if (!mConfig.enableZoom || !mConfig.scaleOnZoom) {
         mCommittedZoom = mContentZoom;
@@ -871,18 +912,31 @@ void FWLLuiGeeWindow::commitPendingZoomIfNeeded(int measuredChromeW, int measure
         mNeedInitialZoomScale = false;
         if (std::fabs(mContentZoom - 1.0f) > 0.001f) {
             SetUnscaledChrome(mLastMeasuredChromeW, mLastMeasuredChromeH);
-            ScaleWindowGeometry(1.0f, mContentZoom);
+            SetBaselineWindowSize(mBaseWidth, mBaseHeight);
+            ResizeToScale(mContentZoom, 1.0f);
             mCommittedZoom = mContentZoom;
+            if (IsInsideSim()) {
+                int l = 0, t = 0, r = 0, b = 0;
+                GetWindowGeometry(l, t, r, b);
+                mLastFrameWinW = r - l;
+                mLastFrameWinH = t - b;
+            }
         }
         return;
     }
 
     if (!mZoomSliderDragging && std::fabs(mContentZoom - mCommittedZoom) > 0.001f) {
-        const float oldZ = mCommittedZoom;
-        const float newZ = mContentZoom;
-        mCommittedZoom = newZ;
+        mCommittedZoom = mContentZoom;
         SetUnscaledChrome(mLastMeasuredChromeW, mLastMeasuredChromeH);
-        ScaleWindowGeometry(oldZ, newZ);
+        SetBaselineWindowSize(mBaseWidth, mBaseHeight);
+        // Always resize from the exact 1.0x baseline (zero cumulative rounding or clamp drift!)
+        ResizeToScale(mCommittedZoom, 1.0f);
+        if (IsInsideSim()) {
+            int l = 0, t = 0, r = 0, b = 0;
+            GetWindowGeometry(l, t, r, b);
+            mLastFrameWinW = r - l;
+            mLastFrameWinH = t - b;
+        }
         trackGeometryForPersistence();
     }
 }
@@ -981,6 +1035,7 @@ void FWLLuiGeeWindow::buildInterface() {
     const bool isLightBg = (winBg4.x * 0.299f + winBg4.y * 0.587f + winBg4.z * 0.114f) > 0.55f;
 
     ImGui::PushID("##FWLLuiGeeChrome");
+    mZoomSliderDragging = false; // Reset every frame so closing the [Gear] popup never strands dragging=true
     ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-14");
     ImFont* bodyFont  = flywithlua::GetFontByName("Roboto-Regular-16");
 
@@ -1188,20 +1243,18 @@ void FWLLuiGeeWindow::buildInterface() {
         ImGui::SetCursorPos(ImVec2(padX, stripY + btnH + 4.0f));
     }
 
-    // Compact Appearance & Zoom Popover (1.0x fixed)
+    // Compact Appearance & Zoom Popover (1.0x fixed -- tight layout so it fits even inside 75%-zoomed widgets)
     if (openGearPopup) {
         ImGui::OpenPopup("##LGAppearancePopup");
     }
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 8.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 3.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f, 6.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5.0f, 4.0f));
     if (ImGui::BeginPopup("##LGAppearancePopup")) {
-        ImGui::TextDisabled("Window Appearance");
-        ImGui::Separator();
-        ImGui::Spacing();
         renderAppearanceControls(true);
         ImGui::EndPopup();
     }
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     if (smallFont) ImGui::PopFont();
 
     // ------------------------------------------------------------------------

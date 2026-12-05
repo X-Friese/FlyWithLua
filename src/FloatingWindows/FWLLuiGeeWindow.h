@@ -143,8 +143,12 @@ private:
     bool mHasPriorZoom = false;
     bool mZoomSliderDragging = false;
     double mLastZoomRepeatTime = -10.0;
-    int mLastMeasuredChromeW = 34;
-    int mLastMeasuredChromeH = 76;
+    int mBaseWidth = 560;
+    int mBaseHeight = 420;
+    int mLastMeasuredChromeW = 16;
+    int mLastMeasuredChromeH = 36;
+    int mLastFrameWinW = 0;
+    int mLastFrameWinH = 0;
     bool mNeedInitialZoomScale = false;
 
     int mLuaHandleRef = LUA_NOREF;
