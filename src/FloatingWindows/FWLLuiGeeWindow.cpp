@@ -1258,8 +1258,10 @@ void FWLLuiGeeWindow::buildInterface() {
 
     ImGui::PushID("##FWLLuiGeeChrome");
     mZoomSliderDragging = false; // Reset every frame so closing the [Gear] popup never strands dragging=true
-    ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-14");
+    ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
+    if (!smallFont) smallFont = flywithlua::GetFontByName("Roboto-Regular");
     ImFont* bodyFont  = flywithlua::GetFontByName("Roboto-Regular-16");
+    if (!bodyFont) bodyFont = flywithlua::GetFontByName("Roboto-Regular");
 
     bool openGearPopup = false;
     const bool gearPopupWasOpen = ImGui::IsPopupOpen("##LGAppearancePopup");
