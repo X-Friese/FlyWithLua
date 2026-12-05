@@ -19,12 +19,19 @@ local dr_radio    = XPLMFindDataRef("sim/operation/sound/radio_volume_ratio")
 local dr_enviro   = XPLMFindDataRef("sim/operation/sound/enviro_volume_ratio")
 local dr_ui       = XPLMFindDataRef("sim/operation/sound/ui_volume_ratio")
 local dr_rep_wind = XPLMFindDataRef("simcoders/rep/settings/wind_volume")
+local rep_is_int  = false
+if dr_rep_wind then
+    local dt = XPLMGetDataRefTypes(dr_rep_wind) or 0
+    -- Use int only if xplmType_Int (1) is set and xplmType_Float (2) is not
+    rep_is_int = (dt % 2 == 1) and (math.floor(dt / 2) % 2 == 0)
+end
 
 local mixer_flags = (imgui.KnobFlags and (imgui.KnobFlags.ValueBelow + imgui.KnobFlags.ShowTicks)) or 12
 
 local function draw_knob(label, dr, default_val, tip, is_rep)
     if not dr then return end
-    local val  = is_rep and XPLMGetDatai(dr) or XPLMGetDataf(dr)
+    local use_int = is_rep and rep_is_int
+    local val  = use_int and XPLMGetDatai(dr) or XPLMGetDataf(dr)
     local vmin = is_rep and 5.0 or 0.05
     local vmax = is_rep and 100.0 or 1.0
     local step = is_rep and 1.0 or 0.02
@@ -33,7 +40,7 @@ local function draw_knob(label, dr, default_val, tip, is_rep)
         imgui.TimedTooltip.TextMD(tip)
     end
     if chg then
-        if is_rep then
+        if use_int then
             XPLMSetDatai(dr, math.floor(nv + 0.5))
         else
             XPLMSetDataf(dr, nv)
