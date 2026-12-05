@@ -28,22 +28,48 @@ end
 
 local mixer_flags = (imgui.KnobFlags and (imgui.KnobFlags.ValueBelow + imgui.KnobFlags.ShowTicks)) or 12
 
-local function draw_knob(label, dr, default_val, tip, is_rep)
-    if not dr then return end
-    local use_int = is_rep and rep_is_int
-    local val  = use_int and XPLMGetDatai(dr) or XPLMGetDataf(dr)
-    local vmin = is_rep and 5.0 or 0.05
-    local vmax = is_rep and 100.0 or 1.0
-    local step = is_rep and 1.0 or 0.02
-    local chg, nv = imgui.DimmerKnob(label, val, vmin, vmax, default_val, "%.0f%%", 0, step, true, 0.0, mixer_flags)
+-- Channels displayed across 2 balanced rows; adding optional aircraft channels
+-- (like SimCoders REP wind) automatically grows the window wider, not taller.
+local channels = {
+    { label = "MSTR",    dr = dr_master,   def = 0.85, tip = "**Master Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
+    { label = "ACFEXT",  dr = dr_exterior, def = 0.60, tip = "**Aircraft Exterior Volume** -- Mute detent below 5%%; double-click resets to 60%%." },
+    { label = "ACFINT",  dr = dr_interior, def = 0.85, tip = "**Aircraft Interior Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
+    { label = "PILOT",   dr = dr_pilot,    def = 0.85, tip = "**Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
+    { label = "COPILOT", dr = dr_copilot,  def = 0.85, tip = "**Co-Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
+    { label = "RADIO",   dr = dr_radio,    def = 0.85, tip = "**Radio Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
+    { label = "ENVIRO",  dr = dr_enviro,   def = 0.85, tip = "**Environment Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
+    { label = "UI",      dr = dr_ui,       def = 0.85, tip = "**UI Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
+}
+if dr_rep_wind then
+    channels[#channels + 1] = {
+        label  = "REP",
+        dr     = dr_rep_wind,
+        def    = 85.0,
+        is_rep = true,
+        tip    = "**REP Wind Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.",
+    }
+end
+
+local cols   = math.ceil(#channels / 2) -- 4x2 (8 channels -> 328px), 5+4 (9 w/ REP -> 400px)
+local row1_n = cols
+local row2_n = #channels - row1_n
+
+local function draw_knob(ch)
+    if not ch or not ch.dr then return end
+    local use_int = ch.is_rep and rep_is_int
+    local val  = use_int and XPLMGetDatai(ch.dr) or XPLMGetDataf(ch.dr)
+    local vmin = ch.is_rep and 5.0 or 0.05
+    local vmax = ch.is_rep and 100.0 or 1.0
+    local step = ch.is_rep and 1.0 or 0.02
+    local chg, nv = imgui.DimmerKnob(ch.label, val, vmin, vmax, ch.def, "%.0f%%", 0, step, true, 0.0, mixer_flags)
     if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
-        imgui.TimedTooltip.TextMD(tip)
+        imgui.TimedTooltip.TextMD(ch.tip)
     end
     if chg then
         if use_int then
-            XPLMSetDatai(dr, math.floor(nv + 0.5))
+            XPLMSetDatai(ch.dr, math.floor(nv + 0.5))
         else
-            XPLMSetDataf(dr, nv)
+            XPLMSetDataf(ch.dr, nv)
         end
     end
 end
@@ -52,8 +78,8 @@ create_luigee_window({
     id           = "luigee_sound_settings",
     title        = "LuiGee Sound Settings",
     chrome       = "widget",
-    width        = 328,
-    height       = dr_rep_wind and 332 or 252,
+    width        = 40 + cols * 72,
+    height       = 252,
     placement    = "center",
     resizable    = false,
     visible      = false,
@@ -83,45 +109,23 @@ create_luigee_window({
         -- One PushItemWidth() aligns every stacked label, circular dial, and % readout dead-center!
         if imgui.PushItemWidth then imgui.PushItemWidth(col_w) end
 
-        -- Row 1: 4 channels
+        -- Row 1
         imgui.SetCursorPosX(pad_x)
-        draw_knob("MSTR", dr_master, 0.85,
-            "**Master Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
-        imgui.SameLine(0, 0)
-        draw_knob("ACFEXT", dr_exterior, 0.60,
-            "**Aircraft Exterior Volume** -- Mute detent below 5%%; double-click resets to 60%%.")
-        imgui.SameLine(0, 0)
-        draw_knob("ACFINT", dr_interior, 0.85,
-            "**Aircraft Interior Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
-        imgui.SameLine(0, 0)
-        draw_knob("PILOT", dr_pilot, 0.85,
-            "**Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
+        for i = 1, row1_n do
+            if i > 1 then imgui.SameLine(0, 0) end
+            draw_knob(channels[i])
+        end
 
         imgui.Spacing()
         imgui.Separator()
         imgui.Spacing()
 
-        -- Row 2: 4 channels (dead-center aligned beneath Row 1)
-        imgui.SetCursorPosX(pad_x)
-        draw_knob("COPILOT", dr_copilot, 0.85,
-            "**Co-Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
-        imgui.SameLine(0, 0)
-        draw_knob("RADIO", dr_radio, 0.85,
-            "**Radio Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
-        imgui.SameLine(0, 0)
-        draw_knob("ENVIRO", dr_enviro, 0.85,
-            "**Environment Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
-        imgui.SameLine(0, 0)
-        draw_knob("UI", dr_ui, 0.85,
-            "**UI Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
-
-        if dr_rep_wind then
-            imgui.Spacing()
-            imgui.Separator()
-            imgui.Spacing()
-            imgui.SetCursorPosX(pad_x)
-            draw_knob("REP", dr_rep_wind, 85.0,
-                "**REP Wind Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.", true)
+        -- Row 2 (aligned column-for-column when even, centered beneath Row 1 when odd)
+        local row2_x = pad_x + math.floor((cols - row2_n) * col_w * 0.5 + 0.5)
+        imgui.SetCursorPosX(row2_x)
+        for i = row1_n + 1, #channels do
+            if i > row1_n + 1 then imgui.SameLine(0, 0) end
+            draw_knob(channels[i])
         end
 
         if imgui.PopItemWidth then imgui.PopItemWidth() end
