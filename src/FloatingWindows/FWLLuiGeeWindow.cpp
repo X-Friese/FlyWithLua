@@ -790,6 +790,13 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
     const float popColX = 62.0f;
     const float popCtrlW = 136.0f;
 
+    if (verticalPopover && mConfig.enableZoom) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Zoom");
+        ImGui::SameLine(popColX);
+        renderZoomSuite(true);
+    }
+
     if (mConfig.enableTheme) {
         if (verticalPopover) {
             ImGui::AlignTextToFramePadding();
@@ -869,13 +876,6 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
                 ? "**Glass Opacity (`%.0f%%`)**\n\nScroll wheel or drag to tune live translucency (`10%%..100%%`)."
                 : "**Theme Saturation (`%.0f%%`)**\n\nTunes theme tint over a 100%% opaque neutral backdrop with 0%% see-through.",
             mOpacity * 100.0f);
-    }
-
-    if (verticalPopover && mConfig.enableZoom) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Zoom");
-        ImGui::SameLine(popColX);
-        renderZoomSuite(true);
     }
 }
 
@@ -1005,6 +1005,21 @@ void FWLLuiGeeWindow::buildInterface() {
     // 1. ABC-style 100% Opaque Neutral Backdrop when Glass is OFF or Popped Out ("Saturation" mode)
     const bool supportsTransparency = IsSelfDecorated() && !IsPoppedOut();
     const bool effectiveGlass = supportsTransparency && mGlassOn;
+    if (!mEffectiveGlassInit) {
+        mEffectiveGlassInit = true;
+        mWasEffectiveGlass = effectiveGlass;
+    } else if (!mWasEffectiveGlass && effectiveGlass) {
+        // Transitioned into live Glass translucency (either Glass OFF->ON or Pop-Out -> Pop-In):
+        // clamp opacity into [85%..95%] so lowering Saturation while popped out never returns
+        // the window nearly invisible in-sim!
+        if (mOpacity < 0.85f || mOpacity > 0.95f) {
+            mOpacity = std::clamp(mOpacity, 0.85f, 0.95f);
+            applyGlassAlphaToCurrentContext();
+            mPrefsDirty = true;
+            savePrefsNow();
+        }
+    }
+    mWasEffectiveGlass = effectiveGlass;
     const ImVec2 winPos = ImGui::GetWindowPos();
     const ImVec2 winSz  = ImGui::GetWindowSize();
     if (!effectiveGlass && winSz.x > 0.0f && winSz.y > 0.0f) {
@@ -1040,9 +1055,10 @@ void FWLLuiGeeWindow::buildInterface() {
     ImFont* bodyFont  = flywithlua::GetFontByName("Roboto-Regular-16");
 
     bool openGearPopup = false;
+    float popupAnchorY = ImGui::GetStyle().WindowPadding.y;
 
     // ------------------------------------------------------------------------
-    // ROW 1: In-Sim Self-Decorated Drag Bar ([X] | Monospace Title | [Gear?] | [Pop-Out])
+    // ROW 1: In-Sim Self-Decorated Drag Bar ([X] [Gear?] | Monospace Title | [Pop-Out])
     // ------------------------------------------------------------------------
     if (showDragBar) {
         if (smallFont) ImGui::PushFont(smallFont);
@@ -1050,7 +1066,7 @@ void FWLLuiGeeWindow::buildInterface() {
         const float closeW = 22.0f;
         const float popW   = 22.0f;
         const float gearW  = useCompactGear ? 22.0f : 0.0f;
-        const float rightBtnsW = popW + (useCompactGear ? (gearW + 4.0f) : 0.0f);
+        const float leftBtnsW = closeW + (useCompactGear ? (gearW + 4.0f) : 0.0f);
 
         // Close [X] button (far left)
         ImGui::SetCursorPos(ImVec2(padX, topBarY));
@@ -1065,10 +1081,10 @@ void FWLLuiGeeWindow::buildInterface() {
         ImGui::PopStyleColor(3);
         ImGui::TimedTooltip::TextMD("Close window.");
 
-        // Optional compact [Gear] appearance button (widget mode or narrow panel)
-        const float popX = (std::max)(padX + closeW + 24.0f, winSz.x - padX - popW);
+        // Optional compact [Gear] appearance button on top-left next to [X]
+        // (anchored to top-left so neither the button nor its dropdown moves during Zoom!)
         if (useCompactGear) {
-            const float gearX = popX - gearW - 4.0f;
+            const float gearX = padX + closeW + 4.0f;
             ImGui::SetCursorPos(ImVec2(gearX, topBarY));
             ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.55f) : ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
@@ -1083,10 +1099,11 @@ void FWLLuiGeeWindow::buildInterface() {
             drawGearIcon(dl, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), gCol);
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
-            ImGui::TimedTooltip::TextMD("**Window Appearance & Zoom**\n\nClick to adjust Theme, Glass, Opacity/Saturation, and Zoom.");
+            ImGui::TimedTooltip::TextMD("**Window Zoom & Appearance**\n\nClick to adjust Zoom, Theme, Glass, and Opacity/Saturation.");
         }
 
         // Pop-Out icon button (far right)
+        const float popX = (std::max)(padX + leftBtnsW + 24.0f, winSz.x - padX - popW);
         ImGui::SetCursorPos(ImVec2(popX, topBarY));
         ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.55f) : ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
@@ -1103,10 +1120,10 @@ void FWLLuiGeeWindow::buildInterface() {
         ImGui::PopStyleColor(2);
         ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
 
-        // Full-width unobstructed left-drag bar between [X] and right buttons
-        const int dragL = static_cast<int>(padX + closeW + 6.0f);
+        // Full-width unobstructed left-drag bar between left buttons and [Pop-Out]
+        const int dragL = static_cast<int>(padX + leftBtnsW + 6.0f);
         const int dragR = static_cast<int>((std::max)(static_cast<float>(dragL + 24),
-                                                      winSz.x - padX - rightBtnsW - 6.0f));
+                                                      winSz.x - padX - popW - 6.0f));
         const int dragT = static_cast<int>(topBarY);
         const int dragB = static_cast<int>(topBarY + barItemH);
         SetWindowDragArea(dragL, dragT, dragR, dragB);
@@ -1148,9 +1165,11 @@ void FWLLuiGeeWindow::buildInterface() {
             "**Window Drag Bar**\n\nLeft-drag here (or right-drag anywhere inside the window) to move it.");
 
         if (smallFont) ImGui::PopFont();
+        popupAnchorY = topBarY + barItemH + 4.0f;
         ImGui::SetCursorPos(ImVec2(padX, topBarY + barItemH + 6.0f));
     } else {
         ClearWindowDragArea();
+        popupAnchorY = ImGui::GetStyle().WindowPadding.y;
         ImGui::SetCursorPos(ImVec2(padX, ImGui::GetStyle().WindowPadding.y));
     }
 
@@ -1196,16 +1215,32 @@ void FWLLuiGeeWindow::buildInterface() {
         ImGui::PopStyleVar();
         ImGui::Separator();
     } else if (!showDragBar && (useCompactGear || showDockBtn)) {
-        // Compact header strip when popped out or in VR in widget / narrow mode
+        // Compact header strip when popped out or in VR in widget / narrow mode:
+        // [Gear] anchored on top-left (stationary under Zoom!), [Pop-In / Dock] on top-right.
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float stripY = ImGui::GetCursorPosY();
         const float btnH = 20.0f;
         const float btnW = 22.0f;
-        float rightX = winSz.x - padX;
 
+        if (useCompactGear) {
+            ImGui::SetCursorPos(ImVec2(padX, stripY));
+            ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.65f) : ImVec4(0.32f, 0.34f, 0.38f, 0.45f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.88f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+            if (ImGui::ButtonLink("##LGCompactGear", ImVec2(btnW, btnH))) {
+                openGearPopup = true;
+            }
+            const bool gHov = ImGui::IsItemHovered();
+            const ImU32 gCol = gHov
+                ? IM_COL32(255, 255, 255, 255)
+                : (isLightBg ? IM_COL32(36, 40, 48, 235) : IM_COL32(220, 225, 232, 225));
+            drawGearIcon(dl, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), gCol);
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(2);
+            ImGui::TimedTooltip::TextMD("**Window Zoom & Appearance**\n\nClick to adjust Zoom, Theme, Glass, and Opacity/Saturation.");
+        }
         if (showDockBtn) {
-            rightX -= btnW;
-            ImGui::SetCursorPos(ImVec2(rightX, stripY));
+            ImGui::SetCursorPos(ImVec2((std::max)(padX + btnW + 8.0f, winSz.x - padX - btnW), stripY));
             ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.65f) : ImVec4(0.32f, 0.34f, 0.38f, 0.45f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.88f));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
@@ -1220,33 +1255,17 @@ void FWLLuiGeeWindow::buildInterface() {
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
             ImGui::TimedTooltip::TextMD("**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
-            rightX -= 4.0f;
         }
-        if (useCompactGear) {
-            rightX -= btnW;
-            ImGui::SetCursorPos(ImVec2(rightX, stripY));
-            ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.65f) : ImVec4(0.32f, 0.34f, 0.38f, 0.45f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.88f));
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-            if (ImGui::ButtonLink("##LGCompactGear", ImVec2(btnW, btnH))) {
-                openGearPopup = true;
-            }
-            const bool gHov = ImGui::IsItemHovered();
-            const ImU32 gCol = gHov
-                ? IM_COL32(255, 255, 255, 255)
-                : (isLightBg ? IM_COL32(36, 40, 48, 235) : IM_COL32(220, 225, 232, 225));
-            drawGearIcon(dl, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), gCol);
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor(2);
-            ImGui::TimedTooltip::TextMD("**Window Appearance & Zoom**\n\nClick to adjust Theme, Glass, Opacity/Saturation, and Zoom.");
-        }
+        popupAnchorY = stripY + btnH + 4.0f;
         ImGui::SetCursorPos(ImVec2(padX, stripY + btnH + 4.0f));
     }
 
-    // Compact Appearance & Zoom Popover (1.0x fixed -- tight layout so it fits even inside 75%-zoomed widgets)
+    // Compact Zoom & Appearance Popover (1.0x fixed, pinned to top-left below [Gear] so it
+    // stays 100% stationary at the exact same screen pixel across 75%..200% zoom!)
     if (openGearPopup) {
         ImGui::OpenPopup("##LGAppearancePopup");
     }
+    ImGui::SetNextWindowPos(ImVec2(winPos.x + padX, winPos.y + popupAnchorY), ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f, 6.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5.0f, 4.0f));

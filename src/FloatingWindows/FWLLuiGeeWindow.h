@@ -133,6 +133,8 @@ private:
     bool mThemeApplied = false;
     int mThemeIdx = 0;
     bool mGlassOn = true;
+    bool mWasEffectiveGlass = false;
+    bool mEffectiveGlassInit = false;
     float mOpacity = 0.95f;
     float mBaseWindowAlpha = 1.0f;
     float mBaseChildAlpha = 0.0f;
