@@ -50,9 +50,9 @@ if dr_rep_wind then
     }
 end
 
-local cols   = math.ceil(#channels / 2) -- 4x2 (8 channels -> 328px), 5+4 (9 w/ REP -> 400px)
-local row1_n = cols
+local row1_n = 4
 local row2_n = #channels - row1_n
+local cols   = math.max(row1_n, row2_n) -- 4+4 (8 channels -> 328px), 4+5 (9 w/ REP -> 400px)
 
 local function draw_knob(ch)
     if not ch or not ch.dr then return end
@@ -109,8 +109,9 @@ create_luigee_window({
         -- One PushItemWidth() aligns every stacked label, circular dial, and % readout dead-center!
         if imgui.PushItemWidth then imgui.PushItemWidth(col_w) end
 
-        -- Row 1
-        imgui.SetCursorPosX(pad_x)
+        -- Row 1 (always MSTR, ACFEXT, ACFINT, PILOT; centered when Row 2 is wider)
+        local row1_x = pad_x + math.floor((cols - row1_n) * col_w * 0.5 + 0.5)
+        imgui.SetCursorPosX(row1_x)
         for i = 1, row1_n do
             if i > 1 then imgui.SameLine(0, 0) end
             draw_knob(channels[i])
@@ -120,7 +121,7 @@ create_luigee_window({
         imgui.Separator()
         imgui.Spacing()
 
-        -- Row 2 (aligned column-for-column when even, centered beneath Row 1 when odd)
+        -- Row 2 (always COPILOT, RADIO, ENVIRO, UI [, REP]; centered if Row 1 is wider)
         local row2_x = pad_x + math.floor((cols - row2_n) * col_w * 0.5 + 0.5)
         imgui.SetCursorPosX(row2_x)
         for i = row1_n + 1, #channels do
