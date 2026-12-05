@@ -453,23 +453,26 @@ FWLLuiGeeWindow::~FWLLuiGeeWindow() {
 }
 
 void FWLLuiGeeWindow::releaseLuaRefs(lua_State* L) {
-    if (!L) return;
-    if (mConfig.onBuildRef != LUA_NOREF) {
-        luaL_unref(L, LUA_REGISTRYINDEX, mConfig.onBuildRef);
-        mConfig.onBuildRef = LUA_NOREF;
+    const bool sameState = (L != nullptr && L == mOwnerLuaState);
+    if (sameState) {
+        if (mConfig.onBuildRef != LUA_NOREF) {
+            luaL_unref(L, LUA_REGISTRYINDEX, mConfig.onBuildRef);
+        }
+        if (mConfig.onFooterRef != LUA_NOREF) {
+            luaL_unref(L, LUA_REGISTRYINDEX, mConfig.onFooterRef);
+        }
+        if (mConfig.onCloseRef != LUA_NOREF) {
+            luaL_unref(L, LUA_REGISTRYINDEX, mConfig.onCloseRef);
+        }
+        if (mLuaHandleRef != LUA_NOREF) {
+            luaL_unref(L, LUA_REGISTRYINDEX, mLuaHandleRef);
+        }
     }
-    if (mConfig.onFooterRef != LUA_NOREF) {
-        luaL_unref(L, LUA_REGISTRYINDEX, mConfig.onFooterRef);
-        mConfig.onFooterRef = LUA_NOREF;
-    }
-    if (mConfig.onCloseRef != LUA_NOREF) {
-        luaL_unref(L, LUA_REGISTRYINDEX, mConfig.onCloseRef);
-        mConfig.onCloseRef = LUA_NOREF;
-    }
-    if (mLuaHandleRef != LUA_NOREF) {
-        luaL_unref(L, LUA_REGISTRYINDEX, mLuaHandleRef);
-        mLuaHandleRef = LUA_NOREF;
-    }
+    mConfig.onBuildRef = LUA_NOREF;
+    mConfig.onFooterRef = LUA_NOREF;
+    mConfig.onCloseRef = LUA_NOREF;
+    mLuaHandleRef = LUA_NOREF;
+    mOwnerLuaState = nullptr;
 }
 
 void FWLLuiGeeWindow::markDestroyedFromLua() {
@@ -1822,7 +1825,7 @@ int LuaCreateLuiGeeWindow(lua_State* L) {
 
     // Keep registry reference to the handle table so callbacks receive the exact same table object
     lua_pushvalue(L, -1);
-    wnd->setLuaHandleRef(luaL_ref(L, LUA_REGISTRYINDEX));
+    wnd->setLuaHandleRef(luaL_ref(L, LUA_REGISTRYINDEX), L);
 
     // Store in internal dispatch table & optionally auto-register command / macro
     const int uid = sNextUid++;

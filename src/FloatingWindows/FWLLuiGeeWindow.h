@@ -79,7 +79,10 @@ public:
     ImGuiWindowFlags_ beforeBegin() override;
 
     // Lua handle binding helpers
-    void setLuaHandleRef(int ref) { mLuaHandleRef = ref; }
+    void setLuaHandleRef(int ref, lua_State* ownerL) {
+        mLuaHandleRef = ref;
+        mOwnerLuaState = ownerL;
+    }
     int getLuaHandleRef() const { return mLuaHandleRef; }
     const std::string& getWindowIdSlug() const { return mConfig.id; }
 
@@ -154,6 +157,7 @@ private:
     bool mNeedInitialZoomScale = false;
 
     int mLuaHandleRef = LUA_NOREF;
+    lua_State* mOwnerLuaState = nullptr;
 };
 
 // Registers create_luigee_window, luigee_wnd_create, imgui.CreateWindow / create_window

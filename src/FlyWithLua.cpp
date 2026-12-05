@@ -7469,6 +7469,10 @@ void ResetLuaEngine()
     // I think after this call fmod is not getting initalized.
     // fmodint::fmod_uninitialize();
 
+    // Destroy all Lua floating/LuiGee windows and flush their prefs BEFORE closing the old lua_State
+    // (prevents dangling sol2/LUA_REGISTRYINDEX refs from touching the next VM on Reload Scripts).
+    flwnd::deinitFloatingWindowSupport();
+
     // XPLMDataRef lua_alloc_ref = XPLMFindDataRef("sim/operation/prefs/misc/has_lua_alloc");
     lua_close(FWLLua);
 
