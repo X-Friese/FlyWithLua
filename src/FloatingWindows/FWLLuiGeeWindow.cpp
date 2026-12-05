@@ -146,13 +146,21 @@ LuiGeePlacement ParsePlacement(const std::string& raw) {
     return LuiGeePlacement::TopLeft;
 }
 
-float ClampZoomValue(float z) {
+float NormalizeZoomBound(float z, float lo, float hi) {
+    if (z > 4.0f) {
+        z *= 0.01f; // accept percent values like 50, 75, 200
+    }
+    const float snapped = std::round(z * 20.0f) * 0.05f;
+    return std::clamp(snapped, lo, hi);
+}
+
+float ClampZoomValue(float z, float minZ = 0.75f, float maxZ = 2.00f) {
     if (z > 4.0f) {
         z *= 0.01f; // accept percent values like 125
     }
     const float snapped = std::round(z * 20.0f) * 0.05f;
-    if (snapped < 0.75f) return 0.75f;
-    if (snapped > 2.00f) return 2.00f;
+    if (snapped < minZ) return minZ;
+    if (snapped > maxZ) return maxZ;
     return snapped;
 }
 
@@ -356,7 +364,7 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
       mThemeIdx(std::clamp(cfg.initialTheme, 0, 4)),
       mGlassOn(cfg.initialGlass),
       mOpacity(ClampOpacityValue(cfg.initialOpacity)),
-      mContentZoom(ClampZoomValue(cfg.initialZoom)),
+      mContentZoom(ClampZoomValue(cfg.initialZoom, cfg.minZoom, cfg.maxZoom)),
       mCommittedZoom(1.0f),
       mCursorsEnabled(cfg.hasInitialCursors ? cfg.initialCursors : (flywithlua::imgui_mouse_cursors != 0)),
       mOriginalWidth((std::max)(160, cfg.width)),
@@ -373,11 +381,12 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
         setAutoMarkdownBaseDir(cfg.scriptDir);
     }
 
-    // Resizing limits: allow full 75%..200% zoom scaling cleanly even for fixed-aspect (resizable=false) windows!
+    // Resizing limits: allow full minZoom..maxZoom scaling cleanly even for fixed-aspect (resizable=false) windows!
+    const float minFactor = (std::min)(0.70f, mConfig.minZoom);
     const int defaultMinW = (cfg.chromeStyle == LuiGeeChromeStyle::Widget) ? 200 : 340;
     const int defaultMinH = (cfg.chromeStyle == LuiGeeChromeStyle::Widget) ? 100 : 200;
-    int minW = (cfg.minWidth > 0) ? cfg.minWidth : (std::min)(defaultMinW, static_cast<int>(cfg.width * 0.70f));
-    int minH = (cfg.minHeight > 0) ? cfg.minHeight : (std::min)(defaultMinH, static_cast<int>(cfg.height * 0.70f));
+    int minW = (cfg.minWidth > 0) ? cfg.minWidth : (std::min)(defaultMinW, static_cast<int>(cfg.width * minFactor));
+    int minH = (cfg.minHeight > 0) ? cfg.minHeight : (std::min)(defaultMinH, static_cast<int>(cfg.height * minFactor));
     minW = (std::max)(140, minW);
     minH = (std::max)(80, minH);
     SetWindowResizingLimits(minW, minH, 10000, 10000);
@@ -405,9 +414,11 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
         }
         auto itZoom = mPrefs.find("Zoom");
         if (itZoom != mPrefs.end() && !itZoom->second.empty() && mConfig.enableZoom) {
+            const int minPct = static_cast<int>(std::round(mConfig.minZoom * 100.0f));
+            const int maxPct = static_cast<int>(std::round(mConfig.maxZoom * 100.0f));
             int pct = std::atoi(itZoom->second.c_str());
-            if (pct >= 75 && pct <= 200) {
-                mContentZoom = ClampZoomValue(static_cast<float>(pct) / 100.0f);
+            if (pct >= minPct && pct <= maxPct) {
+                mContentZoom = ClampZoomValue(static_cast<float>(pct) / 100.0f, mConfig.minZoom, mConfig.maxZoom);
             }
         }
         auto itCursors = mPrefs.find("Cursors");
@@ -561,7 +572,7 @@ void FWLLuiGeeWindow::setLuiGeeGlass(bool enabled, float opacity, bool hasOpacit
 
 void FWLLuiGeeWindow::setLuiGeeZoom(float zoom) {
     if (!mConfig.enableZoom) return;
-    const float nextZ = ClampZoomValue(zoom);
+    const float nextZ = ClampZoomValue(zoom, mConfig.minZoom, mConfig.maxZoom);
     if (std::fabs(nextZ - 1.0f) > 0.005f) {
         mPriorNonDefaultZoom = nextZ;
         mHasPriorZoom = true;
@@ -796,16 +807,18 @@ void FWLLuiGeeWindow::renderZoomSuite(bool compact) {
     const float btnH = ImGui::GetFrameHeight();
     const float btnW = btnH;
     const float sliderW = compact ? 64.0f : 66.0f;
+    const int minPct = static_cast<int>(std::round(mConfig.minZoom * 100.0f));
+    const int maxPct = static_cast<int>(std::round(mConfig.maxZoom * 100.0f));
     int zoomPct = static_cast<int>(std::round(mContentZoom * 100.0f));
     int nextPct = zoomPct;
 
     const double now = ImGui::GetTime();
     auto stepZoom = [&](int delta) {
-        nextPct = std::clamp(zoomPct + delta, 75, 200);
+        nextPct = std::clamp(zoomPct + delta, minPct, maxPct);
         mLastZoomRepeatTime = now;
     };
 
-    const bool atMin = (zoomPct <= 75);
+    const bool atMin = (zoomPct <= minPct);
     if (atMin) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.40f);
     if (ImGui::ButtonLink("-##zdec", ImVec2(btnW, btnH)) && !atMin) {
         stepZoom(-5);
@@ -817,29 +830,31 @@ void FWLLuiGeeWindow::renderZoomSuite(bool compact) {
         }
     }
     if (atMin) ImGui::PopStyleVar();
-    ImGui::TimedTooltip::TextMD("**Zoom Out (`-5%%`)**  (`75%%..200%%`)");
+    ImGui::TimedTooltip::TextMD("**Zoom Out (`-5%%`)**  (`%d%%..%d%%`)", minPct, maxPct);
 
     ImGui::SameLine(0.0f, 2.0f);
     ImGui::SetNextItemWidth(sliderW);
     int sliderPct = nextPct;
-    if (ImGui::MouseWheelSlider("##zslider", &sliderPct, 75, 200, "%d%%", 0, 5.0f)) {
-        nextPct = std::clamp(sliderPct, 75, 200);
+    if (ImGui::MouseWheelSlider("##zslider", &sliderPct, minPct, maxPct, "%d%%", 0, 5.0f)) {
+        nextPct = std::clamp(sliderPct, minPct, maxPct);
     }
     mZoomSliderDragging = ImGui::IsItemActive();
     ImGui::TimedTooltip::TextMD(
         "**Window Zoom (`%d%%`)**\n\n"
-        "Scroll wheel or drag to scale content from `75%%` to `200%%`%s.",
+        "Scroll wheel or drag to scale content from `%d%%` to `%d%%`%s.",
         nextPct,
+        minPct,
+        maxPct,
         mConfig.scaleOnZoom ? " (window scales proportionally on release)" : "");
 
     ImGui::SameLine(0.0f, 2.0f);
-    const bool atMax = (zoomPct >= 200);
+    const bool atMax = (zoomPct >= maxPct);
     if (atMax) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.40f);
     if (ImGui::ButtonLink("+##zinc", ImVec2(btnW, btnH)) && !atMax) {
         stepZoom(5);
     }
     if (atMax) ImGui::PopStyleVar();
-    ImGui::TimedTooltip::TextMD("**Zoom In (`+5%%`)**  (`75%%..200%%`)");
+    ImGui::TimedTooltip::TextMD("**Zoom In (`+5%%`)**  (`%d%%..%d%%`)", minPct, maxPct);
 
     ImGui::SameLine(0.0f, 3.0f);
     const bool at100 = (zoomPct == 100);
@@ -866,7 +881,7 @@ void FWLLuiGeeWindow::renderZoomSuite(bool compact) {
     }
 
     if (nextPct != zoomPct) {
-        const float newZ = ClampZoomValue(static_cast<float>(nextPct) / 100.0f);
+        const float newZ = ClampZoomValue(static_cast<float>(nextPct) / 100.0f, mConfig.minZoom, mConfig.maxZoom);
         if (nextPct != 100) {
             mPriorNonDefaultZoom = newZ;
             mHasPriorZoom = true;
@@ -1957,13 +1972,36 @@ int LuaCreateLuiGeeWindow(lua_State* L) {
         }
         lua_pop(L, 1);
 
+        // Per-window Zoom bounds (like ABC's _minFontRatio / _maxFontRatio; defaults 0.75..2.00)
+        auto readNum = [&](const char* k1, const char* k2, float& dst) -> bool {
+            lua_getfield(L, optsIdx, k1);
+            if (lua_isnil(L, -1) && k2) { lua_pop(L, 1); lua_getfield(L, optsIdx, k2); }
+            bool ok = false;
+            if (lua_type(L, -1) == LUA_TNUMBER) {
+                dst = static_cast<float>(lua_tonumber(L, -1));
+                ok = true;
+            }
+            lua_pop(L, 1);
+            return ok;
+        };
+        float rawMinZ = cfg.minZoom, rawMaxZ = cfg.maxZoom;
+        if (readNum("min_zoom", "minZoom", rawMinZ)) {
+            cfg.minZoom = NormalizeZoomBound(rawMinZ, 0.25f, 1.00f);
+        }
+        if (readNum("max_zoom", "maxZoom", rawMaxZ)) {
+            cfg.maxZoom = NormalizeZoomBound(rawMaxZ, 1.00f, 4.00f);
+        }
+        if (cfg.maxZoom < cfg.minZoom) {
+            cfg.maxZoom = cfg.minZoom;
+        }
+
         // Zoom (bool false disables zoom; number sets initial zoom factor)
         lua_getfield(L, optsIdx, "zoom");
         if (lua_type(L, -1) == LUA_TBOOLEAN) {
             cfg.enableZoom = (lua_toboolean(L, -1) != 0);
         } else if (lua_type(L, -1) == LUA_TNUMBER) {
             cfg.enableZoom = true;
-            cfg.initialZoom = ClampZoomValue(static_cast<float>(lua_tonumber(L, -1)));
+            cfg.initialZoom = ClampZoomValue(static_cast<float>(lua_tonumber(L, -1)), cfg.minZoom, cfg.maxZoom);
         }
         lua_pop(L, 1);
 

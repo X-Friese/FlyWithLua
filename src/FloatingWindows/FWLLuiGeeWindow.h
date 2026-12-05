@@ -55,6 +55,8 @@ struct LuiGeeWindowConfig {
     bool hasInitialCursors = false;
     bool initialCursors = true;
     float initialZoom = 1.0f;
+    float minZoom = 0.75f;
+    float maxZoom = 2.00f;
     bool scaleOnZoom = true;
 
     // Lua callback references (either LUA_REGISTRYINDEX ref or global function name)
