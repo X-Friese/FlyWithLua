@@ -124,6 +124,7 @@ private:
     void applyGlassAlphaToCurrentContext();
     void renderAppearanceControls(bool verticalPopover, bool isLightBg);
     void renderZoomSuite(bool compact);
+    bool isAtFittedBaseline() const;
     void renderFitButton(float btnH);
     void renderCursorToggleButton(float btnW, float btnH, bool isLightBg);
     void drawGearIcon(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col) const;
@@ -171,6 +172,14 @@ private:
     int mLastFrameWinW = 0;
     int mLastFrameWinH = 0;
     bool mNeedInitialZoomScale = false;
+
+    bool mHasPriorFitGeom = false;
+    int mPriorFitL = 0;
+    int mPriorFitT = 0;
+    int mPriorFitR = 0;
+    int mPriorFitB = 0;
+    int mPriorFitBaseW = 0;
+    int mPriorFitBaseH = 0;
 
     int mLuaHandleRef = LUA_NOREF;
     lua_State* mOwnerLuaState = nullptr;

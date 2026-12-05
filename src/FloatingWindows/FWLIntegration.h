@@ -21,6 +21,7 @@ class FloatingWindow;
 void initFloatingWindowSupport();
 void deinitFloatingWindowSupport();
 void onFlightLoop();
+void processPendingWindowActions();
 bool FindAndQuarantine (lua_State *L);
 FloatingWindow* GetValidFloatingWindow(void* ptr);
 void RegisterManagedFloatingWindow(const std::shared_ptr<FloatingWindow>& wnd);

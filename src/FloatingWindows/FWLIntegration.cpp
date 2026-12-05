@@ -1098,8 +1098,6 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         // Pop-Out icon button (far right)
         if (showPopOut) {
             ImGui::SetCursorPos(ImVec2((std::max)(padX + closeW + 24.0f, winW - padX - popW), topBarY));
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
             if (ImGui::ButtonLink("##LuaChromePop", ImVec2(popW, barItemH))) {
                 fwlWnd->requestPendingPositionMode(xplm_WindowPopOut);
@@ -1107,7 +1105,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
             const ImVec2 bMin = ImGui::GetItemRectMin();
             const ImVec2 bMax = ImGui::GetItemRectMax();
             const bool popHov = ImGui::IsItemHovered();
-            const ImU32 glyphCol = popHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 225, 232, 220);
+            const ImU32 glyphCol = popHov ? IM_COL32(255, 255, 255, 255) : ImGui::GetColorU32(ImGuiCol_Text);
             const float bw = bMax.x - bMin.x;
             const float bh = bMax.y - bMin.y;
             const float iconSz = (std::min)(bw, bh) * 0.60f;
@@ -1116,10 +1114,9 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
             const float x1 = x0 + iconSz;
             const float y1 = y0 + iconSz;
             dl->AddRect(ImVec2(x0, y0 + iconSz * 0.25f), ImVec2(x1 - iconSz * 0.25f, y1), glyphCol, 1.0f, 1.4f, ImDrawFlags_None);
-            dl->AddRectFilled(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), IM_COL32(36, 40, 48, 220), 1.0f);
+            dl->AddRectFilled(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), ImGui::GetColorU32(ImGuiCol_WindowBg), 1.0f);
             dl->AddRect(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), glyphCol, 1.0f, 1.4f, ImDrawFlags_None);
             ImGui::PopStyleVar();
-            ImGui::PopStyleColor(2);
             ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
         }
 
@@ -1204,11 +1201,7 @@ int LuaFloatingWindowEndChromeBody(lua_State *L) {
             const float winW = ImGui::GetWindowWidth();
             const float dockW = 24.0f;
             const float dockH = (std::max)(22.0f, ImGui::GetFrameHeight());
-            const ImVec4 winBg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
-            const bool isLightBg = (winBg.x + winBg.y + winBg.z) > 1.5f;
             ImGui::SetCursorPos(ImVec2((std::max)(frame.padX, winW - frame.padX - dockW), frame.topRowY));
-            ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.65f) : ImVec4(0.32f, 0.34f, 0.38f, 0.45f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.88f));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
             if (ImGui::ButtonLink("##LuaChromeDock", ImVec2(dockW, dockH))) {
                 frame.wnd->requestPendingPositionMode(xplm_WindowPositionFree);
@@ -1218,7 +1211,7 @@ int LuaFloatingWindowEndChromeBody(lua_State *L) {
             const bool dockHov = ImGui::IsItemHovered();
             const ImU32 glyphCol = dockHov
                 ? IM_COL32(255, 255, 255, 255)
-                : (isLightBg ? IM_COL32(36, 40, 48, 235) : IM_COL32(220, 225, 232, 225));
+                : ImGui::GetColorU32(ImGuiCol_Text);
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const float cx = 0.5f * (bMin.x + bMax.x);
             const float cy = 0.5f * (bMin.y + bMax.y);
@@ -1229,7 +1222,6 @@ int LuaFloatingWindowEndChromeBody(lua_State *L) {
             dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx + s * 0.20f, cy + s * 0.45f), glyphCol, 1.4f);
             dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx - s * 0.45f, cy - s * 0.20f), glyphCol, 1.4f);
             ImGui::PopStyleVar();
-            ImGui::PopStyleColor(2);
             ImGui::TimedTooltip::TextMD("**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
         }
     }
@@ -1585,6 +1577,14 @@ bool FindAndQuarantine (lua_State *L)
   flywithlua::found_bad_function_script = 1;
   throw std::logic_error(ScriptName.c_str());
   flywithlua::DebugLua();
+}
+
+void processPendingWindowActions() {
+    for (const auto& wnd : floatingWindows) {
+        if (auto fwlWnd = std::dynamic_pointer_cast<FlyWithLuaWindow>(wnd)) {
+            fwlWnd->processPendingPositionMode();
+        }
+    }
 }
 
 void onFlightLoop() {

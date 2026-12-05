@@ -9634,6 +9634,7 @@ float MyEveryFrameLoopCallback(
     }
     devcon::OnFlightLoopTick();
     macrobrowser::OnFlightLoopTick();
+    flwnd::processPendingWindowActions();
     const bool reloadedDuringThisTick = (LuaResetCount != resetsBeforeTick);
 
     // get time before execution
