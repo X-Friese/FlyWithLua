@@ -469,6 +469,14 @@ struct MacroTableStructure
     int            XPLM_Index{};
     XPLMMenuID     MenuId{};
     XPLMCommandRef CommandRef{};
+    // Auto-detected state watcher for switch macros starting with `<ident> = <true|false|num>`
+    bool           HasStateWatch{};
+    bool           WatchIsBool{};
+    bool           WatchOnBool{};
+    bool           WatchOffBool{};
+    double         WatchOnNum{};
+    double         WatchOffNum{};
+    std::string    WatchVarName;
 };
 
 static MacroTableStructure       MacroTable[MAXMACROS];
@@ -477,6 +485,10 @@ static std::vector<XPLMMenuID>   s_MacroOverflowSubmenus;
 static std::vector<XPLMMenuID>   s_ATCOverflowSubmenus;
 static bool                      s_MacroMenuDirty = false;
 static bool                      s_ATCMenuDirty   = false;
+static bool                      s_HasWatchedSwitchMacros = false;
+static double                    s_LastSwitchMacroSyncTime = -100.0;
+
+static void SyncSwitchMacroStates();
 
 enum SwitchTypes
 {
@@ -600,9 +612,18 @@ void EraseDataRefTable()
         macro.XPLM_Index = -1;
         macro.MenuId     = nullptr;
         macro.CommandRef = nullptr;
+        macro.HasStateWatch = false;
+        macro.WatchIsBool   = false;
+        macro.WatchOnBool   = false;
+        macro.WatchOffBool  = false;
+        macro.WatchOnNum    = 0.0;
+        macro.WatchOffNum   = 0.0;
+        macro.WatchVarName.clear();
     }
 
     MacroTableLastElement = -1;
+    s_HasWatchedSwitchMacros = false;
+    s_LastSwitchMacroSyncTime = -100.0;
 
     for (auto& sw : SwitchTable)
     {
@@ -1423,6 +1444,7 @@ int FWLCommandCallback(
         }
     }
     CopyDataRefsToXPlane();
+    SyncSwitchMacroStates();
     lua_getglobal(FWLLua, "COMMAND_PROCESSING");
     if (strcmp(luaL_checkstring(FWLLua, -1), "halt") == 0)
     {
@@ -3336,6 +3358,161 @@ void TriggerMacroByIndex(int index)
     }
 }
 
+static bool IsLuaBoundaryChar(char c)
+{
+    return c == '\0' || c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ';' || c == '-';
+}
+
+static bool TryParseSwitchAssignment(const std::string& code,
+                                     std::string& outVar,
+                                     bool& outIsBool,
+                                     bool& outBoolVal,
+                                     double& outNumVal)
+{
+    size_t i = 0;
+    const size_t n = code.size();
+    while (i < n && std::isspace(static_cast<unsigned char>(code[i]))) ++i;
+    if (i >= n || !(std::isalpha(static_cast<unsigned char>(code[i])) || code[i] == '_')) return false;
+    const size_t idStart = i;
+    while (i < n && (std::isalnum(static_cast<unsigned char>(code[i])) || code[i] == '_')) ++i;
+    std::string ident = code.substr(idStart, i - idStart);
+    if (ident == "if" || ident == "local" || ident == "return" || ident == "function" ||
+        ident == "for" || ident == "while" || ident == "do" || ident == "end" || ident == "repeat")
+    {
+        return false;
+    }
+    while (i < n && std::isspace(static_cast<unsigned char>(code[i]))) ++i;
+    if (i >= n || code[i] != '=') return false;
+    if (i + 1 < n && code[i + 1] == '=') return false; // reject '=='
+    ++i;
+    while (i < n && std::isspace(static_cast<unsigned char>(code[i]))) ++i;
+    if (i >= n) return false;
+
+    if (code.compare(i, 4, "true") == 0 && (i + 4 == n || IsLuaBoundaryChar(code[i + 4])))
+    {
+        outVar = ident;
+        outIsBool = true;
+        outBoolVal = true;
+        outNumVal = 1.0;
+        return true;
+    }
+    if (code.compare(i, 5, "false") == 0 && (i + 5 == n || IsLuaBoundaryChar(code[i + 5])))
+    {
+        outVar = ident;
+        outIsBool = true;
+        outBoolVal = false;
+        outNumVal = 0.0;
+        return true;
+    }
+
+    const char* startPtr = code.c_str() + i;
+    char* endPtr = nullptr;
+    const double val = std::strtod(startPtr, &endPtr);
+    if (endPtr != startPtr && (*endPtr == '\0' || IsLuaBoundaryChar(*endPtr)))
+    {
+        outVar = ident;
+        outIsBool = false;
+        outBoolVal = (std::fabs(val) > 1e-9);
+        outNumVal = val;
+        return true;
+    }
+    return false;
+}
+
+static void SyncSwitchMacroStates()
+{
+    if (!s_HasWatchedSwitchMacros || !LuaIsRunning || FWLLua == nullptr || MacroTableLastElement < 0)
+    {
+        return;
+    }
+
+    for (int i = 0; i <= MacroTableLastElement; ++i)
+    {
+        auto& m = MacroTable[i];
+        if (!m.IsSwitch || !m.HasStateWatch || m.WatchVarName.empty())
+        {
+            continue;
+        }
+
+        bool haveVal = false;
+        bool valIsBool = false;
+        bool curBool = false;
+        double curNum = 0.0;
+
+        // If the watched identifier is a dataref() variable, read live directly from X-Plane
+        // so external plugin / sim changes sync even when no do_every_frame() loop is active.
+        for (int d = 0; d <= DataRefTableLastElement; ++d)
+        {
+            if (DataRefTable[d].LuaVariable == m.WatchVarName && DataRefTable[d].DataRefId != nullptr)
+            {
+                const auto dt = DataRefTable[d].DataRefTypeId;
+                if (dt == xplmType_Int)
+                {
+                    curNum = static_cast<double>(XPLMGetDatai(DataRefTable[d].DataRefId));
+                    haveVal = true;
+                }
+                else if (dt == xplmType_Float)
+                {
+                    curNum = static_cast<double>(XPLMGetDataf(DataRefTable[d].DataRefId));
+                    haveVal = true;
+                }
+                else if (dt == xplmType_Double)
+                {
+                    curNum = XPLMGetDatad(DataRefTable[d].DataRefId);
+                    haveVal = true;
+                }
+                break;
+            }
+        }
+
+        // Otherwise read the pure Lua global without executing any Lua code.
+        if (!haveVal)
+        {
+            lua_getglobal(FWLLua, m.WatchVarName.c_str());
+            const int t = lua_type(FWLLua, -1);
+            if (t == LUA_TBOOLEAN)
+            {
+                valIsBool = true;
+                curBool = (lua_toboolean(FWLLua, -1) != 0);
+                haveVal = true;
+            }
+            else if (t == LUA_TNUMBER)
+            {
+                valIsBool = false;
+                curNum = lua_tonumber(FWLLua, -1);
+                haveVal = true;
+            }
+            lua_pop(FWLLua, 1);
+        }
+
+        if (!haveVal) continue;
+
+        bool matched = false;
+        bool nextChecked = m.IsChecked;
+        if (m.WatchIsBool && valIsBool)
+        {
+            if (curBool == m.WatchOnBool)       { nextChecked = true;  matched = true; }
+            else if (curBool == m.WatchOffBool) { nextChecked = false; matched = true; }
+        }
+        else if (!m.WatchIsBool && !valIsBool)
+        {
+            if (std::fabs(curNum - m.WatchOnNum) < 1e-6)       { nextChecked = true;  matched = true; }
+            else if (std::fabs(curNum - m.WatchOffNum) < 1e-6) { nextChecked = false; matched = true; }
+        }
+
+        if (matched && nextChecked != m.IsChecked)
+        {
+            m.IsChecked = nextChecked;
+            XPLMMenuID targetMenu = m.MenuId ? m.MenuId : MacroMenuId;
+            if (targetMenu != nullptr && m.XPLM_Index >= 0)
+            {
+                XPLMCheckMenuItem(targetMenu, m.XPLM_Index,
+                                  nextChecked ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+            }
+        }
+    }
+}
+
 static int LuaAddMacro(lua_State* L)
 {
     if (++MacroTableLastElement >= MAXMACROS)
@@ -3347,12 +3524,31 @@ static int LuaAddMacro(lua_State* L)
     if (lua_isstring(L, 1) && lua_isstring(L, 2) && lua_isstring(L, 3))
     {
         std::string MacroName = lua_tostring(L, 1);
-        MacroTable[MacroTableLastElement].MacroName = MacroName;
-        MacroTable[MacroTableLastElement].ActivateCommand.append(lua_tostring(L, 2));
-        MacroTable[MacroTableLastElement].DeactivateCommand.append(lua_tostring(L, 3));
-        MacroTable[MacroTableLastElement].IsSwitch   = true;
-        MacroTable[MacroTableLastElement].IsATC      = false;
-        MacroTable[MacroTableLastElement].CommandRef = nullptr;
+        auto& entry = MacroTable[MacroTableLastElement];
+        entry.MacroName = MacroName;
+        entry.ActivateCommand.append(lua_tostring(L, 2));
+        entry.DeactivateCommand.append(lua_tostring(L, 3));
+        entry.IsSwitch   = true;
+        entry.IsATC      = false;
+        entry.CommandRef = nullptr;
+
+        std::string varOn, varOff;
+        bool boolOn = false, boolOff = false, valBoolOn = false, valBoolOff = false;
+        double valNumOn = 0.0, valNumOff = 0.0;
+        if (TryParseSwitchAssignment(entry.ActivateCommand, varOn, boolOn, valBoolOn, valNumOn) &&
+            TryParseSwitchAssignment(entry.DeactivateCommand, varOff, boolOff, valBoolOff, valNumOff) &&
+            varOn == varOff && boolOn == boolOff &&
+            (boolOn ? (valBoolOn != valBoolOff) : (std::fabs(valNumOn - valNumOff) > 1e-6)))
+        {
+            entry.HasStateWatch = true;
+            entry.WatchVarName  = varOn;
+            entry.WatchIsBool   = boolOn;
+            entry.WatchOnBool   = valBoolOn;
+            entry.WatchOffBool  = valBoolOff;
+            entry.WatchOnNum    = valNumOn;
+            entry.WatchOffNum   = valNumOff;
+            s_HasWatchedSwitchMacros = true;
+        }
         std::string StartActive;
         if (lua_isstring(L, 4))
         {
@@ -9452,6 +9648,16 @@ float MyEveryFrameLoopCallback(
     {
         // execute the Lua code
         RunLuaChunk("DO_EVERY_FRAME_CHUNK");
+    }
+
+    if (s_HasWatchedSwitchMacros && LuaIsRunning)
+    {
+        const double nowSec = static_cast<double>(XPLMGetElapsedTime());
+        if ((nowSec - s_LastSwitchMacroSyncTime) >= 0.25)
+        {
+            s_LastSwitchMacroSyncTime = nowSec;
+            SyncSwitchMacroStates();
+        }
     }
 
     if (!reloadedDuringThisTick)
