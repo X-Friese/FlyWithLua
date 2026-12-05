@@ -388,9 +388,12 @@ inline bool BeginWindowChromeBody(
         state.lastTitle = cfg.title;
     }
 
+    const bool inVR = wnd.IsInVR();
     const bool inSimSelfResizable =
         wnd.IsInsideSim() && (wnd.GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
-    const bool showDragBar = wnd.IsSelfDecorated() && !wnd.IsPoppedOut() && !wnd.IsInVR();
+    // Self-decorated windows get no native titlebar or [X] in VR either -- render Row 1 in VR too!
+    const bool showDragBar = wnd.IsSelfDecorated() && !wnd.IsPoppedOut();
+    const bool showPopBtn = cfg.showPopOut && !inVR;
 
     const float winW = ImGui::GetWindowWidth();
     const float winH = ImGui::GetWindowHeight();
@@ -411,7 +414,7 @@ inline bool BeginWindowChromeBody(
         ImDrawList* dl = ImGui::GetWindowDrawList();
 
         const float closeW = 22.0f;
-        const float popW = cfg.showPopOut ? 22.0f : 0.0f;
+        const float popW = showPopBtn ? 22.0f : 0.0f;
 
         // Close [X] button (far left)
         ImGui::SetCursorPos(ImVec2(padX, topBarY));
@@ -427,8 +430,8 @@ inline bool BeginWindowChromeBody(
         ImGui::PopStyleColor(3);
         ImGui::TimedTooltip::TextMD("Close window.");
 
-        // Pop-Out icon button (far right, symmetrical 22x18 with [X])
-        if (cfg.showPopOut) {
+        // Pop-Out icon button (far right, symmetrical 22x18 with [X]; 2D in-sim only)
+        if (showPopBtn) {
             ImGui::SetCursorPos(ImVec2(std::max(padX + closeW + 24.0f, winW - padX - popW), topBarY));
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
@@ -447,18 +450,22 @@ inline bool BeginWindowChromeBody(
             ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
         }
 
-        // Unobstructed full-width drag zone between [X] and [Pop Out], aligned to exact same y & height!
+        // Unobstructed full-width title/drag zone between [X] and [Pop Out] (2D drag only; VR uses native 3D handle)
         const int dragL = static_cast<int>(padX + closeW + 6.0f);
         const int dragR = static_cast<int>(std::max(static_cast<float>(dragL + 24),
-                                                    winW - padX - (cfg.showPopOut ? (popW + 6.0f) : 0.0f)));
+                                                    winW - padX - (showPopBtn ? (popW + 6.0f) : 0.0f)));
         const int dragT = static_cast<int>(topBarY);
         const int dragB = static_cast<int>(topBarY + barItemH);
-        wnd.SetWindowDragArea(dragL, dragT, dragR, dragB);
+        if (!inVR) {
+            wnd.SetWindowDragArea(dragL, dragT, dragR, dragB);
+        } else {
+            wnd.ClearWindowDragArea();
+        }
 
         const ImVec2 stripMin(winPos.x + static_cast<float>(dragL), winPos.y + topBarY);
         const ImVec2 stripMax(winPos.x + static_cast<float>(dragR), winPos.y + topBarY + barItemH);
-        const bool dragHovered = ImGui::IsMouseHoveringRect(stripMin, stripMax) && !wnd.IsWindowMoving();
-        const bool dragActive = wnd.IsWindowMoving();
+        const bool dragHovered = !inVR && ImGui::IsMouseHoveringRect(stripMin, stripMax) && !wnd.IsWindowMoving();
+        const bool dragActive = !inVR && wnd.IsWindowMoving();
 
         // Subtle drag bar track + centered monospace title (experimental) or grip pill aligned flush with [X] and Pop-Out icon
         dl->AddRectFilled(

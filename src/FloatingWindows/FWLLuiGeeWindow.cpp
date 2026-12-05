@@ -1234,10 +1234,14 @@ void FWLLuiGeeWindow::buildInterface() {
             ImGui::GetStyle().WindowRounding);
     }
 
+    const bool inVR = IsInVR();
     const bool inSimSelfResizable =
         IsInsideSim() && (GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
-    const bool showDragBar = IsSelfDecorated() && !IsPoppedOut() && !IsInVR();
-    const bool showDockBtn = IsPoppedOut() && !IsInVR();
+    // Self-decorated windows (decoration=2/3) get NO native X-Plane titlebar or [X] in VR either!
+    // Render Row 1 ([X], [Gear?], Title) in both 2D in-sim AND VR; only omit [Pop-Out] & 2D drag hook in VR.
+    const bool showDragBar = IsSelfDecorated() && !IsPoppedOut();
+    const bool showPopOutBtn = showDragBar && !inVR;
+    const bool showDockBtn = IsPoppedOut() && !inVR;
     const bool showFitBtn = mConfig.resizable && mConfig.enableZoom && mConfig.scaleOnZoom && mConfig.enableFit;
     const bool hasAnyControls = mConfig.enableTheme || mConfig.enableGlass || mConfig.enableZoom || showFitBtn || mConfig.enableCursorToggle;
     const float minInlinePanelW =
@@ -1275,7 +1279,7 @@ void FWLLuiGeeWindow::buildInterface() {
         if (smallFont) ImGui::PushFont(smallFont);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float closeW = 22.0f;
-        const float popW   = 22.0f;
+        const float popW   = showPopOutBtn ? 22.0f : 0.0f;
         const float gearW  = useCompactGear ? 22.0f : 0.0f;
         const float leftBtnsW = closeW + (useCompactGear ? (gearW + 4.0f) : 0.0f);
 
@@ -1310,33 +1314,39 @@ void FWLLuiGeeWindow::buildInterface() {
             ImGui::TimedTooltip::TextMD("**Window Zoom & Appearance**\n\nClick to adjust Zoom, Theme, Glass, and Opacity/Saturation.");
         }
 
-        // Pop-Out icon button (far right)
-        const float popX = (std::max)(padX + leftBtnsW + 24.0f, winSz.x - padX - popW);
-        ImGui::SetCursorPos(ImVec2(popX, topBarY));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-        if (ImGui::ButtonLink("##LGPopOut", ImVec2(popW, barItemH))) {
-            requestPendingPositionMode(xplm_WindowPopOut);
+        // Pop-Out icon button (far right, 2D in-sim only -- not applicable in VR)
+        if (showPopOutBtn) {
+            const float popX = (std::max)(padX + leftBtnsW + 24.0f, winSz.x - padX - popW);
+            ImGui::SetCursorPos(ImVec2(popX, topBarY));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+            if (ImGui::ButtonLink("##LGPopOut", ImVec2(popW, barItemH))) {
+                requestPendingPositionMode(xplm_WindowPopOut);
+            }
+            const bool pHov = ImGui::IsItemHovered();
+            const ImU32 pCol = pHov
+                ? IM_COL32(255, 255, 255, 255)
+                : ImGui::GetColorU32(ImGuiCol_Text);
+            drawPopGlyph(dl, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), pCol, false);
+            ImGui::PopStyleVar();
+            ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
         }
-        const bool pHov = ImGui::IsItemHovered();
-        const ImU32 pCol = pHov
-            ? IM_COL32(255, 255, 255, 255)
-            : ImGui::GetColorU32(ImGuiCol_Text);
-        drawPopGlyph(dl, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), pCol, false);
-        ImGui::PopStyleVar();
-        ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
 
-        // Full-width unobstructed left-drag bar between left buttons and [Pop-Out]
+        // Full-width title bar (also acts as left-drag zone in 2D in-sim; VR uses native 3D quad handle)
         const int dragL = static_cast<int>(padX + leftBtnsW + 6.0f);
         const int dragR = static_cast<int>((std::max)(static_cast<float>(dragL + 24),
-                                                      winSz.x - padX - popW - 6.0f));
+                                                      winSz.x - padX - (showPopOutBtn ? (popW + 6.0f) : 0.0f)));
         const int dragT = static_cast<int>(topBarY);
         const int dragB = static_cast<int>(topBarY + barItemH);
-        SetWindowDragArea(dragL, dragT, dragR, dragB);
+        if (!inVR) {
+            SetWindowDragArea(dragL, dragT, dragR, dragB);
+        } else {
+            ClearWindowDragArea();
+        }
 
         const ImVec2 stripMin(winPos.x + static_cast<float>(dragL), winPos.y + topBarY);
         const ImVec2 stripMax(winPos.x + static_cast<float>(dragR), winPos.y + topBarY + barItemH);
-        const bool dragHovered = ImGui::IsMouseHoveringRect(stripMin, stripMax) && !IsWindowMoving();
-        const bool dragActive  = IsWindowMoving();
+        const bool dragHovered = !inVR && ImGui::IsMouseHoveringRect(stripMin, stripMax) && !IsWindowMoving();
+        const bool dragActive  = !inVR && IsWindowMoving();
 
         const ImU32 trackCol = isLightBg
             ? ((dragHovered || dragActive) ? IM_COL32(0, 0, 0, 26) : IM_COL32(0, 0, 0, 12))
@@ -1356,7 +1366,7 @@ void FWLLuiGeeWindow::buildInterface() {
             const ImVec4 textCol4 = ImGui::GetStyleColorVec4(ImGuiCol_Text);
             const ImU32 tCol = ImGui::GetColorU32(ImVec4(
                 textCol4.x, textCol4.y, textCol4.z,
-                dragActive ? 0.96f : (dragHovered ? 0.92f : 0.80f)));
+                dragActive ? 0.96f : (dragHovered ? 0.92f : 0.85f)));
             dl->PushClipRect(stripMin, stripMax, true);
             dl->AddText(barFont, fSz, ImVec2(tx, ty), tCol, mSavedTitle.c_str());
             dl->PopClipRect();
@@ -1364,10 +1374,12 @@ void FWLLuiGeeWindow::buildInterface() {
         if ((dragHovered || dragActive) && mCursorsEnabled) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
         }
-        ImGui::TimedTooltip::TextMDProxy(
-            ImGui::GetID("##LGDragBar"),
-            dragHovered,
-            "**Window Drag Bar**\n\nLeft-drag here (or right-drag anywhere inside the window) to move it.");
+        if (!inVR) {
+            ImGui::TimedTooltip::TextMDProxy(
+                ImGui::GetID("##LGDragBar"),
+                dragHovered,
+                "**Window Drag Bar**\n\nLeft-drag here (or right-drag anywhere inside the window) to move it.");
+        }
 
         if (smallFont) ImGui::PopFont();
         popupAnchorY = topBarY + barItemH + 4.0f;
@@ -1504,7 +1516,7 @@ void FWLLuiGeeWindow::buildInterface() {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5.0f, 4.0f));
     if (ImGui::BeginPopup("##LGAppearancePopup")) {
-        if (isWindowMoving || (!IsPoppedOut() && !IsWindowInFront())) {
+        if (isWindowMoving || (!IsPoppedOut() && !inVR && !IsWindowInFront())) {
             ImGui::CloseCurrentPopup();
         } else {
             renderAppearanceControls(true, isLightBg);

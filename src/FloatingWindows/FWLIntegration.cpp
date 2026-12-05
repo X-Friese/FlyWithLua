@@ -1088,9 +1088,12 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         fwlWnd->setTitle(title);
     }
 
+    const bool inVR = fwlWnd->IsInVR();
     const bool inSimSelfResizable =
         fwlWnd->IsInsideSim() && (fwlWnd->GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
-    const bool showDragBar = fwlWnd->IsSelfDecorated() && !fwlWnd->IsPoppedOut() && !fwlWnd->IsInVR();
+    // Self-decorated windows get no native titlebar or [X] in VR either -- render Row 1 in VR too!
+    const bool showDragBar = fwlWnd->IsSelfDecorated() && !fwlWnd->IsPoppedOut();
+    const bool showPopBtn = showPopOut && !inVR;
 
     const float winW = ImGui::GetWindowWidth();
     const float padX = (std::max)(inSimSelfResizable ? 17.0f : 8.0f, ImGui::GetStyle().WindowPadding.x);
@@ -1103,7 +1106,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         const ImVec2 winPos = ImGui::GetWindowPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float closeW = 22.0f;
-        const float popW = showPopOut ? 22.0f : 0.0f;
+        const float popW = showPopBtn ? 22.0f : 0.0f;
 
         // Close [X] button (far left)
         ImGui::SetCursorPos(ImVec2(padX, topBarY));
@@ -1118,8 +1121,8 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         ImGui::PopStyleColor(3);
         ImGui::TimedTooltip::TextMD("Close window.");
 
-        // Pop-Out icon button (far right)
-        if (showPopOut) {
+        // Pop-Out icon button (far right, 2D in-sim only)
+        if (showPopBtn) {
             ImGui::SetCursorPos(ImVec2((std::max)(padX + closeW + 24.0f, winW - padX - popW), topBarY));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
             if (ImGui::ButtonLink("##LuaChromePop", ImVec2(popW, barItemH))) {
@@ -1143,18 +1146,22 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
             ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
         }
 
-        // Full-width unobstructed left-drag bar between [X] and [Pop-Out]
+        // Full-width title bar (also acts as left-drag bar in 2D in-sim; VR uses native 3D handle)
         const int dragL = static_cast<int>(padX + closeW + 6.0f);
         const int dragR = static_cast<int>((std::max)(static_cast<float>(dragL + 24),
-                                                      winW - padX - (showPopOut ? (popW + 6.0f) : 0.0f)));
+                                                      winW - padX - (showPopBtn ? (popW + 6.0f) : 0.0f)));
         const int dragT = static_cast<int>(topBarY);
         const int dragB = static_cast<int>(topBarY + barItemH);
-        fwlWnd->SetWindowDragArea(dragL, dragT, dragR, dragB);
+        if (!inVR) {
+            fwlWnd->SetWindowDragArea(dragL, dragT, dragR, dragB);
+        } else {
+            fwlWnd->ClearWindowDragArea();
+        }
 
         const ImVec2 stripMin(winPos.x + static_cast<float>(dragL), winPos.y + topBarY);
         const ImVec2 stripMax(winPos.x + static_cast<float>(dragR), winPos.y + topBarY + barItemH);
-        const bool dragHovered = ImGui::IsMouseHoveringRect(stripMin, stripMax) && !fwlWnd->IsWindowMoving();
-        const bool dragActive = fwlWnd->IsWindowMoving();
+        const bool dragHovered = !inVR && ImGui::IsMouseHoveringRect(stripMin, stripMax) && !fwlWnd->IsWindowMoving();
+        const bool dragActive = !inVR && fwlWnd->IsWindowMoving();
 
         const ImVec4 textCol4 = ImGui::GetStyleColorVec4(ImGuiCol_Text);
         const bool isLightBg = (ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).x +
