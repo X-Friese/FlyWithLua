@@ -27,6 +27,12 @@ public:
     FlyWithLuaWindow(int width, int height, int decoration);
     virtual ~FlyWithLuaWindow() = default;
 
+    // Lifecycle & managed-chrome hooks (overridden by FWLLuiGeeWindow)
+    virtual bool isLuiGeeManaged() const { return false; }
+    virtual bool shouldDestroyWhenHidden() const { return !isCmdVisible; }
+    virtual void onFlightLoopTick() { processPendingPositionMode(); }
+    virtual void flushPrefs() {}
+
     // FloatingWindow interface overrides
     void setTitle(const char *title) override;
     void setPosition(int posx, int posy) override;
@@ -121,7 +127,10 @@ public:
     // Returns the FlyWithLuaWindow currently executing buildInterface(), or nullptr outside draw callbacks.
     static FlyWithLuaWindow* getCurrentBuildingWindow();
 
-private:
+protected:
+    FlyWithLuaWindow(const WindowGeometry& geom, int decoration, bool initialVisible);
+    void invokeBuildCallback();
+
     BuildCallback doBuild;
     ErrorHandler onError;
     CloseCallback onCloseCB;

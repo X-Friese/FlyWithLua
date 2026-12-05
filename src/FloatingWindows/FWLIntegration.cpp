@@ -16,6 +16,7 @@
 #include "FWLIntegration.h"
 #include "FloatingWindow.h"
 #include "FlyWithLuaWindow.h"
+#include "FWLLuiGeeWindow.h"
 #include "FWLDocWindow.h"
 #include "../FlyWithLuaImGui.h"
 #include "../FlyWithLua.h"
@@ -1016,6 +1017,7 @@ namespace {
 struct ActiveLuaChromeFrame {
     FlyWithLuaWindow* wnd = nullptr;
     bool showPopOut = true;
+    bool isNoOp = false;
     float padX = 8.0f;
     float topRowY = 8.0f;
 };
@@ -1039,15 +1041,21 @@ float GetActiveLuaChromeTopRightInset() {
 // Automatically hides Row 1 when popped out or in VR, and draws a top-right [Pop-In / Dock] button
 // in float_wnd_end_chrome_body() when popped out into an OS window.
 int LuaFloatingWindowBeginChromeBody(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
+    if (!wnd) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_begin_chrome_body");
         lua_pushboolean(L, false);
         return 1;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     if (!fwlWnd) {
         lua_pushboolean(L, false);
+        return 1;
+    }
+    if (fwlWnd->isLuiGeeManaged()) {
+        // LuiGee managed windows already render chrome automatically -- behave as a safe no-op!
+        gActiveLuaChromeStack.push_back(ActiveLuaChromeFrame{fwlWnd, false, true, 0.0f, 0.0f});
+        lua_pushboolean(L, true);
         return 1;
     }
 
@@ -1175,7 +1183,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
     // Keep content directly inside the host window (no nested BeginChild) so widgets like
     // ImGui::ShowImGeeDemoContent() see the full host window rect for edge-to-edge backdrops.
     const float bodyStartY = showDragBar ? (topBarY + barItemH + 6.0f) : ImGui::GetStyle().WindowPadding.y;
-    gActiveLuaChromeStack.push_back(ActiveLuaChromeFrame{fwlWnd, showPopOut, padX, bodyStartY});
+    gActiveLuaChromeStack.push_back(ActiveLuaChromeFrame{fwlWnd, showPopOut, false, padX, bodyStartY});
     ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
     lua_pushboolean(L, true);
     return 1;
@@ -1186,6 +1194,9 @@ int LuaFloatingWindowEndChromeBody(lua_State *L) {
     if (!gActiveLuaChromeStack.empty()) {
         const ActiveLuaChromeFrame frame = gActiveLuaChromeStack.back();
         gActiveLuaChromeStack.pop_back();
+        if (frame.isNoOp) {
+            return 0;
+        }
 
         // When popped out into a native OS window, Row 1 is hidden so draw a compact top-right
         // [Pop-In / Dock] vector button aligned with the first content row (e.g. Showcase top bar).
@@ -1446,6 +1457,7 @@ void initFloatingWindowSupport() {
     LoadImguiBindings();
 
     lua_register(L, "float_wnd_create", LuaCreateFloatingWindow);
+    lua_register(L, "create_floating_window", LuaCreateFloatingWindow);
     lua_register(L, "float_wnd_set_title", LuaSetFloatingWindowTitle);
     lua_register(L, "imgui_push_font", LuaImguiPushFont);
     lua_register(L, "imgui_pop_font", LuaImguiPopFont);
@@ -1500,6 +1512,9 @@ void initFloatingWindowSupport() {
     // Register modern ImGee / LuiGee extensions (Markdown, TimedTooltip, and Widgets)
     flywithlua::InitImGeeSupport(L);
 
+    // Register opinionated LuiGee managed window API (create_luigee_window / luigee_wnd_create / imgui.CreateWindow)
+    RegisterLuiGeeWindowAPI(L);
+
 	::sol::state_view lua(L);
     lua.set_function("float_wnd_set_imgui_builder", sol::overload(LuaSetCallbackByName<LuaSetImguiBuilder>,
                                                                   LuaSetCallbackByRef<LuaSetImguiBuilder>));
@@ -1515,6 +1530,7 @@ void initFloatingWindowSupport() {
 }
 
 void deinitFloatingWindowSupport() {
+    DeinitLuiGeeWindows(flywithlua::FWLLua);
     floatingWindows.clear();
     for (auto texId : textureIDs) {
         ImgWindow::DeleteTexture(texId);
@@ -1581,14 +1597,21 @@ void onFlightLoop() {
 #endif
     for (auto it = floatingWindows.begin(); it != floatingWindows.end(); ) {
         auto wnd = *it;
-        if (!wnd->getIsCmdVisible() && !wnd->isVisible()) {
+        auto fwlWnd = std::dynamic_pointer_cast<FlyWithLuaWindow>(wnd);
+        const bool destroyIfHidden = fwlWnd ? fwlWnd->shouldDestroyWhenHidden() : !wnd->getIsCmdVisible();
+        if (destroyIfHidden && !wnd->isVisible()) {
+            if (fwlWnd) {
+                fwlWnd->flushPrefs();
+            }
             wnd->reportClose();
             it = floatingWindows.erase(it);
         } else {
-            if (auto fwlWnd = std::dynamic_pointer_cast<FlyWithLuaWindow>(wnd)) {
-                fwlWnd->processPendingPositionMode();
+            if (fwlWnd) {
+                fwlWnd->onFlightLoopTick();
             }
-            wnd->moveFromOrToVR();
+            if (wnd->isVisible()) {
+                wnd->moveFromOrToVR();
+            }
             ++it;
         }
     }

@@ -32,8 +32,16 @@ FlyWithLuaWindow* FlyWithLuaWindow::getCurrentBuildingWindow() {
 }
 
 FlyWithLuaWindow::FlyWithLuaWindow(int width, int height, int decoration) :
-    ImgWindow(
+    FlyWithLuaWindow(
         GetDefaultFlyWithLuaGeometry(width, height, static_cast<XPLMWindowDecoration>(decoration)),
+        decoration,
+        true)
+{
+}
+
+FlyWithLuaWindow::FlyWithLuaWindow(const WindowGeometry& geom, int decoration, bool initialVisible) :
+    ImgWindow(
+        geom,
         static_cast<XPLMWindowDecoration>(decoration),
         xplm_WindowLayerFloatingWindows,
         flywithlua::imgui_mouse_cursors != 0),
@@ -46,10 +54,10 @@ FlyWithLuaWindow::FlyWithLuaWindow(int width, int height, int decoration) :
         ImGui::GetStyle().Colors[ImGuiCol_WindowBg].w = 1.0f;
     }
     SetWindowTitle("FlyWithLua");
-    SetVisible(true);
+    SetVisible(initialVisible);
 }
 
-void FlyWithLuaWindow::buildInterface() {
+void FlyWithLuaWindow::invokeBuildCallback() {
     if (stopped) {
         return;
     }
@@ -65,6 +73,10 @@ void FlyWithLuaWindow::buildInterface() {
         }
         stopped = true;
     }
+}
+
+void FlyWithLuaWindow::buildInterface() {
+    invokeBuildCallback();
 }
 
 ImGuiWindowFlags_ FlyWithLuaWindow::beforeBegin() {
