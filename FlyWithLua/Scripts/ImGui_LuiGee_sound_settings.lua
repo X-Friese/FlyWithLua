@@ -22,11 +22,8 @@ local dr_rep_wind = XPLMFindDataRef("simcoders/rep/settings/wind_volume")
 
 local mixer_flags = (imgui.KnobFlags and (imgui.KnobFlags.ValueBelow + imgui.KnobFlags.ShowTicks)) or 12
 
-local function draw_knob_cell(col_x, label, dr, default_val, tip, is_rep)
+local function draw_knob(label, dr, default_val, tip, is_rep)
     if not dr then return end
-    if col_x then
-        imgui.SetCursorPosX(col_x)
-    end
     local val  = is_rep and XPLMGetDatai(dr) or XPLMGetDataf(dr)
     local vmin = is_rep and 5.0 or 0.05
     local vmax = is_rep and 100.0 or 1.0
@@ -62,10 +59,10 @@ create_luigee_window({
             return
         end
 
-        local zoom     = (wnd and wnd.get_zoom and wnd:get_zoom()) or 1.0
-        local pad_x    = math.floor(14 * zoom + 0.5)
-        local pad_y    = math.floor(4 * zoom + 0.5)
-        local col_step = math.floor(72 * zoom + 0.5)
+        local zoom  = (wnd and wnd.get_zoom and wnd:get_zoom()) or 1.0
+        local pad_x = math.floor(12 * zoom + 0.5)
+        local pad_y = math.floor(4 * zoom + 0.5)
+        local col_w = math.floor(72 * zoom + 0.5)
 
         imgui.Dummy(0, pad_y)
         imgui.SetCursorPosX(pad_x)
@@ -76,42 +73,50 @@ create_luigee_window({
         end
         imgui.Spacing()
 
+        -- One PushItemWidth() aligns every stacked label, circular dial, and % readout dead-center!
+        if imgui.PushItemWidth then imgui.PushItemWidth(col_w) end
+
         -- Row 1: 4 channels
-        draw_knob_cell(pad_x + col_step * 0, "MSTR", dr_master, 0.85,
+        imgui.SetCursorPosX(pad_x)
+        draw_knob("MSTR", dr_master, 0.85,
             "**Master Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
         imgui.SameLine(0, 0)
-        draw_knob_cell(pad_x + col_step * 1, "ACFEXT", dr_exterior, 0.60,
+        draw_knob("ACFEXT", dr_exterior, 0.60,
             "**Aircraft Exterior Volume** -- Mute detent below 5%%; double-click resets to 60%%.")
         imgui.SameLine(0, 0)
-        draw_knob_cell(pad_x + col_step * 2, "ACFINT", dr_interior, 0.85,
+        draw_knob("ACFINT", dr_interior, 0.85,
             "**Aircraft Interior Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
         imgui.SameLine(0, 0)
-        draw_knob_cell(pad_x + col_step * 3, "PILOT", dr_pilot, 0.85,
+        draw_knob("PILOT", dr_pilot, 0.85,
             "**Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
 
         imgui.Spacing()
         imgui.Separator()
         imgui.Spacing()
 
-        -- Row 2: 4 channels (aligned dead-center beneath Row 1)
-        draw_knob_cell(pad_x + col_step * 0, "COPILOT", dr_copilot, 0.85,
+        -- Row 2: 4 channels (dead-center aligned beneath Row 1)
+        imgui.SetCursorPosX(pad_x)
+        draw_knob("COPILOT", dr_copilot, 0.85,
             "**Co-Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
         imgui.SameLine(0, 0)
-        draw_knob_cell(pad_x + col_step * 1, "RADIO", dr_radio, 0.85,
+        draw_knob("RADIO", dr_radio, 0.85,
             "**Radio Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
         imgui.SameLine(0, 0)
-        draw_knob_cell(pad_x + col_step * 2, "ENVIRO", dr_enviro, 0.85,
+        draw_knob("ENVIRO", dr_enviro, 0.85,
             "**Environment Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
         imgui.SameLine(0, 0)
-        draw_knob_cell(pad_x + col_step * 3, "UI", dr_ui, 0.85,
+        draw_knob("UI", dr_ui, 0.85,
             "**UI Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
 
         if dr_rep_wind then
             imgui.Spacing()
             imgui.Separator()
             imgui.Spacing()
-            draw_knob_cell(pad_x + col_step * 0, "REP", dr_rep_wind, 85.0,
+            imgui.SetCursorPosX(pad_x)
+            draw_knob("REP", dr_rep_wind, 85.0,
                 "**REP Wind Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.", true)
         end
+
+        if imgui.PopItemWidth then imgui.PopItemWidth() end
     end,
 })

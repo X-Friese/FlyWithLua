@@ -795,7 +795,7 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
 
     if (verticalPopover && mConfig.enableZoom) {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Zoom");
+        ImGui::TextUnformatted("Zoom");
         ImGui::SameLine(popColX);
         renderZoomSuite(true);
     }
@@ -803,7 +803,7 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
     if (mConfig.enableTheme) {
         if (verticalPopover) {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("Theme");
+            ImGui::TextUnformatted("Theme");
             ImGui::SameLine(popColX);
             ImGui::SetNextItemWidth(popCtrlW);
         } else {
@@ -825,7 +825,7 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
     if (mConfig.enableGlass) {
         if (verticalPopover) {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("Mode");
+            ImGui::TextUnformatted("Mode");
             ImGui::SameLine(popColX);
         } else if (mConfig.enableTheme) {
             ImGui::SameLine(0.0f, 10.0f);
@@ -856,7 +856,7 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover) {
 
         if (verticalPopover) {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("%s", liveGlass ? "Opacity" : "Tint");
+            ImGui::TextUnformatted(liveGlass ? "Opacity" : "Tint");
             ImGui::SameLine(popColX);
             ImGui::SetNextItemWidth(popCtrlW);
         } else {
@@ -1058,6 +1058,8 @@ void FWLLuiGeeWindow::buildInterface() {
     ImFont* bodyFont  = flywithlua::GetFontByName("Roboto-Regular-16");
 
     bool openGearPopup = false;
+    const bool gearPopupWasOpen = ImGui::IsPopupOpen("##LGAppearancePopup");
+    const bool isWindowMoving = IsWindowMoving();
     float popupAnchorY = ImGui::GetStyle().WindowPadding.y;
 
     // ------------------------------------------------------------------------
@@ -1092,7 +1094,7 @@ void FWLLuiGeeWindow::buildInterface() {
             ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.55f) : ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-            if (ImGui::ButtonLink("##LGGearBtn", ImVec2(gearW, barItemH))) {
+            if (ImGui::ButtonLink("##LGGearBtn", ImVec2(gearW, barItemH)) && !gearPopupWasOpen && !isWindowMoving) {
                 openGearPopup = true;
             }
             const bool gHov = ImGui::IsItemHovered();
@@ -1230,7 +1232,7 @@ void FWLLuiGeeWindow::buildInterface() {
             ImGui::PushStyleColor(ImGuiCol_Button, isLightBg ? ImVec4(0.76f, 0.78f, 0.82f, 0.65f) : ImVec4(0.32f, 0.34f, 0.38f, 0.45f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.88f));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-            if (ImGui::ButtonLink("##LGCompactGear", ImVec2(btnW, btnH))) {
+            if (ImGui::ButtonLink("##LGCompactGear", ImVec2(btnW, btnH)) && !gearPopupWasOpen && !isWindowMoving) {
                 openGearPopup = true;
             }
             const bool gHov = ImGui::IsItemHovered();
@@ -1263,20 +1265,39 @@ void FWLLuiGeeWindow::buildInterface() {
         ImGui::SetCursorPos(ImVec2(padX, stripY + btnH + 4.0f));
     }
 
-    // Compact Zoom & Appearance Popover (1.0x fixed, pinned to top-left below [Gear] so it
-    // stays 100% stationary at the exact same screen pixel across 75%..200% zoom!)
-    if (openGearPopup) {
+    // Compact Widget Configurator popover (1.0x fixed, pinned to top-left below [Gear] so it
+    // stays 100% stationary at the exact same screen pixel across 75%..200% zoom, always
+    // 100% opaque, never opens while dragging, and auto-closes on drag or window defocus!)
+    if (openGearPopup && !isWindowMoving) {
         ImGui::OpenPopup("##LGAppearancePopup");
     }
     ImGui::SetNextWindowPos(ImVec2(winPos.x + padX, winPos.y + popupAnchorY), ImGuiCond_Always);
+    ImVec4 popBg = ImGui::GetStyleColorVec4(ImGuiCol_PopupBg);
+    popBg.w = 1.0f;
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, popBg);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f, 6.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5.0f, 4.0f));
     if (ImGui::BeginPopup("##LGAppearancePopup")) {
-        renderAppearanceControls(true);
+        if (isWindowMoving || (!IsPoppedOut() && !IsWindowInFront())) {
+            ImGui::CloseCurrentPopup();
+        } else {
+            renderAppearanceControls(true);
+            ImGui::Spacing();
+            const float closeBtnW = 54.0f;
+            const float availW = ImGui::GetContentRegionAvail().x;
+            if (availW > closeBtnW) {
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + availW - closeBtnW);
+            }
+            if (ImGui::ButtonLink("Close##LGCloseCfg", ImVec2(closeBtnW, 0.0f))) {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::TimedTooltip::TextMD("Close Widget Configurator (`Esc` or click `[⚙]` again).");
+        }
         ImGui::EndPopup();
     }
     ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor();
     if (smallFont) ImGui::PopFont();
 
     // ------------------------------------------------------------------------
