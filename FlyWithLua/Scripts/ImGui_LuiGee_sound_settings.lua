@@ -49,7 +49,7 @@ create_luigee_window({
     title        = "LuiGee Sound Settings",
     chrome       = "widget",
     width        = 328,
-    height       = dr_rep_wind and 316 or 236,
+    height       = dr_rep_wind and 332 or 252,
     placement    = "center",
     resizable    = false,
     visible      = false,
@@ -64,7 +64,7 @@ create_luigee_window({
 
         local zoom     = (wnd and wnd.get_zoom and wnd:get_zoom()) or 1.0
         local pad_x    = math.floor(14 * zoom + 0.5)
-        local pad_y    = math.floor(5 * zoom + 0.5)
+        local pad_y    = math.floor(4 * zoom + 0.5)
         local col_step = math.floor(72 * zoom + 0.5)
 
         imgui.Dummy(0, pad_y)
@@ -74,7 +74,7 @@ create_luigee_window({
         else
             imgui.TextUnformatted("Wheel / Drag (Double-click resets):")
         end
-        imgui.Dummy(0, math.floor(3 * zoom + 0.5))
+        imgui.Spacing()
 
         -- Row 1: 4 channels
         draw_knob_cell(pad_x + col_step * 0, "MSTR", dr_master, 0.85,
@@ -89,9 +89,9 @@ create_luigee_window({
         draw_knob_cell(pad_x + col_step * 3, "PILOT", dr_pilot, 0.85,
             "**Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
 
-        imgui.Dummy(0, math.floor(2 * zoom + 0.5))
+        imgui.Spacing()
         imgui.Separator()
-        imgui.Dummy(0, math.floor(3 * zoom + 0.5))
+        imgui.Spacing()
 
         -- Row 2: 4 channels (aligned dead-center beneath Row 1)
         draw_knob_cell(pad_x + col_step * 0, "COPILOT", dr_copilot, 0.85,
@@ -107,9 +107,9 @@ create_luigee_window({
             "**UI Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.")
 
         if dr_rep_wind then
-            imgui.Dummy(0, math.floor(2 * zoom + 0.5))
+            imgui.Spacing()
             imgui.Separator()
-            imgui.Dummy(0, math.floor(3 * zoom + 0.5))
+            imgui.Spacing()
             draw_knob_cell(pad_x + col_step * 0, "REP", dr_rep_wind, 85.0,
                 "**REP Wind Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.", true)
         end
