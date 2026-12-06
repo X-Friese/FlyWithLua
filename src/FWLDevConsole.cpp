@@ -7,6 +7,7 @@
 #include "FWLWindowChrome.h"
 #include "ImgWindow.h"
 #include "contrib/imgee.h"
+#include "imgui_internal.h"
 
 #include <XPLMDataAccess.h>
 #include <XPLMDisplay.h>
@@ -919,6 +920,25 @@ protected:
 
         ImFont* smallFont = flywithlua::GetFontByName("Roboto-Regular-13");
 
+        // Single-click UX fix: while the lua> prompt (or Filter box) has keyboard focus,
+        // ImGui keeps ActiveId set until that InputText runs later in the frame -- forcing
+        // users to click TWICE on any button above it ([X], Reload, Clear, Copy, Zoom, etc.).
+        // If the user left-clicks outside the focused input rect, clear ActiveId up front so
+        // buttons above and beside the prompt fire immediately on the first click.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            const ImGuiID activeId = ImGui::GetActiveID();
+            const ImVec2 mp = ImGui::GetMousePos();
+            auto outsideRect = [&](const ImVec2& rMin, const ImVec2& rMax) {
+                return (rMax.x > rMin.x && rMax.y > rMin.y) &&
+                       (mp.x < rMin.x || mp.x > rMax.x || mp.y < rMin.y || mp.y > rMax.y);
+            };
+            if (activeId != 0 &&
+                ((activeId == mReplItemId && outsideRect(mLastReplRectMin, mLastReplRectMax)) ||
+                 (activeId == mSearchItemId && outsideRect(mLastSearchRectMin, mLastSearchRectMax)))) {
+                ImGui::ClearActiveID();
+            }
+        }
+
         // Keep unscaled chrome dimensions exact for ImgWindow::ScaleWindowGeometry (1-line vs 4-line prompt)
         SetUnscaledChrome(46, mMultilineRepl ? 243 : 187);
 
@@ -1302,6 +1322,9 @@ protected:
                 mSearchBuf,
                 sizeof(mSearchBuf),
                 filterW);
+            mSearchItemId = ImGui::GetItemID();
+            mLastSearchRectMin = ImGui::GetItemRectMin();
+            mLastSearchRectMax = ImGui::GetItemRectMax();
             ImGui::TimedTooltip::TextMD("**Filter Log Entries**\n\nType any substring to filter the visible log lines below (case-insensitive).");
 
             ImGui::SameLine(0.0f, clearTxtGap);
@@ -1715,8 +1738,12 @@ protected:
 
         const float promptBtnH = ImGui::GetFrameHeight();
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const float clusterGap = 2.0f;
+        const float clearReplW = 22.0f;
+        const float histBtnW = 22.0f;
+        const float promptClusterW = clusterGap + clearReplW + clusterGap + histBtnW + clusterGap + histBtnW;
         const float actionSlotW = mMultilineRepl ? 68.0f : (promptBtnH - 2.0f);
-        // Associate borderless (i) tightly with the input box (4px left gap) and give generous
+        // Associate [x] [Up] [Down] + borderless (i) tightly with the input box and give generous
         // breathing room (16px right gap) before the Multi toggle so Multi's pill reads unambiguously.
         const float gapBeforeAction = mMultilineRepl ? spacing : 4.0f;
         const float gapAfterAction = mMultilineRepl ? spacing : 16.0f;
@@ -1730,7 +1757,7 @@ protected:
         const float helpBtnWidth = 54.0f;
         const float inputWidth = std::max(
             140.0f,
-            ImGui::GetContentRegionAvail().x - gapBeforeAction - actionSlotW - gapAfterAction - multiToggleW - spacing - helpBtnWidth);
+            ImGui::GetContentRegionAvail().x - promptClusterW - gapBeforeAction - actionSlotW - gapAfterAction - multiToggleW - spacing - helpBtnWidth);
 
         bool submitted = false;
         ImVec2 replRectMin(0.0f, 0.0f);
@@ -1750,7 +1777,14 @@ protected:
                 mReplBuf,
                 sizeof(mReplBuf),
                 ImVec2(inputWidth, replBoxH),
-                ImGuiInputTextFlags_AllowTabInput);
+                ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackAlways,
+                &FWLDevConsoleWindow::ReplHistoryCallbackStub,
+                this);
+            mReplItemId = ImGui::GetItemID();
+            replRectMin = ImGui::GetItemRectMin();
+            replRectMax = ImGui::GetItemRectMax();
+            mLastReplRectMin = replRectMin;
+            mLastReplRectMax = replRectMax;
             if (ImGui::IsItemActive()) {
                 const ImGuiIO& io = ImGui::GetIO();
                 if ((io.KeyCtrl || io.KeySuper) &&
@@ -1764,11 +1798,14 @@ protected:
                 "##DevConReplInput",
                 mReplBuf,
                 sizeof(mReplBuf),
-                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory,
+                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackAlways,
                 &FWLDevConsoleWindow::ReplHistoryCallbackStub,
                 this);
+            mReplItemId = ImGui::GetItemID();
             replRectMin = ImGui::GetItemRectMin();
             replRectMax = ImGui::GetItemRectMax();
+            mLastReplRectMin = replRectMin;
+            mLastReplRectMax = replRectMax;
         }
         ImGui::PopStyleColor(2);
         if (replFont) {
@@ -1819,6 +1856,75 @@ protected:
             dl->AddText(ImGui::GetFont(), hfSize, ImVec2(curX, textY), hintCol, part2);
             dl->PopClipRect();
             if (hf) ImGui::PopFont();
+        }
+
+        // Inline prompt cluster immediately right of input box: [x] Clear + [Up] / [Down] History
+        // Works on a single click even while the prompt has focus, and keeps focus in the prompt!
+        ImGui::SameLine(0.0f, clusterGap);
+        const bool hasReplText = (mReplBuf[0] != '\0' || mHistoryPos != -1);
+        if (flywithlua::DrawClearFilterButton(
+                "##ClearDevConRepl",
+                hasReplText,
+                clearReplW,
+                promptBtnH,
+                "**Clear Prompt Input**\n\nClears the current input line and resets back to a fresh prompt (saved command history is preserved).",
+                "**Clear Prompt Input**  <pill bg=#555B66 fg=#F0F2F5>EMPTY</pill>\n\nThe prompt is already empty.")) {
+            mReplBuf[0] = '\0';
+            mHistoryPos = -1;
+            mRefocusRepl = true;
+            mMoveCursorToEnd = true;
+        }
+
+        auto drawHistoryArrowBtn = [&](const char* id, const char* iconName, bool canStep, const char* activeTip, const char* idleTip) -> bool {
+            const bool isDisabled = !canStep;
+            bool clicked = false;
+            if (isDisabled) {
+                ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.42f);
+                ImGui::Button(id, ImVec2(histBtnW, promptBtnH));
+                ImGui::PopStyleVar();
+            } else {
+                clicked = ImGui::ButtonLink(id, ImVec2(histBtnW, promptBtnH));
+            }
+            const ImVec2 bMin = ImGui::GetItemRectMin();
+            const ImVec2 bMax = ImGui::GetItemRectMax();
+            const bool hov = ImGui::IsItemHovered();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float iconSz = std::max(10.0f, std::floor(std::min(histBtnW, promptBtnH) * 0.50f));
+            const float ix = std::floor(0.5f * (bMin.x + bMax.x - iconSz) + 0.5f);
+            const float iy = std::floor(0.5f * (bMin.y + bMax.y - iconSz) + 0.5f);
+            ImVec4 txtCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+            if (isDisabled) {
+                txtCol.w *= 0.45f;
+            } else if (!hov) {
+                txtCol.w *= 0.88f;
+            }
+            ImGui::DrawVectorIcon(dl, ImVec2(ix, iy), iconSz, ImGui::ColorConvertFloat4ToU32(txtCol), iconName);
+            ImGui::TimedTooltip::TextMD("%s", isDisabled ? idleTip : activeTip);
+            return clicked;
+        };
+
+        ImGui::SameLine(0.0f, clusterGap);
+        const bool canStepOlder = !mHistory.empty() && mHistoryPos != 0;
+        if (drawHistoryArrowBtn(
+                "##DevConHistUp",
+                "arrow-up",
+                canStepOlder,
+                "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)\n\nRecalls the previous command from persistent history (keeps cursor in the prompt).",
+                mHistory.empty()
+                    ? "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)  <pill bg=#555B66 fg=#F0F2F5>EMPTY</pill>\n\nNo saved commands in history yet."
+                    : "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)  <pill bg=#555B66 fg=#F0F2F5>OLDEST</pill>\n\nAlready at the oldest entry in command history.")) {
+            StepHistory(-1);
+        }
+
+        ImGui::SameLine(0.0f, clusterGap);
+        const bool canStepNewer = (mHistoryPos != -1);
+        if (drawHistoryArrowBtn(
+                "##DevConHistDown",
+                "arrow-down",
+                canStepNewer,
+                "**Next Command** (<kbd>\xE2\x86\x93</kbd>)\n\nSteps forward to a newer command in history (or returns to a fresh empty prompt).",
+                "**Next Command** (<kbd>\xE2\x86\x93</kbd>)  <pill bg=#555B66 fg=#F0F2F5>NEWEST</pill>\n\nAlready at the newest prompt line.")) {
+            StepHistory(+1);
         }
 
         ImGui::SameLine(0.0f, gapBeforeAction);
@@ -1938,12 +2044,52 @@ protected:
     }
 
 private:
+    void StepHistory(int delta) {
+        if (mHistory.empty()) {
+            return;
+        }
+        const int prevPos = mHistoryPos;
+        if (delta < 0) {
+            if (mHistoryPos == -1) {
+                mHistoryPos = static_cast<int>(mHistory.size()) - 1;
+            } else if (mHistoryPos > 0) {
+                --mHistoryPos;
+            }
+        } else if (delta > 0) {
+            if (mHistoryPos != -1) {
+                if (++mHistoryPos >= static_cast<int>(mHistory.size())) {
+                    mHistoryPos = -1;
+                }
+            }
+        }
+        if (prevPos != mHistoryPos) {
+            if (mHistoryPos >= 0) {
+                const std::string& raw = mHistory[static_cast<size_t>(mHistoryPos)];
+                const std::string text = mMultilineRepl ? raw : CollapseNewlinesToSpaces(raw);
+                std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", text.c_str());
+            } else {
+                mReplBuf[0] = '\0';
+            }
+            mRefocusRepl = true;
+            mMoveCursorToEnd = true;
+        }
+    }
+
     static int ReplHistoryCallbackStub(ImGuiInputTextCallbackData* data) {
         auto* self = static_cast<FWLDevConsoleWindow*>(data->UserData);
         return self ? self->HandleReplHistory(data) : 0;
     }
 
     int HandleReplHistory(ImGuiInputTextCallbackData* data) {
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways) {
+            if (mMoveCursorToEnd) {
+                data->CursorPos = data->BufTextLen;
+                data->SelectionStart = data->BufTextLen;
+                data->SelectionEnd = data->BufTextLen;
+                mMoveCursorToEnd = false;
+            }
+            return 0;
+        }
         if (data->EventFlag != ImGuiInputTextFlags_CallbackHistory || mHistory.empty()) {
             return 0;
         }
@@ -1984,6 +2130,13 @@ private:
     bool mMultilineRepl = false;
     bool mCopyTimestamps = false;
     bool mRefocusRepl = false;
+    bool mMoveCursorToEnd = false;
+    ImGuiID mReplItemId = 0;
+    ImVec2 mLastReplRectMin = ImVec2(0.0f, 0.0f);
+    ImVec2 mLastReplRectMax = ImVec2(0.0f, 0.0f);
+    ImGuiID mSearchItemId = 0;
+    ImVec2 mLastSearchRectMin = ImVec2(0.0f, 0.0f);
+    ImVec2 mLastSearchRectMax = ImVec2(0.0f, 0.0f);
     uint64_t mLastSeenGen = 0;
     float mCopiedToastTimer = 0.0f;
     int mSelStart = -1;
