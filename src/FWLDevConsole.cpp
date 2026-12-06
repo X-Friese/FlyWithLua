@@ -893,7 +893,7 @@ public:
         flywithlua::DisableImGuiIniPersistence();
         SetWindowResizingLimits(kMinConsoleWidth, 320, 2400, 1600);
         SetUnscaledChrome(46, 187);
-        SetCaptureKeyboardOnMouseFocus(true);
+        SetCaptureKeyboardOnMouseFocus(!IsInVR());
         auto loadBoolPref = [](const char* key, bool& dst) {
             std::string val = flywithlua::ChromeDetail::ReadPrefFromIni(key);
             if (!val.empty()) {
@@ -947,7 +947,9 @@ protected:
     }
 
     void buildInterface() override {
-        mVrWheelLatch.BeginFrame(IsInVR());
+        const bool inVRTop = IsInVR();
+        SetCaptureKeyboardOnMouseFocus(!inVRTop);
+        mVrWheelLatch.BeginFrame(inVRTop);
 
         ImFont* bodyFont = flywithlua::GetFontByName("Roboto-Regular-16");
         if (!bodyFont) bodyFont = flywithlua::GetFontByName("Roboto-Regular");
