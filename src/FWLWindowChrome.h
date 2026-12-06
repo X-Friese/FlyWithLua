@@ -568,9 +568,90 @@ inline bool BeginWindowChromeBody(
             }
         };
 
+        auto drawZoomBlock = [&]() {
+            if (!cfg.showZoom) {
+                return;
+            }
+            const float btnSz = ImGui::GetFrameHeight();
+            const float sliderW = 78.0f;
+            int zoomPct = static_cast<int>(std::lround(state.contentZoom * 100.0f));
+            int newZoomPct = zoomPct;
+
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Zoom:");
+            ImGui::SameLine(0.0f, 5.0f);
+
+            // Throttle ImGui's default 20Hz ButtonRepeat down to ~50% (~10Hz / 0.10s cadence)
+            // so holding '-' or '+' stays controllable and never rockets into the clamps.
+            constexpr double kZoomRepeatMinIntervalSec = 0.095;
+            const double nowSec = ImGui::GetTime();
+
+            ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+            if (ImGui::ButtonLink("-##ZoomDec", ImVec2(btnSz, btnSz))) {
+                if (ImGui::IsItemActivated() || (nowSec - state.lastZoomStepTime) >= kZoomRepeatMinIntervalSec) {
+                    newZoomPct = std::max(75, zoomPct - 5);
+                    state.lastZoomStepTime = nowSec;
+                }
+            }
+            ImGui::PopItemFlag();
+            ImGui::TimedTooltip::TextMD("Decrease content text size (click or hold to repeat).");
+
+            ImGui::SameLine(0.0f, 3.0f);
+            ImGui::SetNextItemWidth(sliderW);
+            ImGui::MouseWheelSlider("##ChromeZoom", &newZoomPct, 75, 200, "%d%%", 0, 5.0f);
+            const bool zoomSliderActive = ImGui::IsItemActive();
+            ImGui::TimedTooltip::TextMD("**Content Zoom (`75%%-200%%`)**\n\nScales the inner content area (and resizes the window proportionally around it) while keeping chrome crisp at `100%%`. Saved automatically.");
+
+            ImGui::SameLine(0.0f, 3.0f);
+            ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+            if (ImGui::ButtonLink("+##ZoomInc", ImVec2(btnSz, btnSz))) {
+                if (ImGui::IsItemActivated() || (nowSec - state.lastZoomStepTime) >= kZoomRepeatMinIntervalSec) {
+                    newZoomPct = std::min(200, zoomPct + 5);
+                    state.lastZoomStepTime = nowSec;
+                }
+            }
+            ImGui::PopItemFlag();
+            ImGui::TimedTooltip::TextMD("Increase content text size (click or hold to repeat).");
+
+            ImGui::SameLine(0.0f, 3.0f);
+            const bool zoomModified = (zoomPct != 100);
+            const bool isRestoreMode = (!zoomModified && state.hasPriorZoom);
+            if (ImGui::ResetButton("##ZoomRst", zoomModified || isRestoreMode, btnSz, false, nullptr, isRestoreMode)) {
+                if (zoomModified) {
+                    state.priorNonDefaultZoom = state.contentZoom;
+                    state.hasPriorZoom = true;
+                    newZoomPct = 100;
+                } else if (state.hasPriorZoom) {
+                    newZoomPct = static_cast<int>(std::lround(state.priorNonDefaultZoom * 100.0f));
+                }
+            }
+            ImGui::TimedTooltip::TextMD(
+                isRestoreMode
+                    ? "**Restore Previous Zoom**\n\nReturn to your previous custom zoom level."
+                    : "**Reset Zoom to `100%%`**\n\nClick once to reset to `100%%`; click again to restore your previous zoom.");
+
+            if (newZoomPct != zoomPct) {
+                const float newZoom = static_cast<float>(newZoomPct) / 100.0f;
+                if (newZoomPct != 100) {
+                    state.priorNonDefaultZoom = newZoom;
+                    state.hasPriorZoom = true;
+                }
+                state.contentZoom = newZoom;
+                flywithlua::scu::UpdatePrefInIniFile(
+                    std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
+            }
+
+            // Defer proportional window resize until slider drag/click releases
+            // (wheel notches and -/+/Reset buttons resize immediately with 0.0px drift at top-left).
+            if (!zoomSliderActive && cfg.scaleWindowOnZoom &&
+                std::fabs(state.contentZoom - state.committedWindowZoom) > 0.001f) {
+                wnd.ScaleWindowGeometry(state.committedWindowZoom, state.contentZoom);
+                state.committedWindowZoom = state.contentZoom;
+            }
+        };
+
         // --------------------------------------------------------------------
-        // ROW 2: Bold Title + inline status (classic) OR promoted Subtitle (compact experiment)
-        //        | Content Zoom (right)
+        // ROW 2 (Classic): Bold Title + inline status + inline action toggles / subtitle
         // --------------------------------------------------------------------
         if (!titleMovedToBar) {
             ImFont* titleFont = flywithlua::GetFontByName("Roboto-Bold-20");
@@ -583,196 +664,51 @@ inline bool BeginWindowChromeBody(
                 ImGui::SameLine(0.0f, 10.0f);
                 drawTitleSuffix();
             }
-        } else {
-            if (smallFont) ImGui::PushFont(smallFont);
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
-            ImGui::AlignTextToFramePadding();
-            if (hasSubtitle) {
-                ImGui::TextDisabled("%s", cfg.subtitle);
-            }
-            if (drawTitleSuffix) {
-                if (hasSubtitle) ImGui::SameLine(0.0f, 8.0f);
-                drawTitleSuffix();
-            }
-            if (hasAfterSub) {
-                if (hasSubtitle || drawTitleSuffix) {
-                    ImGui::SameLine(0.0f, 8.0f);
-                    ImGui::TextDisabled("|");
-                    ImGui::SameLine(0.0f, 8.0f);
+
+            // Place action toggles (e.g. Auto-open on error | Macros) or concise subtitle on Row 2
+            // so Row 3 stays dedicated to the canonical Left-Zoom | Right-Glass control bar.
+            if (hasAfterSub || hasSubtitle) {
+                if (smallFont) ImGui::PushFont(smallFont);
+                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+                ImGui::SameLine(0.0f, 12.0f);
+                ImGui::AlignTextToFramePadding();
+                if (hasAfterSub) {
+                    drawRow3AfterSubtitle();
+                } else if (hasSubtitle) {
+                    ImGui::TextDisabled("%s", cfg.subtitle);
                 }
-                drawRow3AfterSubtitle();
+                ImGui::PopStyleVar();
+                if (smallFont) ImGui::PopFont();
             }
-            ImGui::PopStyleVar();
-            if (smallFont) ImGui::PopFont();
         }
 
-        // Right-aligned Zoom suite (+ optional inline Glass when compact & wide) + Dock button (when popped out)
+        // --------------------------------------------------------------------
+        // CONTROL BAR (Row 3 in Classic, Row 2 in Bar-Title mode):
+        //   LEFT:  Zoom: [-] [100%] [+] [Reset]  (0.0px drift under TopLeft anchor!)
+        //   RIGHT: Glass [Opacity] (+ [Pop-In] when popped out)
+        // --------------------------------------------------------------------
         const bool showDock = (cfg.showPopOut && wnd.IsPoppedOut());
-        if (cfg.showZoom || showDock || (titleMovedToBar && showGlassControls)) {
+        if (cfg.showZoom || showGlassControls || showDock) {
             if (smallFont) ImGui::PushFont(smallFont);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
 
             const float btnSz = ImGui::GetFrameHeight();
-            const float lblW = cfg.showZoom ? ImGui::CalcTextSize("Zoom:").x : 0.0f;
-            const float sliderW = 78.0f;
-            const float zoomBlockW = cfg.showZoom
-                                         ? (lblW + 5.0f + btnSz + 3.0f + sliderW + 3.0f + btnSz + 3.0f + btnSz)
-                                         : 0.0f;
-            const float dockBlockW = showDock ? (btnSz + 4.0f) : 0.0f;
-            const float glassLabelW = ImGui::CalcTextSize("Glass").x + btnSz + 6.0f;
-            const float glassBlockW = showGlassControls ? (glassLabelW + (state.transparentHud ? (6.0f + 74.0f) : 0.0f)) : 0.0f;
-
-            const bool hasLeftRow2 = (!titleMovedToBar) || hasSubtitle || static_cast<bool>(drawTitleSuffix) || hasAfterSub;
-            const float leftEndX = hasLeftRow2 ? (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x) : 0.0f;
-            const float zoomDockW = zoomBlockW + dockBlockW + (cfg.showZoom && showDock ? 6.0f : 0.0f);
-            const bool fitGlassInline =
-                titleMovedToBar && showGlassControls &&
-                ((ImGui::GetWindowContentRegionMax().x - zoomDockW - glassBlockW - 12.0f) > (leftEndX + 12.0f));
-
-            const float totalRightW = zoomDockW + (fitGlassInline ? (glassBlockW + (zoomDockW > 0.0f ? 12.0f : 0.0f)) : 0.0f);
-            float rx = ImGui::GetWindowContentRegionMax().x - totalRightW;
-            if (hasLeftRow2) {
-                if (rx > leftEndX + 10.0f) {
-                    ImGui::SameLine(rx);
-                } else {
-                    ImGui::SameLine();
-                }
-            } else if (rx > 0.0f) {
-                ImGui::SetCursorPosX(rx);
-            }
-
-            if (fitGlassInline) {
-                drawGlassBlock();
-                glassDrawnInline = true;
-                if (cfg.showZoom || showDock) {
-                    ImGui::SameLine(0.0f, 12.0f);
-                }
-            }
-
             if (cfg.showZoom) {
-                int zoomPct = static_cast<int>(std::lround(state.contentZoom * 100.0f));
-                int newZoomPct = zoomPct;
-
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted("Zoom:");
-                ImGui::SameLine(0.0f, 5.0f);
-
-                // Throttle ImGui's default 20Hz ButtonRepeat down to ~50% (~10Hz / 0.10s cadence)
-                // so holding '-' or '+' stays controllable and never rockets into the clamps.
-                constexpr double kZoomRepeatMinIntervalSec = 0.095;
-                const double nowSec = ImGui::GetTime();
-
-                ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
-                if (ImGui::ButtonLink("-##ZoomDec", ImVec2(btnSz, btnSz))) {
-                    if (ImGui::IsItemActivated() || (nowSec - state.lastZoomStepTime) >= kZoomRepeatMinIntervalSec) {
-                        newZoomPct = std::max(75, zoomPct - 5);
-                        state.lastZoomStepTime = nowSec;
-                    }
-                }
-                ImGui::PopItemFlag();
-                ImGui::TimedTooltip::TextMD("Decrease content text size (click or hold to repeat).");
-
-                ImGui::SameLine(0.0f, 3.0f);
-                ImGui::SetNextItemWidth(sliderW);
-                ImGui::MouseWheelSlider("##ChromeZoom", &newZoomPct, 75, 200, "%d%%", 0, 5.0f);
-                const bool zoomSliderActive = ImGui::IsItemActive();
-                ImGui::TimedTooltip::TextMD("**Content Zoom (`75%%-200%%`)**\n\nScales the inner content area (and resizes the window proportionally around it) while keeping chrome crisp at `100%%`. Saved automatically.");
-
-                ImGui::SameLine(0.0f, 3.0f);
-                ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
-                if (ImGui::ButtonLink("+##ZoomInc", ImVec2(btnSz, btnSz))) {
-                    if (ImGui::IsItemActivated() || (nowSec - state.lastZoomStepTime) >= kZoomRepeatMinIntervalSec) {
-                        newZoomPct = std::min(200, zoomPct + 5);
-                        state.lastZoomStepTime = nowSec;
-                    }
-                }
-                ImGui::PopItemFlag();
-                ImGui::TimedTooltip::TextMD("Increase content text size (click or hold to repeat).");
-
-                ImGui::SameLine(0.0f, 3.0f);
-                const bool zoomModified = (zoomPct != 100);
-                const bool isRestoreMode = (!zoomModified && state.hasPriorZoom);
-                if (ImGui::ResetButton("##ZoomRst", zoomModified || isRestoreMode, btnSz, false, nullptr, isRestoreMode)) {
-                    if (zoomModified) {
-                        state.priorNonDefaultZoom = state.contentZoom;
-                        state.hasPriorZoom = true;
-                        newZoomPct = 100;
-                    } else if (state.hasPriorZoom) {
-                        newZoomPct = static_cast<int>(std::lround(state.priorNonDefaultZoom * 100.0f));
-                    }
-                }
-                ImGui::TimedTooltip::TextMD(
-                    isRestoreMode
-                        ? "**Restore Previous Zoom**\n\nReturn to your previous custom zoom level."
-                        : "**Reset Zoom to `100%%`**\n\nClick once to reset to `100%%`; click again to restore your previous zoom.");
-
-                if (newZoomPct != zoomPct) {
-                    const float newZoom = static_cast<float>(newZoomPct) / 100.0f;
-                    if (newZoomPct != 100) {
-                        state.priorNonDefaultZoom = newZoom;
-                        state.hasPriorZoom = true;
-                    }
-                    state.contentZoom = newZoom;
-                    flywithlua::scu::UpdatePrefInIniFile(
-                        std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
-                }
-
-                // Defer proportional window resize until slider drag/click releases so widening
-                // the window never shifts the right-aligned slider out from under a held mouse button
-                // (wheel notches and -/+/Reset buttons have zoomSliderActive == false and resize immediately).
-                if (!zoomSliderActive && cfg.scaleWindowOnZoom &&
-                    std::fabs(state.contentZoom - state.committedWindowZoom) > 0.001f) {
-                    wnd.ScaleWindowGeometry(state.committedWindowZoom, state.contentZoom);
-                    state.committedWindowZoom = state.contentZoom;
-                }
+                drawZoomBlock();
             }
 
-            if (showDock) {
-                if (cfg.showZoom) ImGui::SameLine(0.0f, 6.0f);
-                if (ImGui::ButtonLink("##ChromeDock", ImVec2(btnSz + 4.0f, btnSz))) {
-                    state.pendingPositionMode = xplm_WindowPositionFree;
-                }
-                DrawPopOutGlyph(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                                ImGui::IsItemHovered() ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 225, 232, 220),
-                                true);
-                ImGui::TimedTooltip::TextMD("**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
-            }
-
-            ImGui::PopStyleVar();
-            if (smallFont) ImGui::PopFont();
-        }
-
-        // --------------------------------------------------------------------
-        // ROW 3: Subtitle + "| toggle" (classic) | Glass HUD & Opacity (right)
-        // --------------------------------------------------------------------
-        const bool needRow3Sub = (!titleMovedToBar && (hasSubtitle || hasAfterSub));
-        const bool needRow3Glass = (showGlassControls && !glassDrawnInline);
-        if (needRow3Sub || needRow3Glass) {
-            if (smallFont) ImGui::PushFont(smallFont);
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
-
-            if (needRow3Sub) {
-                ImGui::AlignTextToFramePadding();
-                if (hasSubtitle) {
-                    ImGui::TextDisabled("%s", cfg.subtitle);
-                }
-                if (hasAfterSub) {
-                    if (hasSubtitle) {
-                        ImGui::SameLine(0.0f, 8.0f);
-                        ImGui::TextDisabled("|");
-                        ImGui::SameLine(0.0f, 8.0f);
-                    }
-                    drawRow3AfterSubtitle();
-                }
-            }
-            if (needRow3Glass) {
-                const float glassLabelW = ImGui::CalcTextSize("Glass").x + ImGui::GetFrameHeight() + 6.0f;
-                const float glassBlockW = glassLabelW + (state.transparentHud ? (6.0f + 74.0f) : 0.0f);
-                const float leftEndX = needRow3Sub
+            if (showGlassControls || showDock) {
+                const float glassLabelW = ImGui::CalcTextSize("Glass").x + btnSz + 6.0f;
+                const float glassBlockW = showGlassControls
+                                              ? (glassLabelW + (state.transparentHud ? (6.0f + 74.0f) : 0.0f))
+                                              : 0.0f;
+                const float dockBlockW = showDock ? (btnSz + 4.0f) : 0.0f;
+                const float totalRightW = glassBlockW + dockBlockW + ((showGlassControls && showDock) ? 6.0f : 0.0f);
+                const float leftEndX = cfg.showZoom
                                            ? (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x)
                                            : 0.0f;
-                float rx = ImGui::GetWindowContentRegionMax().x - glassBlockW;
-                if (needRow3Sub) {
+                float rx = ImGui::GetWindowContentRegionMax().x - totalRightW;
+                if (cfg.showZoom) {
                     if (rx > leftEndX + 10.0f) {
                         ImGui::SameLine(rx);
                     } else {
@@ -782,12 +718,26 @@ inline bool BeginWindowChromeBody(
                     ImGui::SetCursorPosX(rx);
                 }
 
-                drawGlassBlock();
+                if (showGlassControls) {
+                    drawGlassBlock();
+                    glassDrawnInline = true;
+                }
+                if (showDock) {
+                    if (showGlassControls) ImGui::SameLine(0.0f, 6.0f);
+                    if (ImGui::ButtonLink("##ChromeDock", ImVec2(btnSz + 4.0f, btnSz))) {
+                        state.pendingPositionMode = xplm_WindowPositionFree;
+                    }
+                    DrawPopOutGlyph(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                    ImGui::IsItemHovered() ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 225, 232, 220),
+                                    true);
+                    ImGui::TimedTooltip::TextMD("**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
+                }
             }
 
             ImGui::PopStyleVar();
             if (smallFont) ImGui::PopFont();
         }
+        (void)glassDrawnInline;
 
         ImGui::Separator();
     }
