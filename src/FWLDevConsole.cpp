@@ -888,7 +888,10 @@ public:
     }
 
     void FocusPromptOnNextFrame() {
-        mRefocusRepl = true;
+        // Never auto-capture keyboard focus in VR (avoids popping up X-Plane's giant VR keyboard)
+        if (!IsInVR()) {
+            mRefocusRepl = true;
+        }
     }
 
 protected:
@@ -1736,17 +1739,20 @@ protected:
         }
         ImGui::SameLine();
 
+        const bool inVR = IsInVR();
+        const bool showHistArrows = inVR;
+        const bool showRunBtn = mMultilineRepl || inVR;
         const float promptBtnH = ImGui::GetFrameHeight();
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
         const float clusterGap = 2.0f;
         const float clearReplW = 22.0f;
         const float histBtnW = 22.0f;
-        const float promptClusterW = clusterGap + clearReplW + clusterGap + histBtnW + clusterGap + histBtnW;
-        const float actionSlotW = mMultilineRepl ? 68.0f : (promptBtnH - 2.0f);
-        // Associate [x] [Up] [Down] + borderless (i) tightly with the input box and give generous
-        // breathing room (16px right gap) before the Multi toggle so Multi's pill reads unambiguously.
-        const float gapBeforeAction = mMultilineRepl ? spacing : 4.0f;
-        const float gapAfterAction = mMultilineRepl ? spacing : 16.0f;
+        const float promptClusterW = clusterGap + clearReplW + (showHistArrows ? (2.0f * (clusterGap + histBtnW)) : 0.0f);
+        const float actionSlotW = showRunBtn ? 68.0f : (promptBtnH - 2.0f);
+        // Associate [x] (+ VR [Up]/[Down] or borderless (i)) tightly with the input box and give generous
+        // breathing room (16px right gap) before the Multi toggle in 2D 1-line mode.
+        const float gapBeforeAction = showRunBtn ? spacing : 4.0f;
+        const float gapAfterAction = showRunBtn ? spacing : 16.0f;
         const float fontSzBody = ImGui::GetFontSize();
         const float togScaleBody = (ImGui::ToggleButtonDetail::GetToggleConfig().scale > 0.0f)
                                        ? ImGui::ToggleButtonDetail::GetToggleConfig().scale
@@ -1768,7 +1774,9 @@ protected:
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.60f, 0.66f, 0.76f, 0.85f));
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.14f, 0.17f, 0.22f, 0.94f));
         if (mRefocusRepl) {
-            ImGui::SetKeyboardFocusHere();
+            if (!inVR) {
+                ImGui::SetKeyboardFocusHere();
+            }
             mRefocusRepl = false;
         }
         if (mMultilineRepl) {
@@ -1858,8 +1866,10 @@ protected:
             if (hf) ImGui::PopFont();
         }
 
-        // Inline prompt cluster immediately right of input box: [x] Clear + [Up] / [Down] History
-        // Works on a single click even while the prompt has focus, and keeps focus in the prompt!
+        // Inline prompt cluster immediately right of input box:
+        // - Always show [x] Clear (matches Filter [x] above; preserves history).
+        // - In VR only, also show [Up] / [Down] history buttons (never reclaiming keyboard focus
+        //   so X-Plane's giant VR keyboard doesn't pop up during wand-driven history recall).
         ImGui::SameLine(0.0f, clusterGap);
         const bool hasReplText = (mReplBuf[0] != '\0' || mHistoryPos != -1);
         if (flywithlua::DrawClearFilterButton(
@@ -1871,65 +1881,69 @@ protected:
                 "**Clear Prompt Input**  <pill bg=#555B66 fg=#F0F2F5>EMPTY</pill>\n\nThe prompt is already empty.")) {
             mReplBuf[0] = '\0';
             mHistoryPos = -1;
-            mRefocusRepl = true;
-            mMoveCursorToEnd = true;
+            if (!inVR) {
+                mRefocusRepl = true;
+                mMoveCursorToEnd = true;
+            }
         }
 
-        auto drawHistoryArrowBtn = [&](const char* id, const char* iconName, bool canStep, const char* activeTip, const char* idleTip) -> bool {
-            const bool isDisabled = !canStep;
-            bool clicked = false;
-            if (isDisabled) {
-                ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.42f);
-                ImGui::Button(id, ImVec2(histBtnW, promptBtnH));
-                ImGui::PopStyleVar();
-            } else {
-                clicked = ImGui::ButtonLink(id, ImVec2(histBtnW, promptBtnH));
-            }
-            const ImVec2 bMin = ImGui::GetItemRectMin();
-            const ImVec2 bMax = ImGui::GetItemRectMax();
-            const bool hov = ImGui::IsItemHovered();
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            const float iconSz = std::max(10.0f, std::floor(std::min(histBtnW, promptBtnH) * 0.50f));
-            const float ix = std::floor(0.5f * (bMin.x + bMax.x - iconSz) + 0.5f);
-            const float iy = std::floor(0.5f * (bMin.y + bMax.y - iconSz) + 0.5f);
-            ImVec4 txtCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-            if (isDisabled) {
-                txtCol.w *= 0.45f;
-            } else if (!hov) {
-                txtCol.w *= 0.88f;
-            }
-            ImGui::DrawVectorIcon(dl, ImVec2(ix, iy), iconSz, ImGui::ColorConvertFloat4ToU32(txtCol), iconName);
-            ImGui::TimedTooltip::TextMD("%s", isDisabled ? idleTip : activeTip);
-            return clicked;
-        };
+        if (showHistArrows) {
+            auto drawHistoryArrowBtn = [&](const char* id, const char* iconName, bool canStep, const char* activeTip, const char* idleTip) -> bool {
+                const bool isDisabled = !canStep;
+                bool clicked = false;
+                if (isDisabled) {
+                    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.42f);
+                    ImGui::Button(id, ImVec2(histBtnW, promptBtnH));
+                    ImGui::PopStyleVar();
+                } else {
+                    clicked = ImGui::ButtonLink(id, ImVec2(histBtnW, promptBtnH));
+                }
+                const ImVec2 bMin = ImGui::GetItemRectMin();
+                const ImVec2 bMax = ImGui::GetItemRectMax();
+                const bool hov = ImGui::IsItemHovered();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float iconSz = std::max(10.0f, std::floor(std::min(histBtnW, promptBtnH) * 0.50f));
+                const float ix = std::floor(0.5f * (bMin.x + bMax.x - iconSz) + 0.5f);
+                const float iy = std::floor(0.5f * (bMin.y + bMax.y - iconSz) + 0.5f);
+                ImVec4 txtCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+                if (isDisabled) {
+                    txtCol.w *= 0.45f;
+                } else if (!hov) {
+                    txtCol.w *= 0.88f;
+                }
+                ImGui::DrawVectorIcon(dl, ImVec2(ix, iy), iconSz, ImGui::ColorConvertFloat4ToU32(txtCol), iconName);
+                ImGui::TimedTooltip::TextMD("%s", isDisabled ? idleTip : activeTip);
+                return clicked;
+            };
 
-        ImGui::SameLine(0.0f, clusterGap);
-        const bool canStepOlder = !mHistory.empty() && mHistoryPos != 0;
-        if (drawHistoryArrowBtn(
-                "##DevConHistUp",
-                "arrow-up",
-                canStepOlder,
-                "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)\n\nRecalls the previous command from persistent history (keeps cursor in the prompt).",
-                mHistory.empty()
-                    ? "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)  <pill bg=#555B66 fg=#F0F2F5>EMPTY</pill>\n\nNo saved commands in history yet."
-                    : "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)  <pill bg=#555B66 fg=#F0F2F5>OLDEST</pill>\n\nAlready at the oldest entry in command history.")) {
-            StepHistory(-1);
-        }
+            ImGui::SameLine(0.0f, clusterGap);
+            const bool canStepOlder = !mHistory.empty() && mHistoryPos != 0;
+            if (drawHistoryArrowBtn(
+                    "##DevConHistUp",
+                    "arrow-up",
+                    canStepOlder,
+                    "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)\n\nRecalls the previous command from persistent history without opening the VR keyboard.",
+                    mHistory.empty()
+                        ? "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)  <pill bg=#555B66 fg=#F0F2F5>EMPTY</pill>\n\nNo saved commands in history yet."
+                        : "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)  <pill bg=#555B66 fg=#F0F2F5>OLDEST</pill>\n\nAlready at the oldest entry in command history.")) {
+                StepHistory(-1);
+            }
 
-        ImGui::SameLine(0.0f, clusterGap);
-        const bool canStepNewer = (mHistoryPos != -1);
-        if (drawHistoryArrowBtn(
-                "##DevConHistDown",
-                "arrow-down",
-                canStepNewer,
-                "**Next Command** (<kbd>\xE2\x86\x93</kbd>)\n\nSteps forward to a newer command in history (or returns to a fresh empty prompt).",
-                "**Next Command** (<kbd>\xE2\x86\x93</kbd>)  <pill bg=#555B66 fg=#F0F2F5>NEWEST</pill>\n\nAlready at the newest prompt line.")) {
-            StepHistory(+1);
+            ImGui::SameLine(0.0f, clusterGap);
+            const bool canStepNewer = (mHistoryPos != -1);
+            if (drawHistoryArrowBtn(
+                    "##DevConHistDown",
+                    "arrow-down",
+                    canStepNewer,
+                    "**Next Command** (<kbd>\xE2\x86\x93</kbd>)\n\nSteps forward to a newer command in history (or returns to a fresh empty prompt).",
+                    "**Next Command** (<kbd>\xE2\x86\x93</kbd>)  <pill bg=#555B66 fg=#F0F2F5>NEWEST</pill>\n\nAlready at the newest prompt line.")) {
+                StepHistory(+1);
+            }
         }
 
         ImGui::SameLine(0.0f, gapBeforeAction);
-        if (mMultilineRepl) {
-            // Multiline mode: crisp vector Return-arrow [ ↵ Run ] button
+        if (showRunBtn) {
+            // Multiline mode OR VR 1-line mode: crisp vector Return-arrow [ ↵ Run ] button
             if (ImGui::ButtonLink("##DevConRunBtn", ImVec2(actionSlotW, promptBtnH))) {
                 submitted = true;
             }
@@ -1959,8 +1973,10 @@ protected:
                 dl->AddText(ImVec2(startX + arrowW + gap, bMin.y + (bMax.y - bMin.y - lblSz.y) * 0.5f), col, "Run");
             }
             ImGui::TimedTooltip::TextMD(
-                "**Run Multiline Lua Block** (<kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd>)\n\n"
-                "Executes safely via `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts.");
+                "%s",
+                mMultilineRepl
+                    ? "**Run Multiline Lua Block** (<kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd>)\n\nExecutes safely via `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts."
+                    : "**Run Lua Prompt** (<kbd>Enter</kbd>)\n\nExecutes the prompt line safely via `lua_pcall` without needing a keyboard -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts.");
         } else {
             // Single-line mode: clean borderless circular (i) icon hugging the input box
             // (click toggles tooltip ON/OFF immediately!)
@@ -2001,7 +2017,9 @@ protected:
         ImGui::SameLine(0.0f, gapAfterAction);
         if (ImGui::ToggleButton("Multi##ToggleMulti", &mMultilineRepl)) {
             flywithlua::scu::UpdatePrefInIniFile("DevConMultiline", mMultilineRepl ? "1" : "0");
-            mRefocusRepl = true;
+            if (!inVR) {
+                mRefocusRepl = true;
+            }
         }
         ImGui::TimedTooltip::TextMD(
             mMultilineRepl
@@ -2033,7 +2051,9 @@ protected:
                 gPendingReplCommand = cmd;
             }
             mReplBuf[0] = '\0';
-            mRefocusRepl = true;
+            if (!inVR) {
+                mRefocusRepl = true;
+            }
         }
 
         flywithlua::EndWindowChromeBody();
@@ -2070,8 +2090,10 @@ private:
             } else {
                 mReplBuf[0] = '\0';
             }
-            mRefocusRepl = true;
-            mMoveCursorToEnd = true;
+            if (!IsInVR()) {
+                mRefocusRepl = true;
+                mMoveCursorToEnd = true;
+            }
         }
     }
 

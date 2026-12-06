@@ -7,6 +7,7 @@
 #include "FWLWindowChrome.h"
 #include "ImgWindow.h"
 #include "contrib/imgee.h"
+#include "imgui_internal.h"
 
 #include <XPLMDisplay.h>
 #include <XPLMProcessing.h>
@@ -115,7 +116,7 @@ public:
         flywithlua::DisableImGuiIniPersistence();
         SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, kMaxBrowserW, 1400);
         SetUnscaledChrome(46, 141);
-        SetCaptureKeyboardOnMouseFocus(true);
+        SetCaptureKeyboardOnMouseFocus(!IsInVR());
         std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
         mSortCol = 0; // Always start in classic Load Order; sorting this table never mutates X-Plane's legacy menu
         mSortAscending = true;
@@ -125,7 +126,10 @@ public:
     ~FWLMacroBrowserWindow() override = default;
 
     void FocusSearchOnNextFrame() {
-        mFocusSearch = true;
+        // Never auto-capture keyboard focus in VR (avoids popping up X-Plane's giant VR keyboard)
+        if (!IsInVR()) {
+            mFocusSearch = true;
+        }
     }
 
     void SyncVR() {
@@ -153,6 +157,24 @@ protected:
     }
 
     void buildInterface() override {
+        const bool inVR = IsInVR();
+        SetCaptureKeyboardOnMouseFocus(!inVR);
+
+        // Single-click UX fix: when the search box has keyboard focus, left-clicking any button
+        // outside its rect (including header buttons above it) releases ActiveId up front so
+        // buttons fire immediately on the first click.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            const ImGuiID activeId = ImGui::GetActiveID();
+            const ImVec2 mp = ImGui::GetMousePos();
+            if (activeId != 0 && activeId == mSearchItemId &&
+                mLastSearchRectMax.x > mLastSearchRectMin.x &&
+                mLastSearchRectMax.y > mLastSearchRectMin.y &&
+                (mp.x < mLastSearchRectMin.x || mp.x > mLastSearchRectMax.x ||
+                 mp.y < mLastSearchRectMin.y || mp.y > mLastSearchRectMax.y)) {
+                ImGui::ClearActiveID();
+            }
+        }
+
         ImFont* bodyFont = flywithlua::GetFontByName("Roboto-Regular-16");
         if (!bodyFont) bodyFont = flywithlua::GetFontByName("Roboto-Regular");
         if (!bodyFont) bodyFont = flywithlua::GetDefaultFont();
@@ -232,7 +254,9 @@ protected:
         const float searchW = std::max(120.0f, ImGui::GetContentRegionAvail().x - rightFiltersW - clearW - clearGap);
 
         if (mFocusSearch) {
-            ImGui::SetKeyboardFocusHere();
+            if (!inVR) {
+                ImGui::SetKeyboardFocusHere();
+            }
             mFocusSearch = false;
         }
         char prevSearchBuf[sizeof(mSearchBuf)];
@@ -247,6 +271,9 @@ protected:
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_CallbackHistory,
             &FWLMacroBrowserWindow::SearchInputCallbackStub,
             this);
+        mSearchItemId = ImGui::GetItemID();
+        mLastSearchRectMin = ImGui::GetItemRectMin();
+        mLastSearchRectMax = ImGui::GetItemRectMax();
         const bool searchTextChanged = (std::strcmp(prevSearchBuf, mSearchBuf) != 0);
         if (searchTextChanged) {
             if (mSearchBuf[0] != '\0') {
@@ -265,10 +292,12 @@ protected:
         }
         const bool searchFocused = ImGui::IsItemActive() || enterPressed;
         if (enterPressed) {
-            // Re-focus immediately with cursor at the end so pressing Enter again toggles/re-runs
+            // Re-focus immediately with cursor at the end in 2D so pressing Enter again toggles/re-runs
             // the active breadcrumb row cleanly without moving focus out of the search box.
-            mFocusSearch = true;
-            mMoveCursorToEnd = true;
+            if (!inVR) {
+                mFocusSearch = true;
+                mMoveCursorToEnd = true;
+            }
         }
 
         const bool anyFilterActive = (mSearchBuf[0] != '\0' || mSwitchesOnly);
@@ -285,7 +314,9 @@ protected:
             mSwitchesOnly = false;
             mSelectedMacroIndex = -1;
             mSelectFirstMatch = false;
-            mFocusSearch = true;
+            if (!inVR) {
+                mFocusSearch = true;
+            }
         }
 
         ImGui::SameLine(0.0f, 10.0f);
@@ -684,6 +715,9 @@ private:
     bool mSortAscending = true;
     int mSelectedMacroIndex = -1;
     char mSearchBuf[128] = {};
+    ImGuiID mSearchItemId = 0;
+    ImVec2 mLastSearchRectMin = ImVec2(0.0f, 0.0f);
+    ImVec2 mLastSearchRectMax = ImVec2(0.0f, 0.0f);
 };
 
 std::shared_ptr<FWLMacroBrowserWindow> gBrowserWindow;
