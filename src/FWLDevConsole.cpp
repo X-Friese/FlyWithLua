@@ -406,15 +406,40 @@ bool SplitDataRefIndex(const std::string& expr, std::string& outBase, int& outIn
     return true;
 }
 
+std::string ToLowerAscii(const std::string& s) {
+    std::string out = s;
+    for (char& c : out) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
+
 bool TryInspectDataRef(const std::string& rawExpr) {
+    auto findDrCaseInsensitive = [](std::string& name) -> XPLMDataRef {
+        XPLMDataRef found = XPLMFindDataRef(name.c_str());
+        if (found != nullptr) {
+            return found;
+        }
+        // Fallback for X-Plane's VR virtual keyboard auto-capitalizing the first letter (e.g. "Sim/...")
+        std::string lower = ToLowerAscii(name);
+        if (lower != name) {
+            found = XPLMFindDataRef(lower.c_str());
+            if (found != nullptr) {
+                name = std::move(lower);
+                return found;
+            }
+        }
+        return nullptr;
+    };
+
     std::string drName = rawExpr;
     int arrayIndex = -1;
-    XPLMDataRef dr = XPLMFindDataRef(drName.c_str());
+    XPLMDataRef dr = findDrCaseInsensitive(drName);
     if (dr == nullptr) {
         std::string baseName;
         int parsedIdx = -1;
         if (SplitDataRefIndex(rawExpr, baseName, parsedIdx)) {
-            dr = XPLMFindDataRef(baseName.c_str());
+            dr = findDrCaseInsensitive(baseName);
             if (dr != nullptr) {
                 drName = baseName;
                 arrayIndex = parsedIdx;
@@ -717,20 +742,22 @@ void ExecuteReplCommand(const std::string& rawCmd) {
 
     AppendEntryInternal("> " + cmd, LogSeverity::ReplInput, false);
 
-    // Built-in meta-commands (work even if Lua is halted)
-    if (cmd == ":help" || cmd == "help" || cmd == "?") {
+    // Built-in meta-commands (case-insensitive -- X-Plane's VR virtual keyboard auto-capitalizes
+    // typed words like ":Qt" / ":Help" / "Clear" -- and work even if Lua is halted)
+    const std::string cmdLower = ToLowerAscii(cmd);
+    if (cmdLower == ":help" || cmdLower == "help" || cmdLower == "?") {
         PrintReplHelp();
         return;
     }
-    if (cmd == ":clear") {
+    if (cmdLower == ":clear" || cmdLower == ":cls") {
         ClearEntriesInternal();
         return;
     }
-    if (cmd == ":reload") {
+    if (cmdLower == ":reload") {
         XPLMCommandOnce(flywithlua::MyReloadScriptsCommand);
         return;
     }
-    if (cmd == ":qt") {
+    if (cmdLower == ":qt" || cmdLower == ":quarantine") {
         RefreshQuarantinedFiles(true);
         if (gQuarantinedFiles.empty()) {
             AppendEntryInternal("Scripts (Quarantine)/ is empty.", LogSeverity::ReplOutput, false);
