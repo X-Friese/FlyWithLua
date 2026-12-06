@@ -251,8 +251,11 @@ protected:
         }
         const float clearW = 22.0f;
         const float clearGap = 3.0f;
+        const float arrowBtnW = 22.0f;
+        const float arrowGap = 2.0f;
+        const float arrowClusterW = inVR ? (2.0f * (arrowGap + arrowBtnW)) : 0.0f;
         const float rightFiltersW = swFilterW + atcFilterW + 10.0f;
-        const float searchW = std::max(120.0f, ImGui::GetContentRegionAvail().x - rightFiltersW - clearW - clearGap);
+        const float searchW = std::max(120.0f, ImGui::GetContentRegionAvail().x - rightFiltersW - clearW - clearGap - arrowClusterW);
 
         if (mFocusSearch) {
             if (!inVR) {
@@ -331,6 +334,46 @@ protected:
             mSelectFirstMatch = false;
             if (!inVR) {
                 mFocusSearch = true;
+            }
+        }
+
+        // In VR only: compact [Up] / [Down] result-stepping buttons right next to [x] Clear
+        // (steps the highlighted macro row without opening X-Plane's giant VR keyboard).
+        if (inVR) {
+            auto drawStepBtn = [&](const char* id, const char* iconName, const char* tipMD) -> bool {
+                const bool clicked = ImGui::ButtonLink(id, ImVec2(arrowBtnW, filterRowH));
+                const ImVec2 bMin = ImGui::GetItemRectMin();
+                const ImVec2 bMax = ImGui::GetItemRectMax();
+                const bool hov = ImGui::IsItemHovered();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float iconSz = std::max(10.0f, std::floor(std::min(arrowBtnW, filterRowH) * 0.50f));
+                const float ix = std::floor(0.5f * (bMin.x + bMax.x - iconSz) + 0.5f);
+                const float iy = std::floor(0.5f * (bMin.y + bMax.y - iconSz) + 0.5f);
+                ImVec4 txtCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+                if (!hov) {
+                    txtCol.w *= 0.88f;
+                }
+                ImGui::DrawVectorIcon(dl, ImVec2(ix, iy), iconSz, ImGui::ColorConvertFloat4ToU32(txtCol), iconName);
+                ImGui::TimedTooltip::TextMD("%s", tipMD);
+                return clicked;
+            };
+
+            ImGui::SameLine(0.0f, arrowGap);
+            if (drawStepBtn(
+                    "##MacroStepUp",
+                    "arrow-up",
+                    "**Previous Macro** (<kbd>\xE2\x86\x91</kbd>)\n\nMoves selection up one row in the macro list without opening the VR keyboard.")) {
+                mPendingArrowDelta -= 1;
+                wheelStepped = true;
+            }
+
+            ImGui::SameLine(0.0f, arrowGap);
+            if (drawStepBtn(
+                    "##MacroStepDown",
+                    "arrow-down",
+                    "**Next Macro** (<kbd>\xE2\x86\x93</kbd>)\n\nMoves selection down one row in the macro list without opening the VR keyboard.")) {
+                mPendingArrowDelta += 1;
+                wheelStepped = true;
             }
         }
 

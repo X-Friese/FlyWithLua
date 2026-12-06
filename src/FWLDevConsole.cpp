@@ -102,17 +102,33 @@ std::string CollapseNewlinesToSpaces(const std::string& s) {
 void LoadReplHistoryFromDisk(std::vector<std::string>& history) {
     history.clear();
     std::ifstream ifs(kReplHistoryFilePath, std::ios::in);
-    if (!ifs) return;
-    std::string line;
-    while (std::getline(ifs, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        std::string decoded = UnescapeHistoryLine(line);
-        if (!decoded.empty()) {
-            history.push_back(std::move(decoded));
-            if (history.size() > kMaxReplHistory) {
-                history.erase(history.begin());
+    if (ifs) {
+        std::string line;
+        while (std::getline(ifs, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            std::string decoded = UnescapeHistoryLine(line);
+            if (!decoded.empty()) {
+                history.push_back(std::move(decoded));
+                if (history.size() > kMaxReplHistory) {
+                    history.erase(history.begin());
+                }
             }
         }
+    }
+    // If no saved history exists yet (e.g. fresh install or wiped plugin folder),
+    // seed with safe, runnable starter examples so users can immediately explore
+    // Up/Down / mouse-wheel / VR-thumbstick history recall out of the box.
+    if (history.empty()) {
+        history = {
+            ":help",
+            ":qt",
+            "print(\"Hello from FlyWithLua Dev Console!\")",
+            "sim/aircraft/view/acf_descrip",
+            "sim/flightmodel2/gear/on_ground[0]",
+            "sim/time/total_running_time_sec",
+            "=math.floor(get(\"sim/cockpit2/gauges/indicators/altitude_ft_pilot\")) .. \" ft\"",
+            "=string.format(\"FPS: %.1f\", 1.0 / get(\"sim/time/framerate_period\"))",
+        };
     }
 }
 
