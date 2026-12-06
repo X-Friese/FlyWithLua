@@ -904,6 +904,8 @@ protected:
     }
 
     void buildInterface() override {
+        mVrWheelLatch.BeginFrame(IsInVR());
+
         ImFont* bodyFont = flywithlua::GetFontByName("Roboto-Regular-16");
         if (!bodyFont) bodyFont = flywithlua::GetFontByName("Roboto-Regular");
         if (!bodyFont) bodyFont = flywithlua::GetDefaultFont();
@@ -1780,6 +1782,7 @@ protected:
             mRefocusRepl = false;
         }
         if (mMultilineRepl) {
+            mVrWheelLatch.Reset();
             ImGui::InputTextMultiline(
                 "##DevConReplMulti",
                 mReplBuf,
@@ -1816,19 +1819,20 @@ protected:
             mLastReplRectMax = replRectMax;
 
             // Mouse-wheel / VR thumbstick history stepping ("thumbstickin' roll-up")
-            // while hovering the 1-line prompt (works both focused and unfocused, without
-            // stealing keyboard focus or popping up the VR keyboard!).
-            if (ImGui::IsItemHovered() && !mHistory.empty() && !ImGui::IsAnyMouseDown()) {
-                ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
-                const float wheel = ImGui::GetIO().MouseWheel;
-                if (wheel != 0.0f) {
-                    // Wheel UP (> 0) -> older history (same as Up arrow); wheel DOWN (< 0) -> newer / empty
-                    const int delta = (wheel > 0.0f) ? -1 : 1;
-                    if (ImGui::IsItemActive()) {
-                        mPendingHistoryDelta += delta;
-                    } else {
-                        StepHistory(delta, false);
-                    }
+            // with forgiving VR capture halo so wrist drift never slips off onto the log above.
+            const float wheel = mVrWheelLatch.EndItem(
+                inVR,
+                replRectMin,
+                replRectMax,
+                ImGui::IsItemHovered(),
+                !mHistory.empty());
+            if (std::fabs(wheel) > 0.001f) {
+                // Wheel UP (> 0) -> older history (same as Up arrow); wheel DOWN (< 0) -> newer / empty
+                const int delta = (wheel > 0.0f) ? -1 : 1;
+                if (ImGui::IsItemActive()) {
+                    mPendingHistoryDelta += delta;
+                } else {
+                    StepHistory(delta, false);
                 }
             }
         }
@@ -2205,6 +2209,7 @@ private:
     ImGuiID mSearchItemId = 0;
     ImVec2 mLastSearchRectMin = ImVec2(0.0f, 0.0f);
     ImVec2 mLastSearchRectMax = ImVec2(0.0f, 0.0f);
+    flywithlua::FWLVrWheelLatch mVrWheelLatch;
     uint64_t mLastSeenGen = 0;
     float mCopiedToastTimer = 0.0f;
     int mSelStart = -1;

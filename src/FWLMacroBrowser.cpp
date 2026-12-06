@@ -159,6 +159,7 @@ protected:
     void buildInterface() override {
         const bool inVR = IsInVR();
         SetCaptureKeyboardOnMouseFocus(!inVR);
+        mVrWheelLatch.BeginFrame(inVR);
 
         // Single-click UX fix: when the search box has keyboard focus, left-clicking any button
         // outside its rect (including header buttons above it) releases ActiveId up front so
@@ -275,16 +276,18 @@ protected:
         mLastSearchRectMin = ImGui::GetItemRectMin();
         mLastSearchRectMax = ImGui::GetItemRectMax();
 
-        // Mouse-wheel / VR thumbstick result stepping while hovering the search box
+        // Mouse-wheel / VR thumbstick result stepping with forgiving VR capture halo
         // (Natural List Order: wheel DOWN steps +1 down the filtered list; wheel UP steps -1 up).
         bool wheelStepped = false;
-        if (ImGui::IsItemHovered() && !ImGui::IsAnyMouseDown()) {
-            ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
-            const float wheel = ImGui::GetIO().MouseWheel;
-            if (wheel != 0.0f) {
-                mPendingArrowDelta += (wheel < 0.0f) ? 1 : -1;
-                wheelStepped = true;
-            }
+        const float wheel = mVrWheelLatch.EndItem(
+            inVR,
+            mLastSearchRectMin,
+            mLastSearchRectMax,
+            ImGui::IsItemHovered(),
+            true);
+        if (std::fabs(wheel) > 0.001f) {
+            mPendingArrowDelta += (wheel < 0.0f) ? 1 : -1;
+            wheelStepped = true;
         }
         const bool searchTextChanged = (std::strcmp(prevSearchBuf, mSearchBuf) != 0);
         if (searchTextChanged) {
@@ -730,6 +733,7 @@ private:
     ImGuiID mSearchItemId = 0;
     ImVec2 mLastSearchRectMin = ImVec2(0.0f, 0.0f);
     ImVec2 mLastSearchRectMax = ImVec2(0.0f, 0.0f);
+    flywithlua::FWLVrWheelLatch mVrWheelLatch;
 };
 
 std::shared_ptr<FWLMacroBrowserWindow> gBrowserWindow;

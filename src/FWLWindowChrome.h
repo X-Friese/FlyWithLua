@@ -800,6 +800,114 @@ inline void EndWindowChromeBody() {
     ImGui::PopID();
 }
 
+// Reusable VR Thumbstick / Wheel Focus Latch with Visual Forgiving Capture Halo.
+// Once a VR user starts thumbsticking inside a narrow input box (e.g. Dev Console lua>
+// prompt or Macros Browser search box), wheel input latches onto that input across a
+// generous forgiving capture halo (+/-54px vertically, clamped to the window) for ~0.80s
+// of idle time, consuming io.MouseWheel BEFORE sibling scrollable panels see it and
+// drawing a subtle glowing capture zone so the pilot can see where they are locked in.
+struct FWLVrWheelLatch {
+    static constexpr float kDefaultDurationSec = 0.80f;
+    static constexpr float kHaloPadX           = 16.0f;
+    static constexpr float kHaloPadY           = 54.0f;
+
+    bool   active        = false;
+    float  timer         = 0.0f;
+    float  capturedWheel = 0.0f;
+    ImVec2 haloMin       = ImVec2(0.0f, 0.0f);
+    ImVec2 haloMax       = ImVec2(0.0f, 0.0f);
+
+    void Reset() {
+        active        = false;
+        timer         = 0.0f;
+        capturedWheel = 0.0f;
+    }
+
+    // Call at the TOP of buildInterface() BEFORE any scrollable log/table child renders.
+    void BeginFrame(bool inVR) {
+        capturedWheel = 0.0f;
+        if (!inVR || !active) {
+            if (!inVR) {
+                Reset();
+            }
+            return;
+        }
+        ImGuiIO& io = ImGui::GetIO();
+        timer -= io.DeltaTime;
+        const ImVec2 mp = ImGui::GetMousePos();
+        const bool mouseValid = (mp.x > -FLT_MAX * 0.5f && mp.y > -FLT_MAX * 0.5f);
+        const bool inHalo = mouseValid &&
+                            (haloMax.x > haloMin.x && haloMax.y > haloMin.y) &&
+                            (mp.x >= haloMin.x && mp.x <= haloMax.x &&
+                             mp.y >= haloMin.y && mp.y <= haloMax.y);
+        if (timer <= 0.0f || !inHalo || ImGui::IsAnyMouseDown()) {
+            Reset();
+            return;
+        }
+        if (std::fabs(io.MouseWheel) > 0.001f) {
+            capturedWheel = io.MouseWheel;
+            io.MouseWheel = 0.0f; // Consume before any sibling scroll pane sees it
+            timer = kDefaultDurationSec;
+        }
+    }
+
+    // Call immediately after submitting the target InputText widget.
+    // Returns wheel delta (> 0 = UP, < 0 = DOWN, 0 = none) for this frame.
+    float EndItem(bool inVR,
+                  const ImVec2& itemMin,
+                  const ImVec2& itemMax,
+                  bool itemHovered,
+                  bool allowWheel) {
+        const ImVec2 winPos = ImGui::GetWindowPos();
+        const ImVec2 winSz  = ImGui::GetWindowSize();
+        const ImVec2 winMax(winPos.x + winSz.x, winPos.y + winSz.y);
+        haloMin = ImVec2(
+            std::max(winPos.x + 2.0f, itemMin.x - kHaloPadX),
+            std::max(winPos.y + 2.0f, itemMin.y - kHaloPadY));
+        haloMax = ImVec2(
+            std::min(winMax.x - 2.0f, itemMax.x + kHaloPadX),
+            std::min(winMax.y - 2.0f, itemMax.y + kHaloPadY));
+
+        if (!allowWheel) {
+            Reset();
+            return 0.0f;
+        }
+
+        float wheelOut = 0.0f;
+        if (inVR && active) {
+            wheelOut = capturedWheel;
+            capturedWheel = 0.0f;
+        } else if (itemHovered && !ImGui::IsAnyMouseDown()) {
+            ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+            ImGuiIO& io = ImGui::GetIO();
+            if (std::fabs(io.MouseWheel) > 0.001f) {
+                wheelOut = io.MouseWheel;
+                io.MouseWheel = 0.0f;
+                if (inVR) {
+                    active = true;
+                    timer  = kDefaultDurationSec;
+                }
+            }
+        }
+
+        // Visual capture halo in VR while latched (zero layout shift; gentle fade-out at tail)
+        if (inVR && active && haloMax.x > haloMin.x && haloMax.y > haloMin.y) {
+            const float fade = std::clamp(timer / 0.25f, 0.0f, 1.0f);
+            ImDrawList* dl = ImGui::GetForegroundDrawList();
+            dl->PushClipRect(winPos, winMax, true);
+            const ImU32 haloFill   = IM_COL32(72, 168, 255, static_cast<int>(26.0f * fade));
+            const ImU32 haloBorder = IM_COL32(96, 192, 255, static_cast<int>(145.0f * fade));
+            const ImU32 itemGlow   = IM_COL32(120, 212, 255, static_cast<int>(225.0f * fade));
+            dl->AddRectFilled(haloMin, haloMax, haloFill, 6.0f);
+            dl->AddRect(haloMin, haloMax, haloBorder, 6.0f, 0, 1.5f);
+            dl->AddRect(itemMin, itemMax, itemGlow, 3.0f, 0, 2.0f);
+            dl->PopClipRect();
+        }
+
+        return wheelOut;
+    }
+};
+
 } // namespace flywithlua
 
 #endif // FWL_WINDOW_CHROME_H_
