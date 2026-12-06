@@ -274,6 +274,18 @@ protected:
         mSearchItemId = ImGui::GetItemID();
         mLastSearchRectMin = ImGui::GetItemRectMin();
         mLastSearchRectMax = ImGui::GetItemRectMax();
+
+        // Mouse-wheel / VR thumbstick result stepping while hovering the search box
+        // (Natural List Order: wheel DOWN steps +1 down the filtered list; wheel UP steps -1 up).
+        bool wheelStepped = false;
+        if (ImGui::IsItemHovered() && !ImGui::IsAnyMouseDown()) {
+            ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+            const float wheel = ImGui::GetIO().MouseWheel;
+            if (wheel != 0.0f) {
+                mPendingArrowDelta += (wheel < 0.0f) ? 1 : -1;
+                wheelStepped = true;
+            }
+        }
         const bool searchTextChanged = (std::strcmp(prevSearchBuf, mSearchBuf) != 0);
         if (searchTextChanged) {
             if (mSearchBuf[0] != '\0') {
@@ -444,8 +456,8 @@ protected:
                 }
             }
 
-            // Apply Up/Down arrow breadcrumb stepping strictly from inside the focused search InputText
-            if (!rows.empty() && mPendingArrowDelta != 0 && searchFocused) {
+            // Apply Up/Down arrow (or search-box mouse-wheel / VR thumbstick) breadcrumb stepping
+            if (!rows.empty() && mPendingArrowDelta != 0 && (searchFocused || wheelStepped)) {
                 const int maxRow = static_cast<int>(rows.size()) - 1;
                 if (selectedRow < 0) {
                     // From true no-selection state: Down enters at row 0 (first item); Up enters at last item.

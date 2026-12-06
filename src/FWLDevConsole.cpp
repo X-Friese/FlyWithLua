@@ -1814,6 +1814,23 @@ protected:
             replRectMax = ImGui::GetItemRectMax();
             mLastReplRectMin = replRectMin;
             mLastReplRectMax = replRectMax;
+
+            // Mouse-wheel / VR thumbstick history stepping ("thumbstickin' roll-up")
+            // while hovering the 1-line prompt (works both focused and unfocused, without
+            // stealing keyboard focus or popping up the VR keyboard!).
+            if (ImGui::IsItemHovered() && !mHistory.empty() && !ImGui::IsAnyMouseDown()) {
+                ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+                const float wheel = ImGui::GetIO().MouseWheel;
+                if (wheel != 0.0f) {
+                    // Wheel UP (> 0) -> older history (same as Up arrow); wheel DOWN (< 0) -> newer / empty
+                    const int delta = (wheel > 0.0f) ? -1 : 1;
+                    if (ImGui::IsItemActive()) {
+                        mPendingHistoryDelta += delta;
+                    } else {
+                        StepHistory(delta, false);
+                    }
+                }
+            }
         }
         ImGui::PopStyleColor(2);
         if (replFont) {
@@ -2010,7 +2027,7 @@ protected:
                 "**Protected Lua Prompt** (Press <kbd>Enter</kbd> to Run)\n\n"
                 "Everything typed here executes safely inside `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or move scripts to Quarantine.\n\n"
                 "* Press <kbd>Enter</kbd> to run (toggle **Multi** for a 4-line editor)\n"
-                "* Press <kbd>\xE2\x86\x91</kbd> / <kbd>\xE2\x86\x93</kbd> for persistent command history\n"
+                "* Press <kbd>\xE2\x86\x91</kbd> / <kbd>\xE2\x86\x93</kbd> (or scroll wheel over prompt) for persistent command history\n"
                 "* Type `=expr` or any `path/to/dataref[i]` to inspect values directly (even when Lua is halted)");
         }
 
@@ -2064,7 +2081,7 @@ protected:
     }
 
 private:
-    void StepHistory(int delta) {
+    void StepHistory(int delta, bool refocusIn2D = true) {
         if (mHistory.empty()) {
             return;
         }
@@ -2090,7 +2107,7 @@ private:
             } else {
                 mReplBuf[0] = '\0';
             }
-            if (!IsInVR()) {
+            if (refocusIn2D && !IsInVR()) {
                 mRefocusRepl = true;
                 mMoveCursorToEnd = true;
             }
@@ -2104,6 +2121,34 @@ private:
 
     int HandleReplHistory(ImGuiInputTextCallbackData* data) {
         if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways) {
+            if (mPendingHistoryDelta != 0 && !mHistory.empty()) {
+                const int delta = mPendingHistoryDelta;
+                mPendingHistoryDelta = 0;
+                const int prevPos = mHistoryPos;
+                if (delta < 0) {
+                    if (mHistoryPos == -1) {
+                        mHistoryPos = static_cast<int>(mHistory.size()) - 1;
+                    } else {
+                        mHistoryPos = std::max(0, mHistoryPos + delta);
+                    }
+                } else if (delta > 0 && mHistoryPos != -1) {
+                    mHistoryPos += delta;
+                    if (mHistoryPos >= static_cast<int>(mHistory.size())) {
+                        mHistoryPos = -1;
+                    }
+                }
+                if (prevPos != mHistoryPos) {
+                    std::string text;
+                    if (mHistoryPos >= 0) {
+                        text = CollapseNewlinesToSpaces(mHistory[static_cast<size_t>(mHistoryPos)]);
+                    }
+                    data->DeleteChars(0, data->BufTextLen);
+                    data->InsertChars(0, text.c_str());
+                    data->CursorPos = data->BufTextLen;
+                    data->SelectionStart = data->BufTextLen;
+                    data->SelectionEnd = data->BufTextLen;
+                }
+            }
             if (mMoveCursorToEnd) {
                 data->CursorPos = data->BufTextLen;
                 data->SelectionStart = data->BufTextLen;
@@ -2153,6 +2198,7 @@ private:
     bool mCopyTimestamps = false;
     bool mRefocusRepl = false;
     bool mMoveCursorToEnd = false;
+    int mPendingHistoryDelta = 0;
     ImGuiID mReplItemId = 0;
     ImVec2 mLastReplRectMin = ImVec2(0.0f, 0.0f);
     ImVec2 mLastReplRectMax = ImVec2(0.0f, 0.0f);
