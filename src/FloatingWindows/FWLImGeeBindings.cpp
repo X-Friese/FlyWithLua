@@ -1531,7 +1531,7 @@ static int LuaMouseWheelSlider(lua_State* L) {
         return 2;
     }
 
-    float step = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<float>(luaL_checknumber(L, 7)) : 0.01f;
+    float step = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<float>(luaL_checknumber(L, 7)) : 0.0f;
     bool changed = ImGui::MouseWheelSlider(label, &val, v_min, v_max, fmt, flags, step);
     lua_pushboolean(L, changed);
     lua_pushnumber(L, val);
@@ -1604,7 +1604,7 @@ static int LuaPercentSlider(lua_State* L) {
     float v_max            = (top >= 4 && !lua_isnil(L, 4)) ? static_cast<float>(luaL_checknumber(L, 4)) : 1.0f;
     const char* fmt        = (top >= 5 && !lua_isnil(L, 5)) ? luaL_checkstring(L, 5) : "%.0f%%";
     ImGuiSliderFlags flags = (top >= 6 && !lua_isnil(L, 6)) ? static_cast<ImGuiSliderFlags>(luaL_checkinteger(L, 6)) : 0;
-    float step             = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<float>(luaL_checknumber(L, 7)) : 0.01f;
+    float step             = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<float>(luaL_checknumber(L, 7)) : 0.0f;
     bool changed = ImGui::PercentSlider(label, &val, v_min, v_max, fmt, flags, step);
     lua_pushboolean(L, changed);
     lua_pushnumber(L, val);
@@ -1637,7 +1637,7 @@ static int LuaSliderWithReset(lua_State* L) {
     }
 
     float v_last = def_val;
-    float step = (top >= 8 && !lua_isnil(L, 8)) ? static_cast<float>(luaL_checknumber(L, 8)) : 0.01f;
+    float step = (top >= 8 && !lua_isnil(L, 8)) ? static_cast<float>(luaL_checknumber(L, 8)) : 0.0f;
     bool changed = ImGui::SliderWithReset(label, &val, def_val, v_min, v_max, fmt, flags, step, tip, &v_last);
     lua_pushboolean(L, changed);
     lua_pushnumber(L, val);
@@ -1673,7 +1673,7 @@ static int LuaPercentSliderWithReset(lua_State* L) {
     float v_max            = (top >= 5 && !lua_isnil(L, 5)) ? static_cast<float>(luaL_checknumber(L, 5)) : 1.0f;
     const char* fmt        = (top >= 6 && !lua_isnil(L, 6)) ? luaL_checkstring(L, 6) : "%.0f%%";
     ImGuiSliderFlags flags = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<ImGuiSliderFlags>(luaL_checkinteger(L, 7)) : 0;
-    float step             = (top >= 8 && !lua_isnil(L, 8)) ? static_cast<float>(luaL_checknumber(L, 8)) : 0.01f;
+    float step             = (top >= 8 && !lua_isnil(L, 8)) ? static_cast<float>(luaL_checknumber(L, 8)) : 0.0f;
     const char* tip        = (top >= 9 && !lua_isnil(L, 9)) ? luaL_checkstring(L, 9) : nullptr;
     float v_last           = def_val;
     bool changed = ImGui::PercentSliderWithReset(label, &val, def_val, v_min, v_max, fmt, flags, step, tip, &v_last);

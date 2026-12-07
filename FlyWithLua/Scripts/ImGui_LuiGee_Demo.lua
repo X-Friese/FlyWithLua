@@ -17,7 +17,7 @@ if not SUPPORTS_FLOATING_WINDOWS or not create_luigee_window then
 end
 
 local baseline_w   = 860
-local baseline_h   = 620
+local baseline_h   = 645
 local min_header_w = 540
 local min_header_h = 360
 
@@ -777,10 +777,8 @@ if qnh < 29.92 then set_altimeter_std() end
                 if imgui.SetWindowFontScale then
                     imgui.SetWindowFontScale(content_zoom)
                 end
-                imgui.Spacing()
                 imgui.MD.TextWrapped("### Smooth Animated & Mouse-Wheel Controls")
-                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel -- Shift for 0.25x fine, Ctrl/Cmd for 4x coarse; Ctrl/Cmd+Click a slider/drag to type an exact value)*")
-                imgui.Spacing()
+                imgui.MD.TextWrapped("*(Roll wheel/thumbstick over controls; Shift = 0.25x fine, Ctrl/Cmd = 4x coarse; Ctrl/Cmd+Click slider to type)*")
 
                 -- Row 1: Avionics Master & De-Ice System (Side-by-side)
                 local toggle_changed, new_toggle = imgui.ToggleButton("Avionics Master Switch", avionics_master_state)
@@ -805,9 +803,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 end
                 imgui.TimedTooltip.Text("Segmented multi-state toggle selector.")
 
-                imgui.Spacing()
                 imgui.Separator()
-                imgui.Spacing()
 
                 -- Row 2: Sliders, Drags & Combos with 1-Click Reset / Undo
                 local trim_changed, new_trim = imgui.SliderWithReset("Elevator Trim", throttle_trim, -1.0, 1.0, 0.0)
@@ -848,15 +844,13 @@ if qnh < 29.92 then set_altimeter_std() end
                     imgui.TimedTooltip.Text("Checkbox with Hand/ResizeNS hover affordance and mouse-wheel up/down state stepping.")
                 end
 
-                imgui.Spacing()
                 imgui.Separator()
-                imgui.Spacing()
 
                 -- Row 3: Mouse Wheel Chasers (Side-by-side)
-                imgui.MD.TextWrapped("### Mouse Wheel Chasers")
-                imgui.TextUnformatted("Hover over the buttons below and roll the mouse wheel:")
+                imgui.MD.TextWrapped("**Mouse Wheel Chasers** *(point and roll wheel/thumbstick over either button)*:")
 
-                imgui.Button(string.format("COM1 Active: %.3f MHz (Scroll Wheel)##combtn", com1_freq), math.floor(360 * content_zoom), math.floor(32 * content_zoom))
+                local com_btn_fn = imgui.ButtonLink or imgui.Button
+                com_btn_fn(string.format("COM1 Active: %.3f MHz (Scroll Wheel)##combtn", com1_freq), math.floor(360 * content_zoom), math.floor(30 * content_zoom))
                 local freq_changed, new_freq = imgui.AdjustItemOnMouseWheel(com1_freq, 118.00, 136.975, 0.025)
                 if freq_changed then
                     com1_freq = new_freq
@@ -865,7 +859,7 @@ if qnh < 29.92 then set_altimeter_std() end
 
                 imgui.SameLine(math.floor(400 * content_zoom))
                 local cur_view_name = camera_views[camera_view_idx] or "Unknown"
-                imgui.Button(string.format("Camera: [%s] (Scroll to Cycle)##cambtn", cur_view_name), math.floor(360 * content_zoom), math.floor(32 * content_zoom))
+                imgui.Button(string.format("Camera: [%s] (Scroll to Cycle)##cambtn", cur_view_name), math.floor(360 * content_zoom), math.floor(30 * content_zoom))
                 local cam_changed, new_cam = imgui.CycleItemOnMouseWheel(camera_view_idx, #camera_views, true)
                 if cam_changed then
                     camera_view_idx = new_cam
