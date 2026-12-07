@@ -60,7 +60,7 @@ local function draw_knob(ch)
     local val  = use_int and XPLMGetDatai(ch.dr) or XPLMGetDataf(ch.dr)
     local vmin = ch.is_rep and 5.0 or 0.05
     local vmax = ch.is_rep and 100.0 or 1.0
-    local step = ch.is_rep and 1.0 or 0.02
+    local step = ch.is_rep and 5.0 or 0.05
     local chg, nv = imgui.DimmerKnob(ch.label, val, vmin, vmax, ch.def, "%.0f%%", 0, step, true, 0.0, mixer_flags)
     if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
         imgui.TimedTooltip.TextMD(ch.tip)

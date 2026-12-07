@@ -1069,7 +1069,7 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover, bool isLigh
             ? "###LGOpacityPop"
             : (liveGlass ? "Opacity###LGOpacityBar" : "Saturation###LGOpacityBar");
         const float resetDefault = liveGlass ? 0.95f : 0.72f;
-        if (ImGui::PercentSliderWithReset(sliderLbl, &mOpacity, resetDefault, 0.10f, 1.00f, "%.0f%%")) {
+        if (ImGui::PercentSliderWithReset(sliderLbl, &mOpacity, resetDefault, 0.10f, 1.00f, "%.0f%%", 0, 0.05f)) {
             mOpacity = ClampOpacityValue(mOpacity);
             applyGlassAlphaToCurrentContext();
             mPrefsDirty = true;
