@@ -28,6 +28,7 @@ struct FWLWindowChromeState {
     float priorNonDefaultZoom = 1.25f;
     bool hasPriorZoom = false;
     double lastZoomStepTime = -10.0;
+    double vrZoomDebounceUntil = -1.0;
     int pendingPositionMode = -1;
     int savedSimL = 0;
     int savedSimT = 0;
@@ -637,14 +638,22 @@ inline bool BeginWindowChromeBody(
                     state.hasPriorZoom = true;
                 }
                 state.contentZoom = newZoom;
+                if (wnd.IsInVR()) {
+                    // VR windows always center-resize in XPLM; debounce wheel/repeat resize by ~0.45s
+                    // so controls stay stationary under the laser while rolling zoom.
+                    state.vrZoomDebounceUntil = zoomSliderActive ? -1.0 : (ImGui::GetTime() + 0.45);
+                }
                 flywithlua::scu::UpdatePrefInIniFile(
                     std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
             }
 
-            // Defer proportional window resize until slider drag/click releases
-            // (wheel notches and -/+/Reset buttons resize immediately with 0.0px drift at top-left).
-            if (!zoomSliderActive && cfg.scaleWindowOnZoom &&
+            // Defer proportional window resize until slider drag releases (and in VR, ~0.45s after
+            // the last wheel/repeat tick so VR center-resizing doesn't drift controls under the wand).
+            const bool vrZoomDebouncing =
+                wnd.IsInVR() && (state.vrZoomDebounceUntil > 0.0) && (ImGui::GetTime() < state.vrZoomDebounceUntil);
+            if (!zoomSliderActive && !vrZoomDebouncing && cfg.scaleWindowOnZoom &&
                 std::fabs(state.contentZoom - state.committedWindowZoom) > 0.001f) {
+                state.vrZoomDebounceUntil = -1.0;
                 wnd.ScaleWindowGeometry(state.committedWindowZoom, state.contentZoom);
                 state.committedWindowZoom = state.contentZoom;
             }

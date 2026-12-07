@@ -148,6 +148,7 @@ private:
     bool mDestroyOnClose = false;
     bool mWasVisibleLastTick = false;
     bool mThemeApplied = false;
+    bool mPendingThemeApply = false;
     int mThemeIdx = 0;
     bool mGlassOn = true;
     bool mWasEffectiveGlass = false;
@@ -162,6 +163,7 @@ private:
     bool mHasPriorZoom = false;
     bool mZoomSliderDragging = false;
     double mLastZoomRepeatTime = -10.0;
+    double mVrZoomDebounceUntil = -1.0;
     bool mCursorsEnabled = true;
     int mOriginalWidth = 560;
     int mOriginalHeight = 420;

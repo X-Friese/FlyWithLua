@@ -956,6 +956,13 @@ void FWLLuiGeeWindow::renderZoomSuite(bool compact) {
         }
         mContentZoom = newZ;
         mHasPriorFitGeom = false;
+        if (IsInVR()) {
+            // VR windows always center-resize in XPLM (no position args in XPLMSetWindowGeometryVR).
+            // Debounce wheel/thumbstick and repeat-click geometry resize by ~0.45s so the Configurator
+            // and Top-Left Zoom bar stay 100% stationary while rolling zoom (slider drag still commits
+            // immediately on release).
+            mVrZoomDebounceUntil = mZoomSliderDragging ? -1.0 : (ImGui::GetTime() + 0.45);
+        }
         mPrefsDirty = true;
         savePrefsNow();
     }
@@ -994,7 +1001,14 @@ void FWLLuiGeeWindow::renderAppearanceControls(bool verticalPopover, bool isLigh
         int idx = mThemeIdx;
         if (ImGui::MouseWheelCombo("##LGTheme", &idx, kThemes, 5, -1, true)) {
             setLuiGeeTheme(idx);
-            applyThemeToCurrentContext();
+            if (verticalPopover) {
+                // Defer applyThemeToCurrentContext() until AFTER PopStyleColor(ImGuiCol_PopupBg)
+                // closes the Configurator popover scope, so PopStyleColor never restores the old
+                // dark theme's PopupBg over Paper Light's white PopupBg!
+                mPendingThemeApply = true;
+            } else {
+                applyThemeToCurrentContext();
+            }
         }
         ImGui::TimedTooltip::TextMD(
             "**Theme Preset (`%s`)**\n\nHover and scroll the mouse wheel to cycle all 5 LuiGee themes.",
@@ -1124,7 +1138,9 @@ void FWLLuiGeeWindow::commitPendingZoomIfNeeded(int measuredChromeW, int measure
         return;
     }
 
-    if (!mZoomSliderDragging && std::fabs(mContentZoom - mCommittedZoom) > 0.001f) {
+    const bool vrZoomDebouncing = IsInVR() && (mVrZoomDebounceUntil > 0.0) && (ImGui::GetTime() < mVrZoomDebounceUntil);
+    if (!mZoomSliderDragging && !vrZoomDebouncing && std::fabs(mContentZoom - mCommittedZoom) > 0.001f) {
+        mVrZoomDebounceUntil = -1.0;
         mCommittedZoom = mContentZoom;
         SetUnscaledChrome(mLastMeasuredChromeW, mLastMeasuredChromeH);
         SetBaselineWindowSize(mBaseWidth, mBaseHeight);
@@ -1541,6 +1557,10 @@ void FWLLuiGeeWindow::buildInterface() {
     }
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
+    if (mPendingThemeApply) {
+        mPendingThemeApply = false;
+        applyThemeToCurrentContext();
+    }
     if (smallFont) ImGui::PopFont();
 
     // ------------------------------------------------------------------------
