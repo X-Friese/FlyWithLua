@@ -956,13 +956,10 @@ void FWLLuiGeeWindow::renderZoomSuite(bool compact) {
         }
         mContentZoom = newZ;
         mHasPriorFitGeom = false;
-        if (IsInVR()) {
-            // VR windows always center-resize in XPLM (no position args in XPLMSetWindowGeometryVR).
-            // Debounce wheel/thumbstick and repeat-click geometry resize by ~0.55s (safely above our
-            // 0.32s VR wheel repeat interval) so the Configurator and Top-Left Zoom bar stay 100%
-            // stationary while rolling zoom (slider drag still commits immediately on release).
-            mVrZoomDebounceUntil = mZoomSliderDragging ? -1.0 : (ImGui::GetTime() + 0.55);
-        }
+        // Match ImGee/ImgDocWindow: debounce wheel, [-]/[+], and Reset window-resize commits
+        // by 0.50s in both 2D and VR so rapid ticks trigger a single clean resize on pause
+        // (left-click slider drags still commit immediately on mouse-up).
+        mZoomDebounceUntil = mZoomSliderDragging ? -1.0 : (ImGui::GetTime() + 0.50);
         mPrefsDirty = true;
         savePrefsNow();
     }
@@ -1138,9 +1135,9 @@ void FWLLuiGeeWindow::commitPendingZoomIfNeeded(int measuredChromeW, int measure
         return;
     }
 
-    const bool vrZoomDebouncing = IsInVR() && (mVrZoomDebounceUntil > 0.0) && (ImGui::GetTime() < mVrZoomDebounceUntil);
-    if (!mZoomSliderDragging && !vrZoomDebouncing && std::fabs(mContentZoom - mCommittedZoom) > 0.001f) {
-        mVrZoomDebounceUntil = -1.0;
+    const bool zoomDebouncing = (mZoomDebounceUntil > 0.0) && (ImGui::GetTime() < mZoomDebounceUntil);
+    if (!mZoomSliderDragging && !zoomDebouncing && std::fabs(mContentZoom - mCommittedZoom) > 0.001f) {
+        mZoomDebounceUntil = -1.0;
         mCommittedZoom = mContentZoom;
         SetUnscaledChrome(mLastMeasuredChromeW, mLastMeasuredChromeH);
         SetBaselineWindowSize(mBaseWidth, mBaseHeight);

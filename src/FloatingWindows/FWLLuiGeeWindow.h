@@ -163,7 +163,7 @@ private:
     bool mHasPriorZoom = false;
     bool mZoomSliderDragging = false;
     double mLastZoomRepeatTime = -10.0;
-    double mVrZoomDebounceUntil = -1.0;
+    double mZoomDebounceUntil = -1.0;
     bool mCursorsEnabled = true;
     int mOriginalWidth = 560;
     int mOriginalHeight = 420;

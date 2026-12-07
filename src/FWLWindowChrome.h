@@ -28,7 +28,7 @@ struct FWLWindowChromeState {
     float priorNonDefaultZoom = 1.25f;
     bool hasPriorZoom = false;
     double lastZoomStepTime = -10.0;
-    double vrZoomDebounceUntil = -1.0;
+    double zoomDebounceUntil = -1.0;
     int pendingPositionMode = -1;
     int savedSimL = 0;
     int savedSimT = 0;
@@ -638,23 +638,21 @@ inline bool BeginWindowChromeBody(
                     state.hasPriorZoom = true;
                 }
                 state.contentZoom = newZoom;
-                if (wnd.IsInVR()) {
-                    // VR windows always center-resize in XPLM; debounce wheel/repeat resize by ~0.55s
-                    // (safely above our 0.32s VR wheel repeat interval) so controls stay stationary
-                    // under the laser while rolling zoom.
-                    state.vrZoomDebounceUntil = zoomSliderActive ? -1.0 : (ImGui::GetTime() + 0.55);
-                }
+                // Match ImGee/ImgDocWindow: debounce wheel, [-]/[+], and Reset window-resize commits
+                // by 0.50s in both 2D and VR so rapid ticks trigger a single clean resize on pause
+                // (left-click slider drags still commit immediately on mouse-up).
+                state.zoomDebounceUntil = zoomSliderActive ? -1.0 : (ImGui::GetTime() + 0.50);
                 flywithlua::scu::UpdatePrefInIniFile(
                     std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
             }
 
-            // Defer proportional window resize until slider drag releases (and in VR, ~0.45s after
-            // the last wheel/repeat tick so VR center-resizing doesn't drift controls under the wand).
-            const bool vrZoomDebouncing =
-                wnd.IsInVR() && (state.vrZoomDebounceUntil > 0.0) && (ImGui::GetTime() < state.vrZoomDebounceUntil);
-            if (!zoomSliderActive && !vrZoomDebouncing && cfg.scaleWindowOnZoom &&
+            // Defer proportional window resize until slider drag releases (0ms on mouse-up) or
+            // 0.50s after the last wheel / stepper / reset tick.
+            const bool zoomDebouncing =
+                (state.zoomDebounceUntil > 0.0) && (ImGui::GetTime() < state.zoomDebounceUntil);
+            if (!zoomSliderActive && !zoomDebouncing && cfg.scaleWindowOnZoom &&
                 std::fabs(state.contentZoom - state.committedWindowZoom) > 0.001f) {
-                state.vrZoomDebounceUntil = -1.0;
+                state.zoomDebounceUntil = -1.0;
                 wnd.ScaleWindowGeometry(state.committedWindowZoom, state.contentZoom);
                 state.committedWindowZoom = state.contentZoom;
             }
