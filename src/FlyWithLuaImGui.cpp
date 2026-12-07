@@ -442,6 +442,11 @@ bool InitializeImGui()
     // Wire semantic fonts (H1, H2, Bold, Italic, Mono) to the ImGui Markdown engine
     flywithlua::UpdateImGeeMarkdownFonts();
 
+    // Slow VR thumbstick wheel repeat from ImgWindow's 0.15s (~6.7/sec) down to 0.32s
+    // (~3.1/sec) so discrete pickers (Theme, Zoom, history/macros) step calmly one notch per
+    // flick while staying safely below ImGee's 0.45s anti-hijack wheel-gesture lock timeout.
+    ImgWindow::SetDefaultVrWheelRepeatInterval(0.32f);
+
     // Note: the GPU upload happens lazily, when the first window draws.
     return true;
 }

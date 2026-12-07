@@ -958,10 +958,10 @@ void FWLLuiGeeWindow::renderZoomSuite(bool compact) {
         mHasPriorFitGeom = false;
         if (IsInVR()) {
             // VR windows always center-resize in XPLM (no position args in XPLMSetWindowGeometryVR).
-            // Debounce wheel/thumbstick and repeat-click geometry resize by ~0.45s so the Configurator
-            // and Top-Left Zoom bar stay 100% stationary while rolling zoom (slider drag still commits
-            // immediately on release).
-            mVrZoomDebounceUntil = mZoomSliderDragging ? -1.0 : (ImGui::GetTime() + 0.45);
+            // Debounce wheel/thumbstick and repeat-click geometry resize by ~0.55s (safely above our
+            // 0.32s VR wheel repeat interval) so the Configurator and Top-Left Zoom bar stay 100%
+            // stationary while rolling zoom (slider drag still commits immediately on release).
+            mVrZoomDebounceUntil = mZoomSliderDragging ? -1.0 : (ImGui::GetTime() + 0.55);
         }
         mPrefsDirty = true;
         savePrefsNow();

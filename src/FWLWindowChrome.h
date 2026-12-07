@@ -639,9 +639,10 @@ inline bool BeginWindowChromeBody(
                 }
                 state.contentZoom = newZoom;
                 if (wnd.IsInVR()) {
-                    // VR windows always center-resize in XPLM; debounce wheel/repeat resize by ~0.45s
-                    // so controls stay stationary under the laser while rolling zoom.
-                    state.vrZoomDebounceUntil = zoomSliderActive ? -1.0 : (ImGui::GetTime() + 0.45);
+                    // VR windows always center-resize in XPLM; debounce wheel/repeat resize by ~0.55s
+                    // (safely above our 0.32s VR wheel repeat interval) so controls stay stationary
+                    // under the laser while rolling zoom.
+                    state.vrZoomDebounceUntil = zoomSliderActive ? -1.0 : (ImGui::GetTime() + 0.55);
                 }
                 flywithlua::scu::UpdatePrefInIniFile(
                     std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
