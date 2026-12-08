@@ -31,14 +31,14 @@ local mixer_flags = (imgui.KnobFlags and (imgui.KnobFlags.ValueBelow + imgui.Kno
 -- Channels displayed across 2 balanced rows; adding optional aircraft channels
 -- (like SimCoders REP wind) automatically grows the window wider, not taller.
 local channels = {
-    { label = "MSTR",    dr = dr_master,   def = 0.85, tip = "**Master Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
-    { label = "ACFEXT",  dr = dr_exterior, def = 0.60, tip = "**Aircraft Exterior Volume** -- Mute detent below 5%%; double-click resets to 60%%." },
-    { label = "ACFINT",  dr = dr_interior, def = 0.85, tip = "**Aircraft Interior Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
-    { label = "PILOT",   dr = dr_pilot,    def = 0.85, tip = "**Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
-    { label = "COPILOT", dr = dr_copilot,  def = 0.85, tip = "**Co-Pilot Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
-    { label = "RADIO",   dr = dr_radio,    def = 0.85, tip = "**Radio Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
-    { label = "ENVIRO",  dr = dr_enviro,   def = 0.85, tip = "**Environment Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
-    { label = "UI",      dr = dr_ui,       def = 0.85, tip = "**UI Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%." },
+    { label = "MSTR",    dr = dr_master,   def = 0.85, tip = "**Master Volume** -- Roll wheel or drag. Step below 5% to mute; double-click for 85%." },
+    { label = "ACFEXT",  dr = dr_exterior, def = 0.60, tip = "**Aircraft Exterior Volume** -- Mute detent below 5%; double-click resets to 60%." },
+    { label = "ACFINT",  dr = dr_interior, def = 0.85, tip = "**Aircraft Interior Volume** -- Roll wheel or drag. Step below 5% to mute; double-click for 85%." },
+    { label = "PILOT",   dr = dr_pilot,    def = 0.85, tip = "**Pilot Volume** -- Roll wheel or drag. Step below 5% to mute; double-click for 85%." },
+    { label = "COPILOT", dr = dr_copilot,  def = 0.85, tip = "**Co-Pilot Volume** -- Roll wheel or drag. Step below 5% to mute; double-click for 85%." },
+    { label = "RADIO",   dr = dr_radio,    def = 0.85, tip = "**Radio Volume** -- Roll wheel or drag. Step below 5% to mute; double-click for 85%." },
+    { label = "ENVIRO",  dr = dr_enviro,   def = 0.85, tip = "**Environment Volume** -- Roll wheel or drag. Step below 5% to mute; double-click for 85%." },
+    { label = "UI",      dr = dr_ui,       def = 0.85, tip = "**UI Volume** -- Roll wheel or drag. Step below 5% to mute; double-click for 85%." },
 }
 if dr_rep_wind then
     channels[#channels + 1] = {
@@ -46,7 +46,7 @@ if dr_rep_wind then
         dr     = dr_rep_wind,
         def    = 85.0,
         is_rep = true,
-        tip    = "**REP Wind Volume** -- Roll wheel or drag. Step below 5%% to mute; double-click for 85%%.",
+        tip    = "**REP Wind Volume** -- Roll wheel or drag. Step below 5% to mute; double-click for 85%.",
     }
 end
 
@@ -84,8 +84,8 @@ create_luigee_window({
     resizable    = false,
     visible      = false,
     command      = "fwl_imgui/sound_settings/show_toggle",
-    command_desc = "Toggle ImGui LuiGee Sound Settings (NEW)",
-    macro        = "Sound Settings (NEW LuiGee)",
+    command_desc = "Toggle ImGui LuiGee Sound Settings",
+    macro        = "Sound Settings (LuiGee)",
     on_build     = function(wnd)
         if not imgui.DimmerKnob then
             imgui.TextUnformatted("DimmerKnob requires LuiGee / ImGee.")

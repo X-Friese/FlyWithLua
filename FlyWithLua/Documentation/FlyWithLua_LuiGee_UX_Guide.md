@@ -1,11 +1,11 @@
 # FlyWithLua LuiGee Modern UI & Flight-Deck UX Guide
 
-**FlyWithLua 2.8.24+ -- ImGee v1.5.4 Suite -- ImgWindow v2.5.1 -- Dear ImGui 1.92.8**  
-*Illustrated Developer & User Manual for Markdown, TimedTooltip, Tactile Widgets, Menu Strips, Typography, and In-Sim Document Viewers*
+**FlyWithLua 2.8.25+ -- ImGee v1.6.0 Suite -- ImgWindow v2.6.0 -- ImGui 1.92.8**  
+*Illustrated Developer & User Manual for Managed LuiGee Windows, Markdown, TimedTooltip, Tactile Widgets, Menu Strips, Typography, VR Ergonomics, and In-Sim Document Viewers*
 
-> **November 2026**  
+> **December 2026**  
 > **Author:** Steven L. Goldberg (`@slgoldberg`) and the Rogers  
-> **Target Release:** FlyWithLua 2.8.24+ (Built against Dear ImGui 1.92.8 & ImGee Suite v1.5.4 / ImgWindow v2.5.1)  
+> **Target Release:** FlyWithLua 2.8.25+ (Built against ImGui 1.92.8 & ImGee Suite v1.6.0 / ImgWindow v2.6.0)  
 > **Visual Gallery & Live Browser Playground:** [slgoldberg.github.io/ImGee](https://slgoldberg.github.io/ImGee/) | [Live WASM Playground](https://slgoldberg.github.io/ImGee/playground/)
 
 ![LuiGee in Action: Turnkey DocumentViewer with 1.0x header toolbars, section-jump pulldown, opacity and theme controls, floated schematics, and GFM callouts](<images/fig_doc_viewer.png =540 center>)
@@ -16,17 +16,18 @@
 
 FlyWithLua integrates **LuiGee** (*"The Lua Companion to ImGee"*), bringing modern immediate-mode UI ergonomics directly into Lua scripts across X-Plane 11.20+ and X-Plane 12+. Instead of flat debug panels, missing Unicode `<?>` boxes, and jittery cursor-chasing tooltips, script authors get physical toggle switches, 270-degree rotary dimmer dials, 1-click Reset-with-Undo sliders and combos, stationary Markdown tooltips, 2x-sharp procedural vector icons, and turnkey in-cockpit manual windows with zero C++ boilerplate.
 
-All bindings live natively in `src/FloatingWindows/FWLImGeeBindings.cpp` and `FWLDocWindow.h`, bridging Lua scripts directly to `ImgWindow` and `ImGee`.
+All bindings live natively in `src/FloatingWindows/FWLImGeeBindings.cpp`, `FWLLuiGeeWindow.cpp`, `FWLDocWindow.h`, and `FWLWindowChrome.h`, bridging Lua scripts directly to `ImgWindow` and `ImGee`.
 
 > [!TIP]
 > **Read This Manual Live Inside X-Plane:** Open `Plugins > FlyWithLua > FlyWithLua Macros > ImGui LuiGee Demo (Modern UI)` and click **User Guide** (or trigger command `FlyWithLua/LuiGee/toggle_guide`) to browse this exact `.md` document in a live `ImgDocWindow` -- complete with instant Table-of-Contents jumping, glass HUD opacity, 5 color themes, and click-to-enlarge zoom/pan image lightboxes!
 
 ### Key Capabilities
+- **Managed LuiGee Windows (`create_luigee_window`):** One-call cockpit windows in `"panel"` or compact `"widget"` chrome with built-in monospace drag bar, Zoom, 5 color themes, live Glass/Opacity, automatic `Output/preferences/FlyWithLua/<id>_prefs.ini` persistence, custom script prefs (`wnd:get_pref` / `set_pref`), and automatic command + macro registration.
 - **Rich CommonMark & GFM Markdown (`imgui.MD`):** Headings, tristate sortable/resizable GFM tables, all five GFM callout cards (`> [!NOTE]` .. `[!CAUTION]`), fenced code blocks with 1-click `[Copy]`, and 3-tier images (memory, disk, async HTTP/HTTPS) with text-wrapping floats and zoom/pan lightboxes.
 - **Turnkey In-Sim Manual Viewers (`imgui.DocWindow` & `imgui.DocumentViewer`):** Point a prefab `ImgDocWindow` at any `.md` manual in 3 lines of Lua to get an instant glass X-Plane help window with TOC section jump, 1-click scroll return, proportional zoom, Pop-Out/VR support, and disk `mtime` hot-reload.
-- **Stationary Adaptive Tooltips (`imgui.TimedTooltip`):** Hover-delayed sticky-note tooltips with viewport clamping, damped zoom scaling, click-to-toggle support on links and read-only indicators, and embedded Markdown.
-- **Tactile Widgets & Active Cursors:** Animated `ToggleButton` switches, `Knob` / `DimmerKnob` potentiometers with two-step `OFF` detents, mouse-wheel sliders/drags/combos with 1-click A/B Reset-with-Undo (`↺` / `↻`), upward-blossoming `SelectPulldown` menus with Lens UI tooltip latching, and non-blocking in-sim file dialogs.
-- **Semantic Typography & Themes:** 9-slot `ImFontRole` hierarchy, baseline-aligned inline `StyledText` (`<tiny>`, `<small>`, `<big>`, `<huge>`, `<mono>`), zero-disk `RegisterMemoryImage` textures, and curated `Charcoal` and `Rusty` color palettes.
+- **Stationary Adaptive Tooltips (`imgui.TimedTooltip`):** Hover-delayed sticky-note tooltips with viewport clamping, damped zoom scaling, click-to-toggle support on links, passive indicators, wheel chasers, and slider/combo labels, and embedded Markdown.
+- **Tactile Widgets, Active Cursors & VR Ergonomics:** Animated `ToggleButton` switches, `Knob` / `DimmerKnob` potentiometers with two-step `OFF` detents, `2%` auto-stepping mouse-wheel sliders/drags/combos with 1-click A/B Reset-with-Undo (`↺` / `↻`), upward-blossoming `SelectPulldown` menus with Lens UI tooltip latching, non-blocking in-sim file dialogs, and automatic VR laser-wand cadence/ratchet/tremor tuning (while keeping 2D desktop and 3D VR Mouse Cursor 1:1 untouched).
+- **Semantic Typography & Themes:** 9-slot `ImFontRole` hierarchy, baseline-aligned inline `StyledText` (`<tiny>`, `<small>`, `<big>`, `<huge>`, `<mono>`), zero-disk `RegisterMemoryImage` textures, and curated `Charcoal`, `Rusty`, `Dark`, `Classic`, and `Paper Light` palettes.
 
 ![Combining LuiGee Subsystems & Widgets: Live Markdown scratchpad with interactive toolbar, status capsules, GFM tables, and procedural vector icons](<images/fig_cockpit_scratchpad.png =500 center>)
 
@@ -39,14 +40,15 @@ All bindings live natively in `src/FloatingWindows/FWLImGeeBindings.cpp` and `FW
 - **[6. Dynamic ImGui Mouse Cursors](#6-dynamic-imgui-mouse-cursors)** -- Automatic `Hand`, `ResizeEW`, `ResizeNS`, and `TextInput` cursor affordances.
 - **[7. Popups, Pulldowns, Typography & Themes](#7-directional-popups-pulldowns-typography--themes)** -- `SelectPulldown`, `OpenPopupAtItem`, `StyledText`, `FontRole`, memory images, `ZoomableViewport`, and themes.
 - **[8. Turnkey In-Sim Manual Viewers (DocWindow & DocumentViewer)](#8-turnkey-in-sim-manual-viewers-imguidocwindow--imguidocumentviewer)** -- Prefab `ImgDocWindow` help windows and embedded `DocumentViewer` panels.
-- **[9. Universal C++ & Lua Alias Matrix](#9-universal-c--lua-alias-matrix)** -- Complete PascalCase, shorthand, and `snake_case` lookup table.
-- **[10. Complete Interactive Script Recipe](#10-complete-interactive-script-recipe)** & **[11. Bundled Demo Scripts](#11-bundled-demonstration-scripts--add-ons)**.
+- **[9. Managed LuiGee Windows (`create_luigee_window`) & VR Ergonomics](#9-managed-luigee-windows-create_luigee_window--vr-ergonomics)** -- Zero-boilerplate `"panel"` / `"widget"` windows, full options & handle method reference, glass helpers, and automatic VR wand behavior.
+- **[10. Universal C++ & Lua Alias Matrix](#10-universal-c--lua-alias-matrix)** -- Complete PascalCase, shorthand, and `snake_case` lookup table.
+- **[11. Complete Interactive Script Recipe](#11-complete-interactive-script-recipe)** & **[12. Bundled Demo Scripts](#12-bundled-demonstration-scripts--add-ons)**.
 
 ---
 
 ## 2. Markdown Extension (`imgui.Markdown` / `MD`)
 
-The Markdown extension parses standard Markdown syntax and renders it as native Dear ImGui draw commands within the current window.
+The Markdown extension parses standard Markdown syntax and renders it as native ImGui draw commands within the current window.
 
 ### Semantic Font Auto-Wiring
 The Markdown system automatically hooks into FlyWithLua's **Named Font Registry**:
@@ -307,7 +309,7 @@ imgui.MD.Text("For aircraft manuals, see the [FlyWithLua Documentation](https://
 
 <img src="images/fig_timed_tooltips.png" align="right" width="460" alt="Stationary TimedTooltip with dwell delay and embedded status pills"/>
 
-The standard Dear ImGui tooltip (`imgui.SetTooltip`) suffers from several UX limitations in desktop flight simulators:
+The standard ImGui tooltip (`imgui.SetTooltip`) suffers from several UX limitations in desktop flight simulators:
 - **Cursor tracking / Jitter:** The tooltip position moves with every sub-pixel mouse movement, distracting the pilot.
 - **Zero Reading Intelligence:** Disappears instantly when the mouse nudges off the target, regardless of how much text remains to read.
 - **Style Contamination:** Inherits whatever window padding, spacing, or color overrides happen to be active on the widget stack.
@@ -333,7 +335,7 @@ imgui.TimedTooltip.MD.Text("### Pitot Tube Heating System\n\n" ..
 ```
 
 #### Click-to-Toggle Links, Read-Only Indicators & Proxy Tooltips
-- **Automatic Read-Only Indicator Toggling & Click-Only Tooltips (`hover_delay_cycles = -1`):** Any `TimedTooltip` attached directly after `ButtonLink`, `SmallButtonLink`, `TextLink` (when called without a URL), `Badge`, `Pill`, `BadgeNamed`, `PillNamed`, `Kbd`, `Icon`, `Spinner`, `RadialTimer`, or `CountdownTimer` automatically pins open on click and dismisses on a second click. To suppress hover auto-pop so a tooltip opens **only** on click, pass a per-call config table `{ hover_delay_cycles = -1 }` as the first argument to `TimedTooltip.Text`, `TextMD`, `TextLink`, `TextMDLink`, `TextUnformatted`, or `TextMDUnformatted` (e.g. `imgui.TimedTooltip.TextMD({ hover_delay_cycles = -1 }, "**Click-only note**")`; setting `max_display_cycles = -1` also disables auto-hide).
+- **Automatic Read-Only Indicator Toggling & Click-Only Tooltips (`hover_delay_cycles = -1`):** Any `TimedTooltip` attached directly after `ButtonLink`, `SmallButtonLink`, `TextLink` (when called without a URL), `Badge`, `Pill`, `BadgeNamed`, `PillNamed`, `Kbd`, `Icon`, `Spinner`, `RadialTimer`, `CountdownTimer`, `AdjustItemOnMouseWheel`, `CycleItemOnMouseWheel`, or the right-hand label of any wheel slider, drag, or combo automatically pins open on click (even in VR, surviving post-click cursor clears) and dismisses on a second click or clicking outside. To suppress hover auto-pop so a tooltip opens **only** on click, pass a per-call config table `{ hover_delay_cycles = -1 }` as the first argument to `TimedTooltip.Text`, `TextMD`, `TextLink`, `TextMDLink`, `TextUnformatted`, or `TextMDUnformatted` (e.g. `imgui.TimedTooltip.TextMD({ hover_delay_cycles = -1 }, "**Click-only note**")`; setting `max_display_cycles = -1` also disables auto-hide).
 - `imgui.TimedTooltip.TextLink(fmt, ...)` / `imgui.TimedTooltip.TextMDLink(fmt, ...)`: Attaches a hand cursor and click-to-toggle tooltip behavior to the preceding item.
 - `imgui.TimedTooltip.ToggleOnClick()`: Marks the preceding widget eligible for click-to-pin / click-to-dismiss tooltip toggling.
 - `imgui.TimedTooltip.TextProxy(item_id, is_hovered, fmt, ...)` / `TextMDProxy(...)`: Drives a stationary tooltip from a synthetic widget ID and explicit hover boolean (used for custom canvas regions or open-menu Lens UI items).
@@ -380,7 +382,7 @@ if m_chg then light_mode = new_mode end
 
 <img src="images/fig_sliders_reset.png" align="right" width="460" alt="Mouse-Wheel Sliders & Combos with Reset: Natural wheel stepping and flush 1-click A/B undo chasers"/>
 
-All scalar and preset controls support hover-and-scroll mouse-wheel adjustment (`Shift` for `0.25x` fine, `Ctrl`/`Cmd` for `4x` coarse, plus `Ctrl`/`Cmd+Click` on a slider or drag to type an exact value) and optional 1-click Reset/Undo memory (`imgui.SetResetButtonUndoEnabled(true)`). Every `*WithReset` control also returns the prior pre-reset value as an optional 3rd return value (`changed, new_val, last_val`):
+All scalar and preset controls support hover-and-scroll mouse-wheel adjustment (`Shift` for `0.25x` fine, `Ctrl`/`Cmd` for `4x` coarse, plus `Ctrl`/`Cmd+Click` on a slider or drag to type an exact value) and optional 1-click Reset/Undo memory (`imgui.SetResetButtonUndoEnabled(true)`). Omitting `wheel_step` (or passing `0`) on float sliders and drags automatically scales each notch to **2% of the control's span** (`(max - min) * 0.02`), giving uniform smooth gliding across arbitrary ranges (such as `-1..1`, `0..1`, or `0..100`) in both 2D and VR. Every `*WithReset` control also returns the prior pre-reset value as an optional 3rd return value (`changed, new_val, last_val`):
 - `changed, new_val [, last_val] = imgui.SliderWithReset(label, val, min, max, default_val, [format], [flags], [wheel_step], [reset_tooltip])`
 - `changed, new_val [, last_val] = imgui.SliderIntWithReset(label, val, min, max, default_val, [format], [flags], [wheel_step], [reset_tooltip])`
 - `changed, new_val = imgui.PercentSlider(label, val, [min], [max], [format], [flags], [wheel_step])`
@@ -471,9 +473,9 @@ if eng_chg then eng_vol = eng end
 ```
 
 ### `changed, new_val = imgui.AdjustItemOnMouseWheel(val, min, max, [step])`
-Detects mouse wheel scrolling when hovering over the preceding item (e.g. a button or custom area) and increments or decrements the floating-point value.
+Detects mouse wheel scrolling when hovering over the preceding item (e.g. a button or custom area) and increments or decrements the floating-point value. Passing `0` or omitting `step` defaults to a proportional 2% step (`(max - min) * 0.02`). Clicking the button toggles any trailing `TimedTooltip` on or off.
 ```lua
-imgui.Button(string.format("NAV 1: %.2f MHz", nav1_freq), 220, 30)
+imgui.Button(string.format("NAV 1: %.2f MHz###nav1", nav1_freq), 220, 30)
 local changed, new_freq = imgui.AdjustItemOnMouseWheel(nav1_freq, 108.00, 117.95, 0.05)
 if changed then
     nav1_freq = new_freq
@@ -484,12 +486,15 @@ end
 Cycles an integer index (1-based `[1..count]`, explicit range `(idx, min_idx, max_idx, [wrap], ...)`, or boolean `(bool_val, [natural_order])`) when the mouse wheel is scrolled over the preceding widget. For simple up=ON / down=OFF boolean stepping on custom items, call `imgui.ToggleItemOnMouseWheel(bool_val, [set_cursor])`.
 ```lua
 local gear_modes = { "UP", "OFF", "DOWN" }
-imgui.Button(string.format("Gear Lever: %s", gear_modes[gear_idx]), 200, 30)
+imgui.Button(string.format("Gear Lever: %s###gear", gear_modes[gear_idx]), 200, 30)
 local changed, new_idx = imgui.CycleItemOnMouseWheel(gear_idx, #gear_modes, true)
 if changed then
     gear_idx = new_idx
 end
 ```
+
+> [!IMPORTANT]
+> **Use `###id` (Triple Hash) on Dynamic Wheel-Button Labels:** Whenever a button's visible text changes as you scroll (like `"NAV 1: %.2f MHz###nav1"` or `"Gear Lever: %s###gear"`), always append **`###id`** rather than `##id`. In ImGui, `##id` hides the suffix visually but still hashes the changing prefix text, producing a new widget ID after the first notch -- which causes the scroll-gesture lock to reject subsequent ticks in the same continuous scroll or VR thumbstick hold! `###id` keeps the widget ID constant while the label updates.
 
 ### Clickable Links & Active Cursor Affordances (`imgui.ButtonLink`, `TextLink`, `ExternalTextLink`, `CheckboxLink`, ...)
 
@@ -562,7 +567,7 @@ imgui.CopyLastItemButton("##copy_icao")
 ```
 
 ### `start_idx, end_idx, cur_pos = imgui.GetInputTextSelection()`
-Inspects the active Dear ImGui text input or multiline buffer.
+Inspects the active ImGui text input or multiline buffer.
 - Returns 0-based character indices `[start_idx, end_idx)` and current cursor position `cur_pos`.
 - Returns `-1, -1, -1` when no input text item is active or no selection is made.
 
@@ -859,7 +864,7 @@ Switch curated ImGee cockpit color themes per window context, or launch external
 - `imgui.StyleColorsCharcoal()` / `imgui.ApplyDefaultTheme()` -- Low-glare Charcoal studio slate palette (default).
 - `imgui.StyleColorsRusty()` -- Warm bronze / terracotta aviation palette.
 - `imgui.StyleColorsPaperLight()` -- Clean, publication-grade light palette for daytime flight & manuals.
-- `imgui.StyleColorsDark()`, `imgui.StyleColorsLight()`, `imgui.StyleColorsClassic()` -- Standard Dear ImGui palettes.
+- `imgui.StyleColorsDark()`, `imgui.StyleColorsLight()`, `imgui.StyleColorsClassic()` -- Standard ImGui palettes.
 - `ok = imgui.OpenURL(url_or_path)` and `ok = imgui.OpenDocument(local_path)` -- Opens web URLs or simulator-relative PDF/text documents in the user's native viewer.
 
 ![Curated Color Themes: Charcoal studio slate default and Rusty warm bronze side-by-side](<images/fig_themes_comparison.png =780 center>)
@@ -955,26 +960,109 @@ Additional `DocViewer` helpers & synced search state:
 - `imgui.ApplyDocumentViewerTheme(theme_idx, [transparent_hud], [opacity])` with `imgui.DocumentViewerTheme` constants.
 
 ### 3. Built-In ImGee Interactive Showcase (`ShowImGeeDemoContent` & `ShowImGeeDemoWindow`)
-Just like stock Dear ImGui ships `imgui.ShowDemoWindow()`, LuiGee exposes ImGee's 8-tab interactive C++ showcase directly to Lua scripts:
-- `imgui.ShowImGeeDemoContent([str_id])` -- Embeds the full 8-tab showcase (Overview & Themes, Sliders/Toggles/Knobs, Menus/Pulldowns/Links, Tooltips/Badges/Spinners, Vector Icons, File Dialog & Diagnostics, DocumentViewer & Find, and Markdown & GFM Tables) directly inside any FlyWithLua `float_wnd` builder callback. Recommended for X-Plane floating windows so the showcase fills the native window without nested clipping.
-- `still_open = imgui.ShowImGeeDemoWindow([is_open])` -- Opens the showcase in its own inner Dear ImGui window (mirroring `imgui.ShowDemoWindow`).
+Just like stock ImGui ships `imgui.ShowDemoWindow()`, LuiGee exposes ImGee's 8-tab interactive C++ showcase directly to Lua scripts:
+- `imgui.ShowImGeeDemoContent([str_id])` -- Embeds the full 8-tab showcase (Overview & Themes, Sliders/Toggles/Knobs, Menus/Pulldowns/Links, Tooltips/Badges/Spinners, Vector Icons, File Dialog & Diagnostics, DocumentViewer & Find, and Markdown & GFM Tables) directly inside any FlyWithLua `float_wnd` or `create_luigee_window` builder callback. Recommended for X-Plane floating windows so the showcase fills the native window without nested clipping.
+- `still_open = imgui.ShowImGeeDemoWindow([is_open])` -- Opens the showcase in its own inner ImGui window (mirroring `imgui.ShowDemoWindow`).
 - `imgui.SetImGeeDemoTab(tab_index_0_based)` (`0..7`) and `imgui.SetImGeeDemoTheme(theme_index)` (`0..4`) -- One-shot programmatic tab and theme preset selection applied on the next showcase frame without locking out manual clicks.
 
 ```lua
--- Render the 8-tab ImGee showcase inside a FlyWithLua floating window:
-local showcase_wnd = float_wnd_create(900, 660, 1, true)
-float_wnd_set_title(showcase_wnd, "ImGee Interactive Showcase")
-float_wnd_set_imgui_builder(showcase_wnd, "build_imgee_showcase")
-function build_imgee_showcase(wnd, x, y)
-    imgui.ShowImGeeDemoContent("##MyImGeeShowcase")
-end
+-- Render the 8-tab ImGee showcase inside a managed LuiGee window:
+create_luigee_window({
+    id       = "imgee_showcase",
+    title    = "ImGee Interactive Showcase",
+    width    = 900,
+    height   = 660,
+    on_build = function(wnd)
+        imgui.ShowImGeeDemoContent("##MyImGeeShowcase")
+    end,
+})
 ```
 
 ---
 
-## 9. Universal C++ & Lua Alias Matrix
+## 9. Managed LuiGee Windows (`create_luigee_window`) & VR Ergonomics
 
-FlyWithLua provides comprehensive alias coverage matching both standard Dear ImGui PascalCase conventions and C++ namespace aliases:
+New in **FlyWithLua 2.8.25+**, `create_luigee_window(...)` replaces hundreds of lines of manual window boilerplate (decoration setup, drag bar, pop-out/dock button, zoom scaling, glass/opacity toggling, 5-theme switching, prefs `.ini` saving, and command/macro plumbing) with a single declarative call.
+
+### 1. Creating a Managed Window (`create_luigee_window`)
+Also aliased as `luigee_wnd_create`, `imgui.CreateWindow`, and `imgui.create_window`. Supports five flexible call signatures:
+- `wnd = create_luigee_window(opts_table)`
+- `wnd = create_luigee_window(width, height [, opts_table])`
+- `wnd = create_luigee_window(width, height, x, y [, opts_table])`
+- `wnd = create_luigee_window(title, width, height [, opts_table])`
+- `wnd = create_luigee_window()` *(auto-derives title and prefs ID slug from the calling `.lua` script filename)*
+
+#### Two Chrome Styles (`chrome = "panel"` vs `"widget"`)
+- **`"panel"` (default, 560x420):** Full Row-1 monospace drag bar (`[Title]`, Pop-Out/Dock, `[X]`) plus a fixed-`1.0x` Row-2 control strip (`Zoom`, `Theme`, `Glass` / `Opacity`, `[Fit]`, and dynamic cursor toggle). Automatically collapses appearance controls into a compact `[gear]` popover whenever the user narrows the window.
+- **`"widget"` (compact, 320x260):** Tight floating-instrument chrome with a Row-1 monospace drag bar and a top-left `[gear]` appearance popover (`Zoom`, `Theme`, `Glass`, `Opacity`, cursors), leaving zero Row-2 toolbar overhead. Ideal for rotary audio mixers, checklist strips, and mini HUDs.
+
+#### Options Table Reference
+
+| Option | Alias(es) | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `prefs_id` | *script stem* | Slug used for `Output/preferences/FlyWithLua/<id>_prefs.ini`. |
+| `title` | -- | *prettified stem* | Title shown in the monospace drag bar and popped-out OS window bar. |
+| `chrome` | `style` | `"panel"` | `"panel"` (full toolbar) or `"widget"` (`"compact"` / `"tight"` gear popover). |
+| `width`, `height` | `w`, `h` | `560x420` / `320x260` | Baseline `1.0x` window dimensions in pixels. |
+| `min_width`, `min_height` | `minWidth`, `minHeight` | `0` (auto) | Minimum resize limits; `0` selects sensible chrome-aware minimums. |
+| `placement` | `position`, `anchor` | `"top_left"` | First-run screen anchor (`"top_left"`, `"top_center"`, `"top_right"`, `"center"`, `"bottom_left"`, `"bottom_center"`, `"bottom_right"`). |
+| `x`, `y` | `offset_x`, `offset_y` | `0`, `0` | Optional pixel offset from the chosen `placement` anchor. |
+| `resizable` | -- | `true` | `false` locks fixed aspect ratio (`decoration = 2`) while `Zoom` still scales the window proportionally! |
+| `visible` | -- | `true` | Initial visibility (`false` starts hidden until toggled via command/macro or `wnd:show()`). |
+| `persist` | `save_prefs` | `true` | Automatically loads & saves geometry, zoom, theme, glass, opacity, cursors, and custom script prefs to `<id>_prefs.ini`. |
+| `destroy_on_close` | -- | `false` | When `false`, clicking `[X]` hides the window cleanly so commands/macros re-open it in place; `true` destroys it on close. |
+| `theme` | -- | `0` (`"Charcoal"`) | Initial theme (`0..4` or `"Charcoal"`, `"Rusty"`, `"Dark"`, `"Classic"`, `"Paper Light"`), or `false` to hide the theme picker. |
+| `glass` | `transparent` | `true` | First-run transparent HUD glass state (`true` = live glass backdrop at `opacity`). |
+| `glass_controls` | `enable_glass` | `true` | Show or hide the Glass & Opacity controls in the window chrome. |
+| `opacity` | -- | `0.95` | First-run glass backdrop opacity (`0.25 .. 1.00`, adjusted in smooth 2% wheel steps). |
+| `zoom` | -- | `1.0` | Initial zoom factor (number), or `false` to disable zoom controls completely. |
+| `min_zoom`, `max_zoom` | `minZoom`, `maxZoom` | `0.75`, `2.00` | Per-window zoom range bounds (clamped to `0.25 .. 1.00` min and `1.00 .. 4.00` max). |
+| `scale_on_zoom` | -- | `true` | Proportionally scales the outer X-Plane window geometry as zoom changes (debounced cleanly across 2D & VR). |
+| `fit` | `fit_button` | `true` | Shows the `[Fit]` button (automatically shown only when `resizable = true`). |
+| `cursor_toggle` | `cursors_control` | `true` | Shows the dynamic ImGui cursor pointer toggle button in the chrome. |
+| `cursors` | -- | `true` | Initial dynamic ImGui cursor state (overridden by saved prefs on subsequent runs). |
+| `on_build` | `build` | *nil* | `function(wnd)` (or global function name) invoked inside the zoomed body region every frame. |
+| `on_footer` | `footer` | *nil* | `function(wnd)` (or global function name) rendered in a fixed-`1.0x` pinned bottom footer bar. |
+| `on_close` | `close` | *nil* | `function(wnd)` (or global function name) called when the user closes `[X]`. |
+| `command` | -- | *nil* | Automatically registers an X-Plane toggle command (e.g. `"my_script/window/toggle"`). |
+| `command_desc` | `command_description` | `"Toggle <title>"` | Human-readable description shown in X-Plane's Keyboard/Joystick bindings UI. |
+| `macro` | -- | *nil* | Registers a FlyWithLua Macros entry (string label, or `true` to reuse `title`); auto-links to `command` when both are given. |
+
+#### Handle Methods & Per-Window Custom Preferences
+Every `create_luigee_window` handle supports clean colon methods (and is also accepted by all legacy `float_wnd_*` functions):
+
+| Method | Signature / Return | Description |
+| :--- | :--- | :--- |
+| **Visibility & Focus** | `wnd:show()`, `wnd:hide()`, `wnd:toggle() -> vis`, `wnd:is_visible() -> bool`, `wnd:set_visible(bool)`, `wnd:bring_to_front()` | Shows, hides, toggles, or focuses the window (automatically migrating to/from VR on show). |
+| **Window State** | `wnd:is_popped() -> bool`, `wnd:is_vr() -> bool`, `wnd:set_title(str)`, `wnd:destroy()` | Queries OS pop-out / VR state, updates title live, or destroys the window. |
+| **Geometry** | `wnd:set_position(x, y)`, `wnd:set_geometry(l, t, r, b)`, `wnd:get_geometry() -> l, t, r, b`, `wnd:get_dimensions() -> w, h` | Reads or sets screen/VR geometry directly. |
+| **Appearance** | `wnd:set_glass(bool, [opacity])`, `wnd:get_glass() -> bool, opacity`, `wnd:set_theme(idx_or_name)`, `wnd:get_theme() -> idx, name` | Controls Glass HUD backdrop, opacity, and 5-preset color themes. |
+| **Zoom & Layout** | `wnd:set_zoom(factor)`, `wnd:get_zoom() -> factor`, `wnd:fit()` | Reads or sets zoom scale, or snaps window dimensions back to fitted baseline. |
+| **Cursors** | `wnd:set_cursors(bool)`, `wnd:get_cursors() -> bool` | Toggles dynamic ImGui mouse cursors for this window. |
+| **Custom Prefs** | `wnd:get_pref(key, [default]) -> val`, `wnd:set_pref(key, val)`, `wnd:save_prefs()` | Stores and retrieves your script's own bool, number, or string settings inside `<id>_prefs.ini` (coerced automatically to match the type of `default`). |
+
+#### Low-Level Glass & Chrome Helpers (for `float_wnd_create` Scripts)
+Existing scripts using `float_wnd_create(...)` can also opt into modern Glass HUD backdrops and drag-bar plumbing without migrating to `create_luigee_window`:
+- `float_wnd_set_glass(wnd, enabled, [opacity])` -- Enables or disables a translucent Glass backdrop (`opacity` in `0.25 .. 1.00`) on any ImGui floating window.
+- `float_wnd_begin_chrome_body(wnd, [title], [show_pop_out]) -> ok` and `float_wnd_end_chrome_body(wnd)` -- Renders the standard monospace Row-1 drag bar around custom window content.
+- `float_wnd_set_drag_area(wnd, l, t, r, b)` / `float_wnd_clear_drag_area(wnd)` / `float_wnd_is_moving(wnd) -> bool` / `float_wnd_is_vr(wnd) -> bool` -- Custom drag-bar hit-testing, move-state queries, and VR state detection.
+
+---
+
+### 2. VR Cockpit Ergonomics (Automatic in `ImgWindow v2.6.0` & `ImGee v1.6.0`)
+LuiGee windows, `DocWindow`, `CockpitNotes`, the built-in **Developer Console** (compact **Bar 1-Row** chrome), and the **Macros Browser** (**Bar Title** chrome) work out of the box in X-Plane 12 VR with zero extra Lua code:
+
+- **Automatic VR Laser Wand vs. 3D VR Mouse Detection:** `ImgWindow` checks X-Plane's `sim/graphics/VR/using_3d_mouse` dataref automatically. When aiming with **VR laser wands**, FlyWithLua applies:
+  - **Smooth Continuous Gliding (`0.06s` cadence x `2%` step):** Holding a VR thumbstick on sliders, opacity bars, or rotary knobs glides smoothly end-to-end in ~3 seconds (~16.7 ticks/sec) without choppy stepping.
+  - **Discrete Picker Ratchet (`0.40s`):** Discrete selectors (`Theme`, `Baro`, `Camera`, combos, pulldowns, and Dev Console `lua>` history / Macros search via the VR capture halo) step cleanly one option at a time instead of blasting past your target, with instant `0ms` direction reversal for overshoot recovery.
+  - **Oblique Trigger Tremor Tolerance (`18px`):** Prevents hand-controller trigger-squeeze jitter at steep cockpit angles from turning a click into an accidental drag that kills a tooltip.
+- **1:1 Desktop & 3D VR Mouse Feel:** Whenever you are on a 2D desktop monitor or have X-Plane's **3D VR Mouse Cursor** enabled, all VR wand throttling, ratcheting, and drag tolerances disengage automatically for crisp 1:1 mouse response.
+
+---
+
+## 10. Universal C++ & Lua Alias Matrix
+
+FlyWithLua provides comprehensive alias coverage matching both standard ImGui PascalCase conventions and C++ namespace aliases:
 
 | Category | Primary API | Short Alias | Global Scope | Suffix Style |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1057,6 +1145,9 @@ FlyWithLua provides comprehensive alias coverage matching both standard Dear ImG
 | **Zoomed Viewport** | `imgui.BeginZoomedViewport` | `imgui.EndZoomedViewport` | `imgui.ZoomViewportControls` | `imgui.SetViewportZoom` |
 | **Document Viewer** | `imgui.DocumentViewer` | `imgui.DocViewer.Render` | `DocViewer.Render` | `imgui.ParseMarkdownToc` |
 | **Document Find** | `imgui.OpenDocumentSearch` | `imgui.DocViewer.OpenSearch` | `DocWindow.OpenSearch` | `imgui.StepDocumentSearchMatch` |
+| **Managed LuiGee Window** | `create_luigee_window` | `luigee_wnd_create` | `imgui.CreateWindow` | `imgui.create_window` |
+| **Window Glass Backdrop** | `float_wnd_set_glass` | -- | `wnd:set_glass` | `wnd:get_glass` |
+| **Window Chrome Body** | `float_wnd_begin_chrome_body` | `float_wnd_end_chrome_body` | -- | -- |
 | **Prefab Doc Window** | `imgui.DocWindow.Create` | `imgui.CreateDocWindow` | `DocWindow.Create` | `float_wnd_create_doc` |
 | **ImGee Showcase** | `imgui.ShowImGeeDemoContent` | `imgui.show_imgee_demo_content` | `imgui.ShowImGeeDemoWindow` | `imgui.show_imgee_demo_window` |
 | **Showcase Controls** | `imgui.SetImGeeDemoTab` | `imgui.set_imgee_demo_tab` | `imgui.SetImGeeDemoTheme` | `imgui.set_imgee_demo_theme` |
@@ -1072,55 +1163,73 @@ FlyWithLua provides comprehensive alias coverage matching both standard Dear ImG
 
 ---
 
-## 10. Complete Interactive Script Recipe
+## 11. Complete Interactive Script Recipe
 
-Here is a minimal, complete script showing all extensions working together:
+Here is a minimal, complete `v2.8.25+` script using `create_luigee_window(...)` -- automatic Zoom, 5 Themes, Glass/Opacity, command + macro registration, and persistent prefs in ~40 lines of Lua:
 
 ```lua
-if not SUPPORTS_FLOATING_WINDOWS then return end
-
-local wnd = float_wnd_create(540, 420, 1, true)
-float_wnd_set_title(wnd, "Avionics LuiGee Demo")
-float_wnd_set_imgui_builder(wnd, "build_avionics_wnd")
+if not SUPPORTS_FLOATING_WINDOWS or not create_luigee_window then return end
 
 local ap_master = true
 local altitude_target = 10000
 
-function build_avionics_wnd(wnd, x, y)
-    -- Markdown Header with Pill
-    MD.Text("# Flight Management System <badge blue>ACTIVE</badge>")
-    MD.Text("Current status: <pill green>EN ROUTE</pill> | Baro: **29.92 inHg**")
-    imgui.Separator()
+local wnd = create_luigee_window({
+    id           = "avionics_luigee_demo",
+    title        = "Avionics LuiGee Demo",
+    width        = 540,
+    height       = 300,
+    placement    = "center",
+    command      = "my_avionics/panel/toggle",
+    command_desc = "Toggle Avionics LuiGee Demo",
+    macro        = "Avionics LuiGee Demo",
+    on_build     = function(self)
+        -- Markdown Header with Pill
+        MD.Text("# Flight Management System <badge blue>ACTIVE</badge>")
+        MD.Text("Current status: <pill green>EN ROUTE</pill> | Baro: **29.92 inHg**")
+        imgui.Separator()
 
-    -- Animated Toggle with TimedTooltip
-    local changed, new_ap = imgui.ToggleButton("Autopilot Master", ap_master)
-    if changed then ap_master = new_ap end
-    TimedTooltip.MD.Text("### Autopilot Master Control\n" ..
-                         "Toggles coupled lateral and vertical flight directors.\n" ..
-                         "<color #00bc8c>Safe to disengage during cruise flight.</color>")
+        -- Animated Toggle with TimedTooltip
+        local changed, new_ap = imgui.ToggleButton("Autopilot Master", ap_master)
+        if changed then
+            ap_master = new_ap
+            self:set_pref("ap_master", ap_master)
+        end
+        TimedTooltip.MD.Text("### Autopilot Master Control\n" ..
+                             "Toggles coupled lateral and vertical flight directors.\n" ..
+                             "<color #00bc8c>Safe to disengage during cruise flight.</color>")
 
-    -- Altitude Target with Mouse Wheel Tuning
-    imgui.Spacing()
-    imgui.Button(string.format("Target Altitude: %5d ft (Scroll Wheel)##alt", altitude_target), 300, 30)
-    local alt_changed, new_alt = imgui.AdjustItemOnMouseWheel(altitude_target, 0, 45000, 500)
-    if alt_changed then altitude_target = math.floor(new_alt) end
-    TimedTooltip.Text("Scroll mouse wheel over button to adjust target altitude in 500 ft steps.")
+        -- Altitude Target with Mouse Wheel Tuning (note ###alt for a stable ID!)
+        imgui.Spacing()
+        imgui.Button(string.format("Target Altitude: %5d ft (Scroll Wheel)###alt", altitude_target), 320, 30)
+        local alt_changed, new_alt = imgui.AdjustItemOnMouseWheel(altitude_target, 0, 45000, 500)
+        if alt_changed then
+            altitude_target = math.floor(new_alt)
+            self:set_pref("altitude_target", altitude_target)
+        end
+        TimedTooltip.Text("Scroll mouse wheel or hold VR thumbstick over button to adjust target altitude in 500 ft steps.")
 
-    -- Hyperlink to Documentation
-    imgui.Spacing()
-    imgui.Separator()
-    imgui.TextLink("FlyWithLua Online Documentation", "https://github.com/sparker256/FlyWithLua")
+        -- Hyperlink to Documentation
+        imgui.Spacing()
+        imgui.Separator()
+        imgui.TextLink("FlyWithLua Online Documentation", "https://github.com/sparker256/FlyWithLua")
+    end,
+})
+
+-- Restore saved custom script preferences on load:
+if wnd then
+    ap_master       = wnd:get_pref("ap_master", ap_master)
+    altitude_target = math.floor(wnd:get_pref("altitude_target", altitude_target))
 end
 ```
 
 ---
 
-## 11. Bundled Demonstration Scripts & Add-ons
+## 12. Bundled Demonstration Scripts & Add-ons
 
 FlyWithLua includes production-grade example scripts and turnkey add-ons pre-installed in `FlyWithLua/Scripts/`:
 
 ### 1. `ImGui_LuiGee_Demo.lua` (Visual Feature Showcase & Live Manual Launcher)
-Pre-installed in `FlyWithLua/Scripts/` and registered under `Plugins > FlyWithLua > FlyWithLua Macros`:
+Pre-installed in `FlyWithLua/Scripts/` (built on `create_luigee_window` in `"panel"` mode) and registered under `Plugins > FlyWithLua > FlyWithLua Macros`:
 - **`ImGui LuiGee Demo (Modern UI)`** (`FlyWithLua/LuiGee/toggle`) -- Interactive 6-tab widget & extension sandbox (from `Scripts/ImGui_LuiGee_Demo.lua`).
 - **`ImGui Interactive Showcase`** (`FlyWithLua/ImGee/toggle_demo`, command-only) -- Opens the built-in 8-tab ImGee Interactive Showcase window.
 - **Live LuiGee User Guide** (click **User Guide** in the demo, or bind `FlyWithLua/LuiGee/toggle_guide`) -- Opens this illustrated UX Guide live inside X-Plane via `imgui.DocWindow.Create`.
@@ -1128,13 +1237,17 @@ Pre-installed in `FlyWithLua/Scripts/` and registered under `Plugins > FlyWithLu
 A comprehensive interactive sandbox window demonstrating:
 - Headings, soft-wrapping, bold, italic, and strikethrough typography.
 - Nested multi-line code blocks with syntax highlighting, copy buttons, and CommonMark indent conformance.
-- Tactile avionics widgets: animated toggles, segmented toggles, resettable sliders, percent sliders, and 270° rotary dials.
+- Tactile avionics widgets: animated toggles, segmented toggles, resettable sliders, percent sliders, mouse-wheel chasers, and 270° rotary dials.
 - Procedural spinners, sweep dials, and countdown timers.
-- Interactive TimedTooltips with rich embedded Markdown.
-- **Dynamic Proportional Window Zoom:** 50% to 200% canvas zoom with automatic window aspect-ratio scaling, 1-point exact quantum steppers, and 1-click A/B toggle memory.
+- Interactive TimedTooltips with rich embedded Markdown and click-to-toggle pinning.
+- **Managed Panel Chrome & Dynamic Zoom:** Automatic monospace drag bar, 5 color themes, Glass HUD opacity, 75% to 200% proportional window zoom, `[Fit]` baseline snap, and per-window prefs persistence.
 - **Phase 3 Widgets & Sized Typography:** Zero-scroll-leak `SelectPulldown` with in-menu wheel cycling, directional popups blossoming UP or DOWN (`OpenPopupAtItem`), standalone inline `TextStyled` typography with embedded icons, inline size tags (`<tiny>`, `<small>`, `<regular>`, `<big>`, `<huge>`), direct semantic text helpers (`imgui.SmallText`, `imgui.TinyText`, `imgui.TitleText`, `imgui.MonoText`), and zero-disk in-memory GPU texture decoding (`imgui.RegisterMemoryImage`).
 
-### 2. `CockpitNotes` Add-on (`CockpitNotes.lua`)
+### 2. `ImGui_LuiGee_sound_settings.lua` (Compact `"widget"`-Mode Rotary Audio Mixer)
+A clean ~130-line reference example in `FlyWithLua/Scripts/` demonstrating `create_luigee_window` in compact **`"widget"`** mode (`resizable = false` with proportional Zoom scaling and top-left `[gear]` appearance popover):
+- Drives all 8 X-Plane sound channels (`MSTR`, `ACFEXT`, `ACFINT`, `PILOT`, `COPILOT`, `RADIO`, `ENVIRO`, `UI`) -- plus automatic **SimCoders REP** wind-volume detection when installed -- using `imgui.DimmerKnob` rotary dials with 2-step `OFF` mute detents, `2%` smooth wheel/VR gliding, double-click reset, and `TimedTooltip` Markdown descriptions.
+
+### 3. `CockpitNotes` Add-on (`CockpitNotes.lua`)
 A full-featured, professional in-cockpit notes and briefing pad located in `FlyWithLua/Scripts/CockpitNotes/`:
 - **Three Workflow Modes:** Fullscreen **Write**, side-by-side **Split**, and distraction-free flight **Preview**.
 - **Tactile Canvas Font Zoom:** Range from 50% to 200% with exact 1-point quantum steppers, mouse wheel adjust, and 1-click A/B toggle back to 100% baseline.
