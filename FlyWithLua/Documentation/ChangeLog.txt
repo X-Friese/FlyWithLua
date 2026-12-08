@@ -1,126 +1,25 @@
-v2.7.0 added support for floating windows and VR and new name NG (Next Generation)
+v2.8.25 Managed LuiGee Windows, VR Ergonomics & ImgWindow v2.6.0 / ImGee v1.6.0:
+  - Added the managed create_luigee_window() Lua API (also aliased as luigee_wnd_create / imgui.CreateWindow) with "panel" and compact "widget" chrome styles: automatic monospace drag bar, left-aligned proportional Zoom (with configurable min_zoom / max_zoom and [Fit] baseline undo), 5 color themes, live Glass HUD & Opacity, dynamic cursor toggle, automatic Output/preferences/FlyWithLua/<id>_prefs.ini persistence (+ custom wnd:get_pref / wnd:set_pref), and automatic command + macro registration. Also added float_wnd_set_glass() for legacy float_wnd_create scripts.
+  - Upgraded to ImgWindow v2.6.0 and ImGee v1.6.0:
+    * Fixed a Panel Graphics XPLMTextureResource use-after-destruction CTD under ImGui v1.92+ when dynamic font atlas growth ran across multiple open windows.
+    * Added automatic VR laser-wand vs. 3D VR Mouse Cursor detection (sim/graphics/VR/using_3d_mouse): VR laser wands get smooth 0.06s x 2% continuous slider/knob gliding, a 0.40s discrete picker ratchet, and 18px oblique trigger-tremor tolerance, while 2D desktop and 3D VR Mouse Cursor stay 1:1 untouched.
+    * Added universal per-context scroll-gesture ownership locking, click-pinned TimedTooltips across passive controls and wheel-control labels, unified 0.50s zoom resize debouncing, dynamic v1.92+ Markdown/StyledText size-tag scaling, proportional 2% float slider auto-stepping, unified ToggleButton hitboxes, stacked rotary knob alignment & double-click drag-creep lock, and the refreshed 8-tooth "gear" icon.
+  - Unified Developer Console (Bar 1-Row layout with inline LUA RUNNING status & Auto-open on error) and Macros Browser (Bar Title layout) with left-aligned Zoom, Pop-Out/Pop-In dock handling, VR wheel-latch capture halo for thumbstick history/search stepping, case-insensitive VR console meta-commands, and automatic checked-state synchronization for switch macros backed by Lua globals or DataRefs.
+  - Hardened Lua ImGui text/tooltip/tree bindings against stray '%' format characters (emitting "%s") and fixed Reload Scripts teardown ordering so floating windows destroy cleanly before lua_close().
+  - Migrated ImGui_LuiGee_Demo.lua to create_luigee_window() ("panel" mode, fixing dynamic ### IDs on Tab 3 wheel buttons), added the compact "widget"-mode ImGui_LuiGee_sound_settings.lua rotary mixer (with automatic SimCoders REP detection), updated FlyWithLua_LuiGee_UX_Guide.md/.pdf for v2.8.25, and updated bundled CockpitNotes to v1.2.0 (Stable channel).
 
-v2.7.1 fixed issue with not being able to write to xlua datarefs.
+v2.8.24.2 Hotfix:
+  - Fixed a CTD (introduced in v2.8.23.1, most visible in VR with scripts such as LandingRate) when a script calls imgui.PushStyleColor() or imgui.PushStyleVar() immediately after float_wnd_create() from outside an active ImGui draw callback: float_wnd_create() now leaves the newly created ImGui context current when no prior context was active, matching v2.8.12 behavior while still preserving caller contexts for nested window creation.
+  - Added global null-context and draw-list guards across all Lua imgui.* bindings (so scripts calling ImGui functions outside a valid context raise a clean Lua error instead of crashing X-Plane), plus bounds checking on imgui.PushStyleColor() color indices.
+  - Guarded ReadPrefFile() against calling XPLMCheckMenuItem() before menus are built on startup, and added strict validation warnings when dataref() receives a non-string/invalid 3rd argument.
+  - Polished Developer Console and Macros Browser: added full-width script-reload divider banners in the Dev Console log, fixed Quarantine Info severity classification, upgraded the lua> prompt keycap to a crisp vector arrow-up icon, and highlighted the top Enter-target match in the Macros Browser.
+  - Added Lua self-decorated floating window chrome helpers (float_wnd_begin_chrome_body / end_chrome_body, drag area helpers, float_wnd_is_moving), updated the ImGee / LuiGee Showcase demo to use self-decorated glass chrome with a command-only toggle, exposed imgui.SetDynamicCursorsEnabled / GetDynamicCursorsEnabled and optional CopyLastItemButton fallback text, and synced ImgWindow / ImGee v1.5.5 staging (including theme color leakage fixes, tooltip scaling/color fixes, Markdown inline code polish, and macOS Opt+Wheel zoom).
 
-v2.7.2 fixed issue with not being able to write to xlua array datarefs. added checking for nil in SaveInitialAssignments.ini before writing to initial_assignments.txt
-
-v2.7.3 added being able to set initial window position of non VR floating windows.
-
-v2.7.4 fixed issue when loading situation files in Scripts folder might cause CTD.
-
-v2.7.5 added better error reporting.
-
-v2.7.6 fixed package.path and package.cpath in FlyWithLua.ini. Replaced strcpy() with strncpy() in most places to avoid buffer overflows. Changed statically link LuaXML_lib into FlyWithLua plugin binary. Added the ability to get the xplm handle from floating window to be used with ffi thanks to IanQ. Changed statically link LuaSocket_lib into FlyWithLua plugin binary.
-
-v2.7.7 Added new floating window methods by IanQ.
-
-v2.7.8  Thanks to Jetbrains used CLion to help refactor FlyWithLua.cpp. Now using sol2 library for high-level C++ to Lua bindings. Thanks nevkontakte.
-
-v2.7.9 Restore Lua 5.1 behavior for lua_tointeger() to mitigate issue #22.
-
-v2.7.10 Added a "Scripts (Quarantine)" folder to put bad scripts found on initial reading. When a bad script is found and moved it will speak this and put a information line at the top or the monitor. Added the version to the logging in the Log.txt file. Now supporting 400 sound files.
-
-v2.7.11 Added menu item to move scripts from "Scripts (Quarantine)" folder to  "Scripts" folder after you have fixed issues. After 20 seconds if there are scripts in the "Scripts (Quarantine)" folder it will say and display "Please check your quarantined scripts folder".
-
-v2.7.12 Improved error reporting in Log.txt file for items I can't yet put into quarantine.
-
-v2.7.13 Only speak once no mater how many bad scripts found. Removed unneeded window ID logging info. Throw execption after moving bad function script. Even if no bad scripts are found on startup look in the "Scripts (Quarantine)" folder and speak if some are found. Changed most of the logToAll to logToDevCon to prevent flooding of XSquawkBox window.
-
-v2.7.14 Changed from logToAll to logToDevCon for XPLMSpeakString. Changed if Devmode enabled do not speak or display messages about quarantine folder.
-
-v2.7.15 Changed from building on LuaJit 2.0.1 to building on LuaJit 2.0.5.
-
-v2.7.16 Now using iniReader for a preference file
-
-v2.7.17 Fixed issue when Devmode is enabled still speaking some messages. Ffixed issue when Devmode is enabled still moving some scripts to quarantine folder.
-
-v2.7.18 Changed the size of Luadirectory_to_table to 1500 files or folders and 45000 characters.
-
-v2.7.19 Fixed issue with Arcaze not being found.
-
-v2.7.20 Removed the limit on the number of sounds. Thanks Lee Baker.
-
-v2.7.21 Added support for XPLMFindCommand. Removed support for building core and complete versions as we only build the NG version.
-
-v2.7.22 Added verbose logging mode to keep the Log.txt cleaner unless needed for troubleshooting. Added   #define MAXSWITCHES 400. Changed #define MAXDATAREFS from 400 to 600.
-
-v2.7.23 Added support for Imgui 1.70
-
-v2.7.24 Added support for XPLMPlaceUserAtLocation
-
-v2.7.25 Added support for Imgui 1.76
-
-v2.7.26 Added missing support for two Imgui functions
-
-v2.7.27 Added support for Imgui 1.77 Increased number of supported functions.
-
-v2.7.28 Added missing configurations imconfig.h for #define IM_ASSERT.
-
-v2.7.29 Added global varable SCREEN_HEIGHT that has the same value as SCREEN_HIGHT.
-
-v2.7.30 Thanks to Steven L. Goldberg added global varables PLANE_AUTHOR and PLANE_DESCRIP. Also fixed bug if you used the reload pluggins function.
-
-v2.7.31 Thanks to Daniel Peukert Fixed hid_send_filled_feature_report, adjusted length check
-
-v2.7.32 Thanks to Patrick Lang Fixed Debug output for sound elements so it is written directly to the debug file and added sound buffer to the debug output and load_wave function now receives a sound pointer. Added OpenAL_Test.lua and OpenAL_Test2.lua to the  Scripts (disabled) folder.
-
-v2.7.33 Added support for LuaJIT 2.1.0 beta3. Updated to sol v3.2.1. Updated OpenAL to v1.21.1.
-
-v2.7.34 Added support for Imgui 1.85. Updated sol2 to version 3.2.2.
-
-v2.7.35 Thanks to melbo Improved string dataref support. Fix for Datab datarefs. Updated SaveInitialAssignments to match XP 11.55r2
-
-v2.8.0 Added support for X-Plane 12, support for x86_64 and arm64 for Mac, inital support for Fmod with the Radios and Interior bus. 
-
-v2.8.1 Updated SaveInitialAssignments to match XP 12.00. Added Fmod support for Master bus.
-
-v2.8.2 Fix set_axis_assignment to allow mixed case. Thanks Cedrik Lussier
-
-v2.8.3 Increased number of Normal Imgui functions supported for Imgui 1.85.
-
-v2.8.4 Fixed all issues with OpenAL thanks to Camille Bachmann's help.
-
-v2.8.5 Made sure Fmod's memory foot print is removed when we reload scripts, disable or stop FlyWithLua.
-
-v2.8.6 Add Global PLUGIN_VERSION predefined variables PLUGIN_VERSION, PLUGIN_VERSION_NO, PLUGIN_VERSION_BUILD. Thanks osprey-12
-
-v2.8.7 Fixed issue with float_wnd_set_position not positioning window correctly. Fixed issue to make sure window is in correct position after leaving VR going into 2d
-
-v2.8.8 Added support for the horizontal scrollbar in Imgui windows.
-
-v2.8.9 Added support for X-Plane Fmod SDK.
-
-v2.8.10 Removed X-Plane LuaJIT alloc because it is not needed and was causing issues with Linux.
-
-v2.8.11 Fixed missing Throttle 9 from SaveInitalAssignments.ini Thanks XPJavelin
-
-v2.8.12 Fixed issue with do_on_mouse_click now is only called once per mouse click Thanks apn
-
-v2.8.13 Added do_every_frame_after() callback to run in FlightLoop Phase 1 (after physics processing, thus eliminating graphic jitter) also added do_every_frame_before() callback
-
-v2.8.14 Added UnregisterAccessor() to XPluginStop(void) to prevent a threading violation Thanks Camille
-
-v2.8.15 Updated to imgui 1.92.8. Now have default scalable fonts. Can load 3 custom fonts
-
-v2.8.16 Added to the fwl_prefs.ini file being able to disable the imgui debug popup for non developers. Also in the fwl_prefs.ini can set the three font sizes to better match your project.
-
-v2.8.17 imgui now uses panel graphics if using X-Plane 12.4.4+ thanks to slgoldberg. We have retained using OpenGL for previous versions.
-
-v2.8.18 We now have Roboto-Light.ttf, Roboto-Regular.ttf and Roboto-Medium.ttf included with the package. You can add three custon fonts by enabling UseCustomFonts and adding there names to the fwl_prefs.ini file.
-
-v2.8.19 Fix CTD due to FMOD on reload ImGui Font Registry redux: scaling, live reload, font guide Integrate ImgWindow v2 contrib extensions (Markdown, TimedTooltip, and Modern Widgets)
-
-v2.8.20 Updatable add-ons in "Scripts/" (e.g. via Skunkcrafts Updater)
-
-v2.8.21 ImgWindow v2.3.0 & Contrib UX Extensions Suite (phase 2)
-
-v2.8.22 ImgWindow v2.4.0 & LuiGee Modern UI Suite (Phase 3) & Multi-Channel SkunkCrafts Updater Dynamically load libglut Simplify SkunkCrafts Beta Bootstrap to Single-File skunkcrafts_updater.cfg Wire missing LuiGee rotary knob bindings (imgui_knobs.h) & sync ImgWindow v2.4.1
-
-v2.8.23 v2.8.23 ImgWindow v2.5 + LuiGee v1.1.0 Parity, Dynamic FMOD Loader (XP11/XP12), and Command-Backed Menus  fix(mac,arm64): update macOS Universal libluajit.a to v2.1 (fixes ARM64 LDP SIGILL, LuaJIT#1028)
-
-v2.8.23.1 Hotfix: Fix CTD when opening LuiGee UX Guide or creating an ImGui window from inside an active Lua ImGui callback; sync ImgWindow v2.5.0 final release tag.
-
-v2.8.23.2 Hotfix: Rename SkunkCrafts Updater channels to Stable / Latest (avoiding legacy SGES beta.cfg collisions), add clean legacy SCU v3 fallback, and dynamically stamp version into packaged ZIP skunkcrafts_updater.cfg.
+v2.8.24.1 Hotfix:
+  - Routed Reload Scripts (Developer Console button, Macros Browser button, and :reload REPL command), Macros, and Dev Console buttons through XPLMCommandOnce at the top of MyEveryFrameLoopCallback (before do_every_frame), fixing scripts such as jjjLib1 panels that require do_every_frame to run before their first do_every_draw after reload.
+  - Added full script:line error logging to Log.txt and Developer Console for both runtime Lua callback failures (do_every_frame, do_every_draw, do_often, do_sometimes, commands/macros) and C-binding FlyWithLua Error logs (e.g. bad DataRef names in dataref/get/set).
+  - Fixed a harmless FlyWithLua.exit error when restarting FlyWithLua via PluginAdmin Disable -> Enable, and fixed a 1-2px top clip on the Developer Console LUA RUNNING badge.
+  - Restored the original "enter some Lua code" description on legacy command FlyWithLua/debugging/enter_code, and removed the legacy redirect notice from the new FlyWithLua/dev_console/open_prompt command (notice now appears only when invoked via the legacy Enter a line of code macro/command).
 
 v2.8.24 Native Developer Console & Searchable Macros Browser + ImgWindow v2.5.1 / ImGee v1.5.4 (LuiGee) Parity:
   - Added native C++ FlyWithLua Developer Console with live severity/text filtering, selectable log lines + smart Copy, unified Quarantine dropdown (Developer Mode toggle + one-click Return Quarantined), Glass HUD / Pop-Out / proportional Zoom scaling, and a protected lua_pcall prompt with 1-line/4-line modes, DataRef inspection, and persistent history. Replaces legacy windscreen crash text and the 2013 Enter a line of code overlay.
@@ -130,15 +29,126 @@ v2.8.24 Native Developer Console & Searchable Macros Browser + ImgWindow v2.5.1 
   - Fixed subfolder script loading failing on files with a UTF-8 BOM, leading #! shebang, or compiled LuaJIT bytecode, and now logs the actual Lua error message before quarantining failed scripts.
   - Fixed macOS startup CTD on external ExFAT/FAT32 drives caused by ImGui font auto-discovery attempting to load AppleDouble (._*.ttf) metadata sidecar files; added dotfile guards across directory scanners and TrueType/OpenType header validation before font loading.
 
-v2.8.24.1 Hotfix:
-  - Routed Reload Scripts (Developer Console button, Macros Browser button, and :reload REPL command), Macros, and Dev Console buttons through XPLMCommandOnce at the top of MyEveryFrameLoopCallback (before do_every_frame), fixing scripts such as jjjLib1 panels that require do_every_frame to run before their first do_every_draw after reload.
-  - Added full script:line error logging to Log.txt and Developer Console for both runtime Lua callback failures (do_every_frame, do_every_draw, do_often, do_sometimes, commands/macros) and C-binding FlyWithLua Error logs (e.g. bad DataRef names in dataref/get/set).
-  - Fixed a harmless FlyWithLua.exit error when restarting FlyWithLua via PluginAdmin Disable -> Enable, and fixed a 1-2px top clip on the Developer Console LUA RUNNING badge.
-  - Restored the original "enter some Lua code" description on legacy command FlyWithLua/debugging/enter_code, and removed the legacy redirect notice from the new FlyWithLua/dev_console/open_prompt command (notice now appears only when invoked via the legacy Enter a line of code macro/command).
+v2.8.23.2 Hotfix: Rename SkunkCrafts Updater channels to Stable / Latest (avoiding legacy SGES beta.cfg collisions), add clean legacy SCU v3 fallback, and dynamically stamp version into packaged ZIP skunkcrafts_updater.cfg.
 
-v2.8.24.2 Hotfix:
-  - Fixed a CTD (introduced in v2.8.23.1, most visible in VR with scripts such as LandingRate) when a script calls imgui.PushStyleColor() or imgui.PushStyleVar() immediately after float_wnd_create() from outside an active ImGui draw callback: float_wnd_create() now leaves the newly created ImGui context current when no prior context was active, matching v2.8.12 behavior while still preserving caller contexts for nested window creation.
-  - Added global null-context and draw-list guards across all Lua imgui.* bindings (so scripts calling ImGui functions outside a valid context raise a clean Lua error instead of crashing X-Plane), plus bounds checking on imgui.PushStyleColor() color indices.
-  - Guarded ReadPrefFile() against calling XPLMCheckMenuItem() before menus are built on startup, and added strict validation warnings when dataref() receives a non-string/invalid 3rd argument.
-  - Polished Developer Console and Macros Browser: added full-width script-reload divider banners in the Dev Console log, fixed Quarantine Info severity classification, upgraded the lua> prompt keycap to a crisp vector arrow-up icon, and highlighted the top Enter-target match in the Macros Browser.
-  - Added Lua self-decorated floating window chrome helpers (float_wnd_begin_chrome_body / end_chrome_body, drag area helpers, float_wnd_is_moving), updated the ImGee / LuiGee Showcase demo to use self-decorated glass chrome with a command-only toggle, exposed imgui.SetDynamicCursorsEnabled / GetDynamicCursorsEnabled and optional CopyLastItemButton fallback text, and synced ImgWindow / ImGee v1.5.5 staging (including theme color leakage fixes, tooltip scaling/color fixes, Markdown inline code polish, and macOS Opt+Wheel zoom).
+v2.8.23.1 Hotfix: Fix CTD when opening LuiGee UX Guide or creating an ImGui window from inside an active Lua ImGui callback; sync ImgWindow v2.5.0 final release tag.
+
+v2.8.23 v2.8.23 ImgWindow v2.5 + LuiGee v1.1.0 Parity, Dynamic FMOD Loader (XP11/XP12), and Command-Backed Menus  fix(mac,arm64): update macOS Universal libluajit.a to v2.1 (fixes ARM64 LDP SIGILL, LuaJIT#1028)
+
+v2.8.22 ImgWindow v2.4.0 & LuiGee Modern UI Suite (Phase 3) & Multi-Channel SkunkCrafts Updater Dynamically load libglut Simplify SkunkCrafts Beta Bootstrap to Single-File skunkcrafts_updater.cfg Wire missing LuiGee rotary knob bindings (imgui_knobs.h) & sync ImgWindow v2.4.1
+
+v2.8.21 ImgWindow v2.3.0 & Contrib UX Extensions Suite (phase 2)
+
+v2.8.20 Updatable add-ons in "Scripts/" (e.g. via Skunkcrafts Updater)
+
+v2.8.19 Fix CTD due to FMOD on reload ImGui Font Registry redux: scaling, live reload, font guide Integrate ImgWindow v2 contrib extensions (Markdown, TimedTooltip, and Modern Widgets)
+
+v2.8.18 We now have Roboto-Light.ttf, Roboto-Regular.ttf and Roboto-Medium.ttf included with the package. You can add three custon fonts by enabling UseCustomFonts and adding there names to the fwl_prefs.ini file.
+
+v2.8.17 imgui now uses panel graphics if using X-Plane 12.4.4+ thanks to slgoldberg. We have retained using OpenGL for previous versions.
+
+v2.8.16 Added to the fwl_prefs.ini file being able to disable the imgui debug popup for non developers. Also in the fwl_prefs.ini can set the three font sizes to better match your project.
+
+v2.8.15 Updated to imgui 1.92.8. Now have default scalable fonts. Can load 3 custom fonts
+
+v2.8.14 Added UnregisterAccessor() to XPluginStop(void) to prevent a threading violation Thanks Camille
+
+v2.8.13 Added do_every_frame_after() callback to run in FlightLoop Phase 1 (after physics processing, thus eliminating graphic jitter) also added do_every_frame_before() callback
+
+v2.8.12 Fixed issue with do_on_mouse_click now is only called once per mouse click Thanks apn
+
+v2.8.11 Fixed missing Throttle 9 from SaveInitalAssignments.ini Thanks XPJavelin
+
+v2.8.10 Removed X-Plane LuaJIT alloc because it is not needed and was causing issues with Linux.
+
+v2.8.9 Added support for X-Plane Fmod SDK.
+
+v2.8.8 Added support for the horizontal scrollbar in Imgui windows.
+
+v2.8.7 Fixed issue with float_wnd_set_position not positioning window correctly. Fixed issue to make sure window is in correct position after leaving VR going into 2d
+
+v2.8.6 Add Global PLUGIN_VERSION predefined variables PLUGIN_VERSION, PLUGIN_VERSION_NO, PLUGIN_VERSION_BUILD. Thanks osprey-12
+
+v2.8.5 Made sure Fmod's memory foot print is removed when we reload scripts, disable or stop FlyWithLua.
+
+v2.8.4 Fixed all issues with OpenAL thanks to Camille Bachmann's help.
+
+v2.8.3 Increased number of Normal Imgui functions supported for Imgui 1.85.
+
+v2.8.2 Fix set_axis_assignment to allow mixed case. Thanks Cedrik Lussier
+
+v2.8.1 Updated SaveInitialAssignments to match XP 12.00. Added Fmod support for Master bus.
+
+v2.8.0 Added support for X-Plane 12, support for x86_64 and arm64 for Mac, inital support for Fmod with the Radios and Interior bus. 
+
+v2.7.35 Thanks to melbo Improved string dataref support. Fix for Datab datarefs. Updated SaveInitialAssignments to match XP 11.55r2
+
+v2.7.34 Added support for Imgui 1.85. Updated sol2 to version 3.2.2.
+
+v2.7.33 Added support for LuaJIT 2.1.0 beta3. Updated to sol v3.2.1. Updated OpenAL to v1.21.1.
+
+v2.7.32 Thanks to Patrick Lang Fixed Debug output for sound elements so it is written directly to the debug file and added sound buffer to the debug output and load_wave function now receives a sound pointer. Added OpenAL_Test.lua and OpenAL_Test2.lua to the  Scripts (disabled) folder.
+
+v2.7.31 Thanks to Daniel Peukert Fixed hid_send_filled_feature_report, adjusted length check
+
+v2.7.30 Thanks to Steven L. Goldberg added global varables PLANE_AUTHOR and PLANE_DESCRIP. Also fixed bug if you used the reload pluggins function.
+
+v2.7.29 Added global varable SCREEN_HEIGHT that has the same value as SCREEN_HIGHT.
+
+v2.7.28 Added missing configurations imconfig.h for #define IM_ASSERT.
+
+v2.7.27 Added support for Imgui 1.77 Increased number of supported functions.
+
+v2.7.26 Added missing support for two Imgui functions
+
+v2.7.25 Added support for Imgui 1.76
+
+v2.7.24 Added support for XPLMPlaceUserAtLocation
+
+v2.7.23 Added support for Imgui 1.70
+
+v2.7.22 Added verbose logging mode to keep the Log.txt cleaner unless needed for troubleshooting. Added   #define MAXSWITCHES 400. Changed #define MAXDATAREFS from 400 to 600.
+
+v2.7.21 Added support for XPLMFindCommand. Removed support for building core and complete versions as we only build the NG version.
+
+v2.7.20 Removed the limit on the number of sounds. Thanks Lee Baker.
+
+v2.7.19 Fixed issue with Arcaze not being found.
+
+v2.7.18 Changed the size of Luadirectory_to_table to 1500 files or folders and 45000 characters.
+
+v2.7.17 Fixed issue when Devmode is enabled still speaking some messages. Ffixed issue when Devmode is enabled still moving some scripts to quarantine folder.
+
+v2.7.16 Now using iniReader for a preference file
+
+v2.7.15 Changed from building on LuaJit 2.0.1 to building on LuaJit 2.0.5.
+
+v2.7.14 Changed from logToAll to logToDevCon for XPLMSpeakString. Changed if Devmode enabled do not speak or display messages about quarantine folder.
+
+v2.7.13 Only speak once no mater how many bad scripts found. Removed unneeded window ID logging info. Throw execption after moving bad function script. Even if no bad scripts are found on startup look in the "Scripts (Quarantine)" folder and speak if some are found. Changed most of the logToAll to logToDevCon to prevent flooding of XSquawkBox window.
+
+v2.7.12 Improved error reporting in Log.txt file for items I can't yet put into quarantine.
+
+v2.7.11 Added menu item to move scripts from "Scripts (Quarantine)" folder to  "Scripts" folder after you have fixed issues. After 20 seconds if there are scripts in the "Scripts (Quarantine)" folder it will say and display "Please check your quarantined scripts folder".
+
+v2.7.10 Added a "Scripts (Quarantine)" folder to put bad scripts found on initial reading. When a bad script is found and moved it will speak this and put a information line at the top or the monitor. Added the version to the logging in the Log.txt file. Now supporting 400 sound files.
+
+v2.7.9 Restore Lua 5.1 behavior for lua_tointeger() to mitigate issue #22.
+
+v2.7.8  Thanks to Jetbrains used CLion to help refactor FlyWithLua.cpp. Now using sol2 library for high-level C++ to Lua bindings. Thanks nevkontakte.
+
+v2.7.7 Added new floating window methods by IanQ.
+
+v2.7.6 fixed package.path and package.cpath in FlyWithLua.ini. Replaced strcpy() with strncpy() in most places to avoid buffer overflows. Changed statically link LuaXML_lib into FlyWithLua plugin binary. Added the ability to get the xplm handle from floating window to be used with ffi thanks to IanQ. Changed statically link LuaSocket_lib into FlyWithLua plugin binary.
+
+v2.7.5 added better error reporting.
+
+v2.7.4 fixed issue when loading situation files in Scripts folder might cause CTD.
+
+v2.7.3 added being able to set initial window position of non VR floating windows.
+
+v2.7.2 fixed issue with not being able to write to xlua array datarefs. added checking for nil in SaveInitialAssignments.ini before writing to initial_assignments.txt
+
+v2.7.1 fixed issue with not being able to write to xlua datarefs.
+
+v2.7.0 added support for floating windows and VR and new name NG (Next Generation)

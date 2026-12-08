@@ -7,6 +7,7 @@
 #include "FWLWindowChrome.h"
 #include "ImgWindow.h"
 #include "contrib/imgee.h"
+#include "imgui_internal.h"
 
 #include <XPLMDisplay.h>
 #include <XPLMProcessing.h>
@@ -115,7 +116,7 @@ public:
         flywithlua::DisableImGuiIniPersistence();
         SetWindowResizingLimits(kMinBrowserW, kMinBrowserH, kMaxBrowserW, 1400);
         SetUnscaledChrome(46, 141);
-        SetCaptureKeyboardOnMouseFocus(true);
+        SetCaptureKeyboardOnMouseFocus(!IsInVR());
         std::snprintf(mSearchBuf, sizeof(mSearchBuf), "%s", gPersistedSearchBuf);
         mSortCol = 0; // Always start in classic Load Order; sorting this table never mutates X-Plane's legacy menu
         mSortAscending = true;
@@ -125,7 +126,10 @@ public:
     ~FWLMacroBrowserWindow() override = default;
 
     void FocusSearchOnNextFrame() {
-        mFocusSearch = true;
+        // Never auto-capture keyboard focus in VR (avoids popping up X-Plane's giant VR keyboard)
+        if (!IsInVR()) {
+            mFocusSearch = true;
+        }
     }
 
     void SyncVR() {
@@ -133,7 +137,9 @@ public:
     }
 
     void ProcessPendingChrome() {
-        flywithlua::ProcessPendingWindowChromeActions("MacroBrowser", *this, mChromeState);
+        if (flywithlua::ProcessPendingWindowChromeActions("MacroBrowser", *this, mChromeState)) {
+            SetWindowTitle("FlyWithLua -- Macros Browser");
+        }
     }
 
     void SavePrefsBeforeClose() {
@@ -151,6 +157,25 @@ protected:
     }
 
     void buildInterface() override {
+        const bool inVR = IsInVR();
+        SetCaptureKeyboardOnMouseFocus(!inVR);
+        mVrWheelLatch.BeginFrame(inVR);
+
+        // Single-click UX fix: when the search box has keyboard focus, left-clicking any button
+        // outside its rect (including header buttons above it) releases ActiveId up front so
+        // buttons fire immediately on the first click.
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            const ImGuiID activeId = ImGui::GetActiveID();
+            const ImVec2 mp = ImGui::GetMousePos();
+            if (activeId != 0 && activeId == mSearchItemId &&
+                mLastSearchRectMax.x > mLastSearchRectMin.x &&
+                mLastSearchRectMax.y > mLastSearchRectMin.y &&
+                (mp.x < mLastSearchRectMin.x || mp.x > mLastSearchRectMax.x ||
+                 mp.y < mLastSearchRectMin.y || mp.y > mLastSearchRectMax.y)) {
+                ImGui::ClearActiveID();
+            }
+        }
+
         ImFont* bodyFont = flywithlua::GetFontByName("Roboto-Regular-16");
         if (!bodyFont) bodyFont = flywithlua::GetFontByName("Roboto-Regular");
         if (!bodyFont) bodyFont = flywithlua::GetDefaultFont();
@@ -170,6 +195,7 @@ protected:
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
         chromeCfg.scaleWindowOnZoom = true;
+        chromeCfg.compactTitleInDragBar = true;
 
         if (!flywithlua::BeginWindowChromeBody(*this, mChromeState, chromeCfg)) {
             flywithlua::EndWindowChromeBody();
@@ -225,32 +251,71 @@ protected:
         }
         const float clearW = 22.0f;
         const float clearGap = 3.0f;
+        const float arrowBtnW = 22.0f;
+        const float arrowGap = 2.0f;
+        const float arrowClusterW = inVR ? (2.0f * (arrowGap + arrowBtnW)) : 0.0f;
         const float rightFiltersW = swFilterW + atcFilterW + 10.0f;
-        const float searchW = std::max(120.0f, ImGui::GetContentRegionAvail().x - rightFiltersW - clearW - clearGap);
+        const float searchW = std::max(120.0f, ImGui::GetContentRegionAvail().x - rightFiltersW - clearW - clearGap - arrowClusterW);
 
         if (mFocusSearch) {
-            ImGui::SetKeyboardFocusHere();
+            if (!inVR) {
+                ImGui::SetKeyboardFocusHere();
+            }
             mFocusSearch = false;
         }
         char prevSearchBuf[sizeof(mSearchBuf)];
         std::memcpy(prevSearchBuf, mSearchBuf, sizeof(mSearchBuf));
+        mPendingArrowDelta = 0;
         bool enterPressed = flywithlua::DrawFilterInputWithHint(
             "##MacroBrowserSearch",
-            "Type to filter macros... (Enter runs top match)",
+            "Type to filter... (Up/Down select, Enter runs)",
             mSearchBuf,
             sizeof(mSearchBuf),
             searchW,
-            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways,
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_CallbackHistory,
             &FWLMacroBrowserWindow::SearchInputCallbackStub,
             this);
-        if (ImGui::IsItemActivated() || std::strcmp(prevSearchBuf, mSearchBuf) != 0) {
-            mLastClickedMacroIndex = -1;
+        mSearchItemId = ImGui::GetItemID();
+        mLastSearchRectMin = ImGui::GetItemRectMin();
+        mLastSearchRectMax = ImGui::GetItemRectMax();
+
+        // Mouse-wheel / VR thumbstick result stepping with forgiving VR capture halo
+        // (Natural List Order: wheel DOWN steps +1 down the filtered list; wheel UP steps -1 up).
+        bool wheelStepped = false;
+        const float wheel = mVrWheelLatch.EndItem(
+            inVR,
+            mLastSearchRectMin,
+            mLastSearchRectMax,
+            ImGui::IsItemHovered(),
+            true);
+        if (std::fabs(wheel) > 0.001f) {
+            mPendingArrowDelta += (wheel < 0.0f) ? 1 : -1;
+            wheelStepped = true;
+        }
+        const bool searchTextChanged = (std::strcmp(prevSearchBuf, mSearchBuf) != 0);
+        if (searchTextChanged) {
+            if (mSearchBuf[0] != '\0') {
+                // Non-empty filter query: auto-target the top matching row once filtered below.
+                mSelectFirstMatch = true;
+                mScrollToBreadcrumb = true;
+            } else {
+                // Search cleared back to empty: return to true no-selection state.
+                mSelectedMacroIndex = -1;
+                mSelectFirstMatch = false;
+            }
+        }
+        if (ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            mSelectedMacroIndex = -1;
+            mSelectFirstMatch = false;
         }
         const bool searchFocused = ImGui::IsItemActive() || enterPressed;
         if (enterPressed) {
-            // Re-focus immediately with cursor at the end so pressing Enter again toggles/re-runs cleanly
-            mFocusSearch = true;
-            mMoveCursorToEnd = true;
+            // Re-focus immediately with cursor at the end in 2D so pressing Enter again toggles/re-runs
+            // the active breadcrumb row cleanly without moving focus out of the search box.
+            if (!inVR) {
+                mFocusSearch = true;
+                mMoveCursorToEnd = true;
+            }
         }
 
         const bool anyFilterActive = (mSearchBuf[0] != '\0' || mSwitchesOnly);
@@ -265,20 +330,63 @@ protected:
                 "**Reset Macro Filters**  <pill bg=#555B66 fg=#F0F2F5>IDLE</pill>\n\nNo filter text or **Switches** constraint is currently active. Once you filter macros, click here to reset both.")) {
             mSearchBuf[0] = '\0';
             mSwitchesOnly = false;
-            mLastClickedMacroIndex = -1;
-            mFocusSearch = true;
+            mSelectedMacroIndex = -1;
+            mSelectFirstMatch = false;
+            if (!inVR) {
+                mFocusSearch = true;
+            }
+        }
+
+        // In VR only: compact [Up] / [Down] result-stepping buttons right next to [x] Clear
+        // (steps the highlighted macro row without opening X-Plane's giant VR keyboard).
+        if (inVR) {
+            auto drawStepBtn = [&](const char* id, const char* iconName, const char* tipMD) -> bool {
+                const bool clicked = ImGui::ButtonLink(id, ImVec2(arrowBtnW, filterRowH));
+                const ImVec2 bMin = ImGui::GetItemRectMin();
+                const ImVec2 bMax = ImGui::GetItemRectMax();
+                const bool hov = ImGui::IsItemHovered();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float iconSz = std::max(10.0f, std::floor(std::min(arrowBtnW, filterRowH) * 0.50f));
+                const float ix = std::floor(0.5f * (bMin.x + bMax.x - iconSz) + 0.5f);
+                const float iy = std::floor(0.5f * (bMin.y + bMax.y - iconSz) + 0.5f);
+                ImVec4 txtCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+                if (!hov) {
+                    txtCol.w *= 0.88f;
+                }
+                ImGui::DrawVectorIcon(dl, ImVec2(ix, iy), iconSz, ImGui::ColorConvertFloat4ToU32(txtCol), iconName);
+                ImGui::TimedTooltip::TextMD("%s", tipMD);
+                return clicked;
+            };
+
+            ImGui::SameLine(0.0f, arrowGap);
+            if (drawStepBtn(
+                    "##MacroStepUp",
+                    "arrow-up",
+                    "**Previous Macro** (<kbd>\xE2\x86\x91</kbd>)\n\nMoves selection up one row in the macro list without opening the VR keyboard.")) {
+                mPendingArrowDelta -= 1;
+                wheelStepped = true;
+            }
+
+            ImGui::SameLine(0.0f, arrowGap);
+            if (drawStepBtn(
+                    "##MacroStepDown",
+                    "arrow-down",
+                    "**Next Macro** (<kbd>\xE2\x86\x93</kbd>)\n\nMoves selection down one row in the macro list without opening the VR keyboard.")) {
+                mPendingArrowDelta += 1;
+                wheelStepped = true;
+            }
         }
 
         ImGui::SameLine(0.0f, 10.0f);
         if (ImGui::CheckboxLink("Switches##MacroSwOnly", &mSwitchesOnly)) {
-            mLastClickedMacroIndex = -1;
+            mScrollToBreadcrumb = true;
         }
         ImGui::TimedTooltip::TextMD("Show only toggleable ON/OFF switch macros.");
 
         if (atcCount > 0) {
             ImGui::SameLine(0.0f, 8.0f);
             if (ImGui::CheckboxLink(atcLbl, &mIncludeATC)) {
-                mLastClickedMacroIndex = -1;
+                mScrollToBreadcrumb = true;
             }
             ImGui::TimedTooltip::TextMD("Include macros registered via `add_ATC_macro()`.");
         }
@@ -349,7 +457,7 @@ protected:
                     const ImGuiTableColumnSortSpecs& s = specs->Specs[0];
                     mSortCol = static_cast<int>(s.ColumnUserID);
                     mSortAscending = (s.SortDirection == ImGuiSortDirection_Ascending);
-                    mLastClickedMacroIndex = -1;
+                    mScrollToBreadcrumb = true;
                     specs->SpecsDirty = false;
                 }
             }
@@ -370,9 +478,45 @@ protected:
                 return mSortAscending ? less : !less;
             });
 
-            if (enterPressed && anyFilterActive && !rows.empty()) {
-                gPendingTriggerIndex = rows.front().summary.index;
-                mLastClickedMacroIndex = rows.front().summary.index;
+            // Resolve unified breadcrumb selection (single source of truth for mouse clicks + keyboard nav).
+            // -1 means true "no selection": Enter does nothing, and Down Arrow advances to the first row (0).
+            int selectedRow = -1;
+            if (mSelectFirstMatch) {
+                mSelectFirstMatch = false;
+                if (!rows.empty()) {
+                    selectedRow = 0;
+                    mSelectedMacroIndex = rows[0].summary.index;
+                } else {
+                    mSelectedMacroIndex = -1;
+                }
+            } else if (mSelectedMacroIndex >= 0) {
+                for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+                    if (rows[static_cast<size_t>(i)].summary.index == mSelectedMacroIndex) {
+                        selectedRow = i;
+                        break;
+                    }
+                }
+                if (selectedRow < 0) {
+                    // Previously selected macro is no longer visible under active filters -- nullify cleanly.
+                    mSelectedMacroIndex = -1;
+                }
+            }
+
+            // Apply Up/Down arrow (or search-box mouse-wheel / VR thumbstick) breadcrumb stepping
+            if (!rows.empty() && mPendingArrowDelta != 0 && (searchFocused || wheelStepped)) {
+                const int maxRow = static_cast<int>(rows.size()) - 1;
+                if (selectedRow < 0) {
+                    // From true no-selection state: Down enters at row 0 (first item); Up enters at last item.
+                    selectedRow = (mPendingArrowDelta > 0) ? 0 : maxRow;
+                } else {
+                    selectedRow = std::clamp(selectedRow + mPendingArrowDelta, 0, maxRow);
+                }
+                mSelectedMacroIndex = rows[static_cast<size_t>(selectedRow)].summary.index;
+                mScrollToBreadcrumb = true;
+            }
+
+            if (enterPressed && selectedRow >= 0) {
+                gPendingTriggerIndex = rows[static_cast<size_t>(selectedRow)].summary.index;
             }
 
             if (rows.empty()) {
@@ -387,16 +531,20 @@ protected:
                 const float slotW = std::floor(ImGui::GetFontSize() * 0.78f * 1.90f + 0.5f) + 6.0f;
                 const float tableLeftX = ImGui::GetWindowPos().x;
                 ImDrawList* tblDL = ImGui::GetWindowDrawList();
+                bool sawTargetInClipper = false;
                 ImGuiListClipper clipper;
                 clipper.Begin(static_cast<int>(rows.size()));
                 while (clipper.Step()) {
                     for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
                         const auto& item = rows[static_cast<size_t>(r)];
                         const auto& m = item.summary;
-                        const bool isEnterTarget = (r == 0 && searchFocused && anyFilterActive);
-                        const bool isBreadcrumb = (mLastClickedMacroIndex >= 0 && m.index == mLastClickedMacroIndex);
-                        const bool isHighlighted = isBreadcrumb || isEnterTarget;
+                        const bool isHighlighted = (selectedRow >= 0 && r == selectedRow);
                         ImGui::TableNextRow();
+                        if (isHighlighted && mScrollToBreadcrumb) {
+                            ImGui::SetScrollHereY(0.5f);
+                            sawTargetInClipper = true;
+                            mScrollToBreadcrumb = false;
+                        }
                         if (isHighlighted) {
                             ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(60, 120, 200, 62));
                         }
@@ -413,7 +561,7 @@ protected:
                             bool state = m.isChecked;
                             if (ImGui::ToggleButton("##sw", &state)) {
                                 gPendingTriggerIndex = m.index;
-                                mLastClickedMacroIndex = m.index;
+                                mSelectedMacroIndex = m.index;
                             }
                             ImGui::SameLine(0.0f, 6.0f);
                             if (state) {
@@ -421,7 +569,7 @@ protected:
                             }
                             if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;
-                                mLastClickedMacroIndex = m.index;
+                                mSelectedMacroIndex = m.index;
                             }
                             if (state) {
                                 ImGui::PopStyleColor();
@@ -446,7 +594,7 @@ protected:
                             ImGui::SameLine(0.0f, 6.0f);
                             if (ImGui::Selectable(m.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                                 gPendingTriggerIndex = m.index;
-                                mLastClickedMacroIndex = m.index;
+                                mSelectedMacroIndex = m.index;
                             }
                             if (ImGui::IsItemHovered()) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -490,6 +638,19 @@ protected:
                         ImGui::PopID();
                     }
                 }
+                if (clipper.ItemsHeight > 0.0f) {
+                    mLastRowHeight = clipper.ItemsHeight;
+                }
+                // If the newly arrowed/selected breadcrumb row was outside the clipped viewport, scroll it into view
+                if (mScrollToBreadcrumb && !sawTargetInClipper && selectedRow >= 0) {
+                    const float rowH = (mLastRowHeight > 0.0f)
+                        ? mLastRowHeight
+                        : (ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().CellPadding.y * 2.0f);
+                    const float viewH = ImGui::GetWindowHeight();
+                    const float targetY = std::max(0.0f, static_cast<float>(selectedRow) * rowH - viewH * 0.4f);
+                    ImGui::SetScrollY(std::min(targetY, ImGui::GetScrollMaxY()));
+                    mScrollToBreadcrumb = false;
+                }
             }
 
             ImGui::SetWindowFontScale(1.0f);
@@ -528,7 +689,7 @@ protected:
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.46f, 0.72f, 1.0f, 0.85f));
         }
         if (ImGui::ButtonLink("Dev Console")) {
-            mLastClickedMacroIndex = -1;
+            mSelectedMacroIndex = -1;
             flywithlua::EnqueueFollowupCommand(flywithlua::MyToggleDevConsoleCommand);
         }
         if (devConOpen) {
@@ -541,7 +702,7 @@ protected:
 
         ImGui::SameLine(0.0f, btnGap);
         if (ImGui::ButtonLink("Reload Scripts")) {
-            mLastClickedMacroIndex = -1;
+            mSelectedMacroIndex = -1;
             flywithlua::EnqueueFollowupCommand(flywithlua::MyReloadScriptsCommand);
         }
         ImGui::TimedTooltip::TextMD("Reload all Lua scripts and refresh the macro list.");
@@ -559,7 +720,16 @@ protected:
 private:
     static int SearchInputCallbackStub(ImGuiInputTextCallbackData* data) {
         auto* self = static_cast<FWLMacroBrowserWindow*>(data->UserData);
-        if (self && self->mMoveCursorToEnd) {
+        if (!self) return 0;
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
+            if (data->EventKey == ImGuiKey_DownArrow) {
+                self->mPendingArrowDelta += 1;
+            } else if (data->EventKey == ImGuiKey_UpArrow) {
+                self->mPendingArrowDelta -= 1;
+            }
+            return 0;
+        }
+        if (self->mMoveCursorToEnd) {
             data->CursorPos = data->BufTextLen;
             data->SelectionStart = data->BufTextLen;
             data->SelectionEnd = data->BufTextLen;
@@ -572,12 +742,20 @@ private:
     flywithlua::FWLWindowChromeState mChromeState;
     bool mFocusSearch = true;
     bool mMoveCursorToEnd = false;
+    bool mSelectFirstMatch = false;
+    bool mScrollToBreadcrumb = false;
+    int mPendingArrowDelta = 0;
+    float mLastRowHeight = 0.0f;
     bool mIncludeATC = true;
     bool mSwitchesOnly = false;
     int mSortCol = 0;
     bool mSortAscending = true;
-    int mLastClickedMacroIndex = -1;
+    int mSelectedMacroIndex = -1;
     char mSearchBuf[128] = {};
+    ImGuiID mSearchItemId = 0;
+    ImVec2 mLastSearchRectMin = ImVec2(0.0f, 0.0f);
+    ImVec2 mLastSearchRectMax = ImVec2(0.0f, 0.0f);
+    flywithlua::FWLVrWheelLatch mVrWheelLatch;
 };
 
 std::shared_ptr<FWLMacroBrowserWindow> gBrowserWindow;

@@ -27,6 +27,12 @@ public:
     FlyWithLuaWindow(int width, int height, int decoration);
     virtual ~FlyWithLuaWindow() = default;
 
+    // Lifecycle & managed-chrome hooks (overridden by FWLLuiGeeWindow)
+    virtual bool isLuiGeeManaged() const { return false; }
+    virtual bool shouldDestroyWhenHidden() const { return !isCmdVisible; }
+    virtual void onFlightLoopTick() { processPendingPositionMode(); }
+    virtual void flushPrefs() {}
+
     // FloatingWindow interface overrides
     void setTitle(const char *title) override;
     void setPosition(int posx, int posy) override;
@@ -67,13 +73,36 @@ public:
 
     void setScrollingAllowed(bool allow) { mAllowScrolling = allow; }
     bool isScrollingAllowed() const { return mAllowScrolling; }
+    const std::string& getSavedTitle() const { return mSavedTitle; }
+
+    void setGlassMode(bool enabled, float opacity) {
+        mGlassManaged = true;
+        mGlassEnabled = enabled;
+        if (opacity > 1.0f) opacity *= 0.01f;
+        mGlassOpacity = (opacity < 0.10f) ? 0.10f : ((opacity > 1.0f) ? 1.0f : opacity);
+    }
+    bool isGlassManaged() const { return mGlassManaged; }
+    bool isGlassEnabled() const { return mGlassEnabled; }
+    float getGlassOpacity() const { return mGlassOpacity; }
 
     void requestPendingPositionMode(int mode) { mPendingPositionMode = mode; }
     void processPendingPositionMode() {
         if (mPendingPositionMode >= 0) {
-            int mode = mPendingPositionMode;
+            const int mode = mPendingPositionMode;
             mPendingPositionMode = -1;
+            if (mode == xplm_WindowPopOut && IsInsideSim()) {
+                GetWindowGeometry(mSavedSimL, mSavedSimT, mSavedSimR, mSavedSimB);
+                mHasSavedSimGeom = (mSavedSimR > mSavedSimL && mSavedSimT > mSavedSimB);
+            }
             setPositioningMode(mode, -1);
+            if (mode == xplm_WindowPopOut && !mSavedTitle.empty()) {
+                // SelfDecoratedResizable windows spawn a fresh OS window on Pop-Out with X-Plane's
+                // default app title unless SetWindowTitle is re-applied after switching to PopOut.
+                SetWindowTitle(mSavedTitle);
+            }
+            if (mode == xplm_WindowPositionFree && mHasSavedSimGeom) {
+                SetWindowGeometry(mSavedSimL, mSavedSimT, mSavedSimR, mSavedSimB);
+            }
         }
     }
 
@@ -95,7 +124,13 @@ public:
     virtual void buildInterface() override;
     virtual ImGuiWindowFlags_ beforeBegin() override;
 
-private:
+    // Returns the FlyWithLuaWindow currently executing buildInterface(), or nullptr outside draw callbacks.
+    static FlyWithLuaWindow* getCurrentBuildingWindow();
+
+protected:
+    FlyWithLuaWindow(const WindowGeometry& geom, int decoration, bool initialVisible);
+    void invokeBuildCallback();
+
     BuildCallback doBuild;
     ErrorHandler onError;
     CloseCallback onCloseCB;
@@ -104,7 +139,16 @@ private:
     bool isCmdVisible = false;
     bool mUseImgCursors = true;
     bool mAllowScrolling = true;
+    bool mGlassManaged = false;
+    bool mGlassEnabled = false;
+    float mGlassOpacity = 0.85f;
     int mPendingPositionMode = -1;
+    int mSavedSimL = 0;
+    int mSavedSimT = 0;
+    int mSavedSimR = 0;
+    int mSavedSimB = 0;
+    bool mHasSavedSimGeom = false;
+    std::string mSavedTitle;
     bool mHasExplicitMarkdownBaseDir = false;
     std::string mAutoMarkdownBaseDir;
     std::string mExplicitMarkdownBaseDir;

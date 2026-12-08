@@ -13,11 +13,35 @@ namespace {
     inline WindowGeometry GetDefaultFlyWithLuaGeometry(int width, int height, XPLMWindowDecoration decoration) {
         return WindowGeometry::FromMainMonitorTopLeft(100, 70, width, height, decoration);
     }
+
+    FlyWithLuaWindow* sCurrentBuildingWindow = nullptr;
+
+    struct ScopedCurrentBuildingWindow {
+        FlyWithLuaWindow* prev;
+        explicit ScopedCurrentBuildingWindow(FlyWithLuaWindow* w) : prev(sCurrentBuildingWindow) {
+            sCurrentBuildingWindow = w;
+        }
+        ~ScopedCurrentBuildingWindow() {
+            sCurrentBuildingWindow = prev;
+        }
+    };
+}
+
+FlyWithLuaWindow* FlyWithLuaWindow::getCurrentBuildingWindow() {
+    return sCurrentBuildingWindow;
 }
 
 FlyWithLuaWindow::FlyWithLuaWindow(int width, int height, int decoration) :
-    ImgWindow(
+    FlyWithLuaWindow(
         GetDefaultFlyWithLuaGeometry(width, height, static_cast<XPLMWindowDecoration>(decoration)),
+        decoration,
+        true)
+{
+}
+
+FlyWithLuaWindow::FlyWithLuaWindow(const WindowGeometry& geom, int decoration, bool initialVisible) :
+    ImgWindow(
+        geom,
         static_cast<XPLMWindowDecoration>(decoration),
         xplm_WindowLayerFloatingWindows,
         flywithlua::imgui_mouse_cursors != 0),
@@ -30,14 +54,15 @@ FlyWithLuaWindow::FlyWithLuaWindow(int width, int height, int decoration) :
         ImGui::GetStyle().Colors[ImGuiCol_WindowBg].w = 1.0f;
     }
     SetWindowTitle("FlyWithLua");
-    SetVisible(true);
+    SetVisible(initialVisible);
 }
 
-void FlyWithLuaWindow::buildInterface() {
+void FlyWithLuaWindow::invokeBuildCallback() {
     if (stopped) {
         return;
     }
 
+    ScopedCurrentBuildingWindow activeGuard(this);
     try {
         if (doBuild) {
             doBuild(*this);
@@ -50,9 +75,35 @@ void FlyWithLuaWindow::buildInterface() {
     }
 }
 
+void FlyWithLuaWindow::buildInterface() {
+    invokeBuildCallback();
+}
+
 ImGuiWindowFlags_ FlyWithLuaWindow::beforeBegin() {
     auto &io = ImGui::GetIO();
     io.ConfigDebugHighlightIdConflicts = (flywithlua::imgui_debug_popup == 1);
+    if (GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable) {
+        // X-Plane's invisible resize grab border on SelfDecoratedResizable windows extends ~12px
+        // inside left, right, and bottom edges; inset WindowPadding so edge controls and scrollbars
+        // never collide with X-Plane's resize cursor while full-bleed backdrops still reach the edges.
+        ImGuiStyle &st = ImGui::GetStyle();
+        st.WindowPadding = IsInsideSim() ? ImVec2(17.0f, 10.0f) : ImVec2(8.0f, 8.0f);
+    }
+    if (mGlassManaged) {
+        ImGuiStyle &st = ImGui::GetStyle();
+        const bool glassActive = mGlassEnabled && IsSelfDecorated() && !IsPoppedOut();
+        if (glassActive) {
+            st.Colors[ImGuiCol_WindowBg].w = mGlassOpacity;
+            if (st.Colors[ImGuiCol_ChildBg].w > 0.01f) {
+                st.Colors[ImGuiCol_ChildBg].w = (std::min)(st.Colors[ImGuiCol_ChildBg].w, mGlassOpacity * 0.62f);
+            }
+        } else {
+            st.Colors[ImGuiCol_WindowBg].w = 1.0f;
+            if (st.Colors[ImGuiCol_ChildBg].w > 0.01f) {
+                st.Colors[ImGuiCol_ChildBg].w = 1.0f;
+            }
+        }
+    }
     ImGuiWindowFlags_ flags = static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_HorizontalScrollbar);
     if (!mAllowScrolling) {
         flags = static_cast<ImGuiWindowFlags_>(flags | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -79,7 +130,8 @@ void FlyWithLuaWindow::reportClose() {
 }
 
 void FlyWithLuaWindow::setTitle(const char *title) {
-    SetWindowTitle(title ? title : "");
+    mSavedTitle = title ? title : "";
+    SetWindowTitle(mSavedTitle);
 }
 
 void FlyWithLuaWindow::setPosition(int posx, int posy) {

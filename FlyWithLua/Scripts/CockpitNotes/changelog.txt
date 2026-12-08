@@ -2,6 +2,31 @@
 FlyWithLua CockpitNotes - Changelog
 ================================================================================
 
+Version 1.2.0 (Modern Self-Decorated Chrome & Live Glass HUD)
+--------------------------------------------------------------------------------
+NOTE: Modern self-decorated chrome and Glass HUD require FlyWithLua v2.8.25+
+(coming soon). On FlyWithLua v2.8.24.2 and earlier, CockpitNotes safely stays
+on classic window chrome while window position/size, zoom, and theme
+persistence work immediately.
+
+- Upgraded from X-Plane's legacy opaque Maps-style frame (decoration = 1) to
+  FlyWithLua's modern self-decorated, resizable canvas (decoration = 3 via
+  float_wnd_begin_chrome_body / float_wnd_end_chrome_body), with graceful
+  automatic fallback to decoration = 1 on older FlyWithLua versions.
+- Added live in-sim Glass HUD mode toggle (imgui.ToggleButton) and Opacity
+  MouseWheelSlider (25%-95%, clamping OFF->ON into 85%-95% for an immediately
+  visible tinted-glass backdrop) via float_wnd_set_glass() -- zero window
+  destruction or recreation required.
+- Added Pop-Out / Pop-In top-right clearance (32px) so the Zoom suite never
+  overlaps the chrome [Pop-In / Dock] button when popped out into an OS window,
+  and hid the duplicate inline title while in-sim chrome displays Row 1.
+- Added lightweight preference persistence (cockpit_notes_prefs.ini) so your
+  window position & size (debounced ~0.8s after drag/resize + on close, clamped
+  to monitor bounds on reopen), Glass HUD toggle & opacity, theme, and zoom
+  stick across X-Plane restarts and script reloads.
+- Guarded decoration = 3 on both float_wnd_begin_chrome_body AND
+  float_wnd_set_glass so FlyWithLua v2.8.24.2 stays safely on decoration = 1.
+
 Version 1.1.1 (Latest Channel - Templates SelectPulldown Fix)
 --------------------------------------------------------------------------------
 - Fixed the "Aviation Templates..." SelectPulldown so mouse-wheel cycling steps

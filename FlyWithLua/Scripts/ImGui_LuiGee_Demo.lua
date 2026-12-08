@@ -11,96 +11,23 @@
 --   7. Zero-Disk In-Memory GPU Texture Service (imgui.RegisterMemoryImage)
 -- ============================================================================
 
-if not SUPPORTS_FLOATING_WINDOWS then
-    logMsg("imgui not supported by your FlyWithLua version")
+if not SUPPORTS_FLOATING_WINDOWS or not create_luigee_window then
+    logMsg("ImGui_LuiGee_Demo.lua requires FlyWithLua v2.8.25+ with create_luigee_window().")
     return
 end
 
-local screen_w, screen_h = 1920, 1080
-if XPLMGetScreenSize then
-    screen_w, screen_h = XPLMGetScreenSize()
-end
-
 local baseline_w   = 860
-local baseline_h   = 620
-local min_header_w = 760  -- Minimum width to cleanly fit title, about, theme pulldown, and full zoom suite edge-to-edge without overlap
-local min_header_h = 420
-local demo_x = math.max(40, math.floor((screen_w - baseline_w) * 0.15))
-local demo_y = math.max(30, math.floor((screen_h - baseline_h) * 0.15))
+local baseline_h   = 645
+local min_header_w = 540
+local min_header_h = 360
 
 local luigee_demo_wnd = nil
-local saved_wnd_x     = nil
-local saved_wnd_y     = nil
-local saved_wnd_w     = baseline_w
-local saved_wnd_h     = baseline_h
+local content_zoom    = 1.0
 
--- Zoom & Proportional Scaling State (range: 50% to 200%, 100% baseline)
-local content_zoom           = 1.0
-local zoom_pct               = 100
-local last_zoom              = 1.0
-local last_frame_time        = nil
-local prior_zoom_rect        = nil  -- { l, t, w, h }
-
--- Release-to-resize & debounce timers
-local slider_start_zoom      = 1.0
-local wheel_quiet_timer      = 0.0
-local wheel_start_zoom       = 1.0
-local wheel_resize_pending   = false
-local stepper_quiet_timer    = 0.0
-local stepper_start_zoom     = 1.0
-local stepper_resize_pending = false
-local dec_repeat_count       = 0
-local inc_repeat_count       = 0
-
--- "About LuiGee" Dialog State (opens automatically on first display)
-local show_about_popup       = false
-local first_run_about        = true
-
--- Theme Preset Selection State (5 ImGee Themes)
-local active_theme_idx          = 0
-local current_applied_theme_idx = nil
-local theme_names = {
-    "Charcoal (Default)",
-    "Rusty (Aviation)",
-    "ImGui Dark",
-    "ImGui Classic",
-    "Paper Light"
+local ui_state = {
+    show_about_popup = false,
+    first_run_about  = true,
 }
-local theme_tips = {
-    "**Charcoal (Default)**\nSleek modern slate/graphite flight deck palette.",
-    "**Rusty (Aviation)**\nWarm aviation bronze & terracotta palette (ABC classic).",
-    "**ImGui Dark**\nStock Dear ImGui dark gray color scheme.",
-    "**ImGui Classic**\nLegacy Dear ImGui purplish-blue color scheme.",
-    "**Paper Light**\nClean, publication-grade light palette for daytime flight & manuals."
-}
-
-local function apply_theme(idx)
-    if idx == 0 then
-        if imgui.ApplyDefaultTheme then imgui.ApplyDefaultTheme()
-        elseif imgui.StyleColorsCharcoal then imgui.StyleColorsCharcoal() end
-    elseif idx == 1 then
-        if imgui.StyleColorsRusty then imgui.StyleColorsRusty() end
-    elseif idx == 2 then
-        if imgui.StyleColorsDark then imgui.StyleColorsDark() end
-    elseif idx == 3 then
-        if imgui.StyleColorsClassic then imgui.StyleColorsClassic() end
-    elseif idx == 4 then
-        if imgui.StyleColorsPaperLight then imgui.StyleColorsPaperLight()
-        elseif imgui.StyleColorsLight then imgui.StyleColorsLight() end
-    end
-end
-
-local function push_button_repeat(enable)
-    if imgui.PushButtonRepeat then
-        imgui.PushButtonRepeat(enable)
-    end
-end
-
-local function pop_button_repeat()
-    if imgui.PopButtonRepeat then
-        imgui.PopButtonRepeat()
-    end
-end
 
 -- Register Semantic Style Tags & Macro Aliases
 if imgui.RegisterStyleTag then
@@ -125,38 +52,8 @@ if imgui.RegisterTag then
     end)
 end
 
-local function scale_window_geometry(from_scale, to_scale)
-    if not luigee_demo_wnd or not float_wnd_get_geometry or not float_wnd_set_geometry then return end
-    if from_scale <= 0.001 or to_scale <= 0.001 then return end
-    local ratio = to_scale / from_scale
-    if math.abs(ratio - 1.0) < 0.0001 then return end
-
-    local l, t, r, b = float_wnd_get_geometry(luigee_demo_wnd)
-    if l and t and r and b and r > l and t > b then
-        local cur_w = r - l
-        local cur_h = t - b
-        local new_w = math.floor(cur_w * ratio + 0.5)
-        local new_h = math.floor(cur_h * ratio + 0.5)
-        new_w = math.max(min_header_w, new_w)
-        new_h = math.max(min_header_h, new_h)
-        float_wnd_set_geometry(luigee_demo_wnd, l, t, l + new_w, t - new_h)
-    end
-end
-
-local function resize_window_to_zoom(target_zoom)
-    if not luigee_demo_wnd or not float_wnd_get_geometry or not float_wnd_set_geometry then return end
-    local l, t, r, b = float_wnd_get_geometry(luigee_demo_wnd)
-    if l and t and r and b and r > l and t > b then
-        local new_w = math.floor(baseline_w * target_zoom + 0.5)
-        local new_h = math.floor(baseline_h * target_zoom + 0.5)
-        new_w = math.max(min_header_w, new_w)
-        new_h = math.max(min_header_h, new_h)
-        float_wnd_set_geometry(luigee_demo_wnd, l, t, l + new_w, t - new_h)
-    end
-end
-
-local imgee_ver     = (imgui and imgui.IMGEE_VERSION) or "1.5.4"
-local imgwindow_ver = (imgui and imgui.IMGWINDOW_VERSION) or "2.5.1"
+local imgee_ver     = (imgui and imgui.IMGEE_VERSION) or "1.6.0"
+local imgwindow_ver = (imgui and imgui.IMGWINDOW_VERSION) or "2.6.0"
 
 local about_luigee_markdown = "# About FlyWithLua LuiGee\n" ..
     "<pill color=#f39c12>v" .. imgee_ver .. "</pill> <badge green>Powered by ImGee</badge> <pill blue>ImgWindow v" .. imgwindow_ver .. "</pill>\n" .. [[
@@ -171,7 +68,7 @@ It brings physical avionics controls, hover-latching menu strips, intelligent st
 * **Tactile Avionics Widgets:** Animated toggle switches, rotary dials, mouse-wheel stepped sliders/drags/combos with 1-click Reset/Undo memory, upward-blossoming pulldown selectors, and zero-callback **Hover-Latching Menu Strips** (`imgui.BeginMenuStrip` / `BeginStripMenu`).
 * **Smart Typography:** Inline sized text tags (`<tiny>`, `<small>`, `<regular>`, `<big>`, `<huge>`), direct semantic text helpers (`imgui.SmallText`, `imgui.TinyText`, `imgui.TitleText`, `imgui.MonoText`, `imgui.BoldItalicText`), and dynamic multi-size font scaling.
 * **CommonMark 4.1, GFM Tables & Callout Cards:** Native blockquotes and all 5 GFM callout cards (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), drag-resizable sortable data tables with per-table tooltip directives, text-wrapping floated images (`float=left|right`), captions, and in-context modal lightboxes.
-* **In-Sim Manuals & Live Find-in-Doc:** `imgui.DocWindow.Create` and `imgui.DocumentViewer` include 1.0x fixed header toolbars, TOC section jumping, **Find in Doc** (`Ctrl+F` / `Cmd+F` + magnifying glass), 5 themes including **Paper Light**, and glass HUD opacity.
+* **In-Sim Manuals & Live Find-in-Doc:** `imgui.DocWindow.Create` and `imgui.DocumentViewer` include 1.0x fixed header toolbars, TOC section jumping, **Find in Doc** (magnifying glass search bar), 5 themes including **Paper Light**, and glass HUD opacity.
 * **Two-Layer Zoomable Viewports:** `imgui.BeginZoomedViewport` + `imgui.ZoomViewportControls` keep header/footer chrome crisp at 1.0x while scaling scrollable inner document bodies from 50% to 250% via toolbar steppers and 1-click A/B toggle.
 * **Stationary Adaptive Tooltips:** `imgui.TimedTooltip` provides jitter-free hover documentation with reading-delay adaptation, zero-arg `End()` scope pairing, and embedded Markdown.
 * **Built-In ImGee Interactive Showcase:** Call `imgui.ShowImGeeDemoContent()` (inside any `float_wnd`) or `imgui.ShowImGeeDemoWindow()` to explore the upstream 8-tab C++ widget playground live in X-Plane.
@@ -196,61 +93,20 @@ Created by **Steven L. Goldberg** (<handle>@slgoldberg</handle>) and the Rogers,
 
 function show_luigee_demo()
     if luigee_demo_wnd then
-        float_wnd_set_visible(luigee_demo_wnd, true)
-        float_wnd_bring_to_front(luigee_demo_wnd)
-        return
-    end
-
-    local wnd_w = math.max(min_header_w, saved_wnd_w or math.floor(baseline_w * content_zoom + 0.5))
-    local wnd_h = math.max(min_header_h, saved_wnd_h or math.floor(baseline_h * content_zoom + 0.5))
-    local wnd_x = saved_wnd_x or demo_x
-    local wnd_y = saved_wnd_y or demo_y
-
-    luigee_demo_wnd = float_wnd_create(wnd_w, wnd_h, 1, true)
-    if saved_wnd_x and saved_wnd_y and float_wnd_set_geometry then
-        float_wnd_set_geometry(luigee_demo_wnd, saved_wnd_x, saved_wnd_y + wnd_h, saved_wnd_x + wnd_w, saved_wnd_y)
-    else
-        float_wnd_set_position(luigee_demo_wnd, wnd_x, wnd_y)
-    end
-    float_wnd_set_title(luigee_demo_wnd, "LuiGee Modern UI Demo")
-    float_wnd_set_imgui_builder(luigee_demo_wnd, "luigee_demo_on_build")
-    float_wnd_set_onclose(luigee_demo_wnd, "luigee_demo_on_close")
-
-    if float_wnd_set_resizing_limits then
-        float_wnd_set_resizing_limits(luigee_demo_wnd, min_header_w, min_header_h, 10000, 10000)
-    end
-    if float_wnd_set_scrolling then
-        float_wnd_set_scrolling(luigee_demo_wnd, false)
+        luigee_demo_wnd:show()
     end
 end
 
 function hide_luigee_demo()
     if luigee_demo_wnd then
-        if float_wnd_get_geometry then
-            local l, t, r, b = float_wnd_get_geometry(luigee_demo_wnd)
-            if l and t and r and b and r > l and t > b then
-                saved_wnd_x = l
-                saved_wnd_y = b
-                saved_wnd_w = r - l
-                saved_wnd_h = t - b
-            end
-        end
-        float_wnd_destroy(luigee_demo_wnd)
-        luigee_demo_wnd = nil
-        current_applied_theme_idx = nil
+        luigee_demo_wnd:hide()
     end
 end
 
 function toggle_luigee_demo()
     if luigee_demo_wnd then
-        hide_luigee_demo()
-    else
-        show_luigee_demo()
+        luigee_demo_wnd:toggle()
     end
-end
-
-function luigee_demo_on_close(wnd)
-    hide_luigee_demo()
 end
 
 -- Live In-Sim User Guide Window (native C++ FlyWithLua built-in ImgDocWindow)
@@ -300,7 +156,7 @@ function open_imgee_showcase_window()
     float_wnd_set_imgui_builder(imgee_showcase_wnd, "imgee_showcase_on_build")
     float_wnd_set_onclose(imgee_showcase_wnd, "imgee_showcase_on_close")
     if float_wnd_set_resizing_limits then
-        float_wnd_set_resizing_limits(imgee_showcase_wnd, 760, 500, 10000, 10000)
+        float_wnd_set_resizing_limits(imgee_showcase_wnd, 640, 440, 10000, 10000)
     end
     if float_wnd_set_scrolling then
         float_wnd_set_scrolling(imgee_showcase_wnd, false)
@@ -330,15 +186,7 @@ function open_luigee_user_guide()
     end
 end
 
--- Command & Macro Menu Registration (Never pops up at startup uninvited)
-create_command(
-    "FlyWithLua/LuiGee/toggle",
-    "Toggle FlyWithLua LuiGee Modern UI Demo window",
-    "toggle_luigee_demo()",
-    "",
-    ""
-)
-
+-- Command Registration for Showcase (Main demo command/macro is auto-registered via create_luigee_window)
 if imgui.ShowImGeeDemoContent then
     create_command(
         "FlyWithLua/ImGee/toggle_demo",
@@ -348,8 +196,6 @@ if imgui.ShowImGeeDemoContent then
         ""
     )
 end
-
-add_macro("FlyWithLua: LuiGee Modern UI Demo", "command_once('FlyWithLua/LuiGee/toggle')")
 
 -- Configure responsive tooltips (~0.4s delay at 60fps instead of 1.1s)
 if imgui.TimedTooltip and imgui.TimedTooltip.SetHoverDelay then
@@ -399,80 +245,17 @@ local selected_view_action  = "Cockpit 3D"
 local doc_vp_zoom           = { zoom = 1.0, min_zoom = 0.5, max_zoom = 2.5, border = true }
 local embedded_doc_state    = { zoom = 1.0, transparent_hud = false, theme_index = 0 }
 
-function luigee_demo_on_build(wnd, x, y)
-    -- Synchronize active theme preset across FlyWithLua windows
-    if _G.FWL_ACTIVE_THEME_IDX == nil then
-        _G.FWL_ACTIVE_THEME_IDX = active_theme_idx
-    end
-    if _G.FWL_ACTIVE_THEME_IDX ~= active_theme_idx then
-        active_theme_idx = _G.FWL_ACTIVE_THEME_IDX
-    end
-
-    -- Ensure active theme preset is applied to the window's ImGui context
-    if current_applied_theme_idx ~= active_theme_idx then
-        apply_theme(active_theme_idx)
-        current_applied_theme_idx = active_theme_idx
-    end
-
-    -- First-run: auto-display the About modal popup
-    if first_run_about then
-        show_about_popup = true
-        first_run_about = false
-    end
-
-    -- Frame delta time calculation for smooth debouncing
-    local now = os.clock()
-    local dt = (last_frame_time and (now - last_frame_time)) or 0.016
-    last_frame_time = now
-    if dt < 0.0 or dt > 0.5 then dt = 0.016 end
-
-    -- Debounce timer for mouse wheel zoom: window geometry stays stationary while spinning!
-    if wheel_quiet_timer > 0.0 then
-        wheel_quiet_timer = wheel_quiet_timer - dt
-        if wheel_quiet_timer <= 0.0 and wheel_resize_pending then
-            wheel_resize_pending = false
-            if math.abs(content_zoom - wheel_start_zoom) > 0.001 then
-                scale_window_geometry(wheel_start_zoom, content_zoom)
-                wheel_start_zoom = content_zoom
-            end
-        end
-    end
-
-    -- Debounce timer for stepper buttons: hold to step smoothly, resize on release
-    if stepper_quiet_timer > 0.0 then
-        stepper_quiet_timer = stepper_quiet_timer - dt
-        if stepper_quiet_timer <= 0.0 and stepper_resize_pending then
-            stepper_resize_pending = false
-            if math.abs(content_zoom - stepper_start_zoom) > 0.001 then
-                scale_window_geometry(stepper_start_zoom, content_zoom)
-                stepper_start_zoom = content_zoom
-            end
-        end
-    end
-
-    -- 1. Window Chrome: Fixed baseline 1.0x scale (rock-solid, non-twitching controls)
-    if imgui.SetWindowFontScale then
-        imgui.SetWindowFontScale(1.0)
-    end
-    imgui.PushFont("Roboto-Regular-16")
-
-    -- Top Header Row: Title on Left, About button, Zoom Suite on Right
-    local win_w = (imgui.GetWindowWidth and imgui.GetWindowWidth()) or baseline_w
-
-    -- Title using Roboto-Medium-20 if available
-    if imgui.PushFont then imgui.PushFont("Roboto-Medium-20") end
-    imgui.TextUnformatted("LuiGee Modern UI Demo")
-    if imgui.PopFont then imgui.PopFont() end
-
-    imgui.SameLine(0, 10)
+function luigee_demo_on_footer(wnd)
     local about_clicked = false
-    if imgui.SmallButton then
+    if imgui.SmallButtonLink then
+        about_clicked = imgui.SmallButtonLink("About LuiGee...##btn_about")
+    elseif imgui.SmallButton then
         about_clicked = imgui.SmallButton("About LuiGee...##btn_about")
     else
         about_clicked = imgui.Button("About LuiGee...##btn_about")
     end
     if about_clicked then
-        show_about_popup = true
+        ui_state.show_about_popup = true
     end
     if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
         imgui.TimedTooltip.TextMD("**About LuiGee**\n\nView toolkit capabilities, version info, and architecture credits.")
@@ -481,7 +264,9 @@ function luigee_demo_on_build(wnd, x, y)
     if imgui.DocWindow and imgui.DocWindow.Create then
         imgui.SameLine(0, 6)
         local guide_clicked = false
-        if imgui.SmallButton then
+        if imgui.SmallButtonLink then
+            guide_clicked = imgui.SmallButtonLink("User Guide##btn_live_guide")
+        elseif imgui.SmallButton then
             guide_clicked = imgui.SmallButton("User Guide##btn_live_guide")
         else
             guide_clicked = imgui.Button("User Guide##btn_live_guide")
@@ -490,210 +275,44 @@ function luigee_demo_on_build(wnd, x, y)
             open_luigee_user_guide()
         end
         if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
-            imgui.TimedTooltip.TextMD("**Open Live In-Sim User Guide (`ImgDocWindow`)**\n\nOpens `FlyWithLua_LuiGee_UX_Guide.md` directly inside X-Plane with TOC section jumping, 2x Retina floated figures, zoom/pan lightboxes, opacity & theme controls.")
+            imgui.TimedTooltip.TextMD("**Open Live In-Sim User Guide (`ImgDocWindow`)**\n\nOpens `FlyWithLua_LuiGee_UX_Guide.md` directly inside X-Plane.")
         end
     end
 
-    imgui.SameLine(0, 6)
-    imgui.TextUnformatted("Theme:")
-    imgui.SameLine(0, 4)
-    if imgui.SelectPulldown then
-        local theme_changed, new_theme = imgui.SelectPulldown("##ThemePicker", active_theme_idx, theme_names, theme_tips, 145.0, nil, nil, true, true)
-        if not theme_changed and imgui.IsItemHovered and imgui.IsItemHovered() then
-            local wheel = (imgui.GetMouseWheel and imgui.GetMouseWheel(true)) or 0
-            if wheel ~= 0 then
-                local dir = (wheel < 0) and 1 or -1
-                new_theme = (active_theme_idx + dir) % 5
-                if new_theme < 0 then new_theme = new_theme + 5 end
-                theme_changed = true
-            end
-        end
-        if theme_changed and new_theme ~= active_theme_idx then
-            active_theme_idx = new_theme
-            _G.FWL_ACTIVE_THEME_IDX = active_theme_idx
-            apply_theme(active_theme_idx)
-            current_applied_theme_idx = active_theme_idx
-        end
-    else
-        local cur_name = theme_names[active_theme_idx + 1] or "Charcoal (Default)"
-        if imgui.Button(cur_name .. "##btn_theme") then
-            active_theme_idx = (active_theme_idx + 1) % 5
-            _G.FWL_ACTIVE_THEME_IDX = active_theme_idx
-            apply_theme(active_theme_idx)
-            current_applied_theme_idx = active_theme_idx
-        end
-    end
-    if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
-        imgui.TimedTooltip.TextMD(
-            "**ImGee Theme Presets** (Click dropdown or roll mouse wheel):\n" ..
-            "• **Charcoal**: Sleek modern slate/graphite flight deck palette (default).\n" ..
-            "• **Rusty**: Warm aviation bronze & terracotta palette (ABC classic).\n" ..
-            "• **Paper Light**: Clean, publication-grade daytime manual palette.\n" ..
-            "• **ImGui Dark / Classic**: Stock Dear ImGui fallback schemes.\n\n" ..
-            "*(Synchronized across active FlyWithLua windows)*"
-        )
-    end
-
-    -- Align Zoom Suite cleanly to the right margin of the content area
-    -- Suite width: [-](22) + 3 + Slider(78) + 3 + [+](22) + 3 + [↺](24) + 3 + [Fit](30) = 188px
-    local zoom_suite_w = 188
-    imgui.SameLine(0, 8)
-    local min_x = (imgui.GetCursorPosX and imgui.GetCursorPosX()) or 510
-    local avail_w = (imgui.GetContentRegionAvail and imgui.GetContentRegionAvail()) or (win_w - min_x)
-    local content_right = min_x + avail_w
-    local desired_x = content_right - zoom_suite_w - 6
-    local target_x = math.max(min_x, desired_x)
-    if target_x > min_x then
-        if imgui.SetCursorPosX then
-            imgui.SetCursorPosX(target_x)
+    if imgui.ShowImGeeDemoContent then
+        imgui.SameLine(0, 6)
+        local sc_clicked = false
+        if imgui.SmallButtonLink then
+            sc_clicked = imgui.SmallButtonLink("8-Tab Showcase##btn_footer_showcase")
+        elseif imgui.SmallButton then
+            sc_clicked = imgui.SmallButton("8-Tab Showcase##btn_footer_showcase")
         else
-            imgui.SameLine(target_x)
+            sc_clicked = imgui.Button("8-Tab Showcase##btn_footer_showcase")
+        end
+        if sc_clicked then
+            open_imgee_showcase_window()
+        end
+        if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
+            imgui.TimedTooltip.TextMD("**ImGee 8-Tab C++ Showcase**\n\nOpens the full upstream interactive ImGee showcase window.")
         end
     end
 
-    -- [-] Zoom Out Stepper (10% step per click or hold to repeat)
-    push_button_repeat(true)
-    local dec_clicked = imgui.Button(" - ##zoom_dec", 22, 0)
-    pop_button_repeat()
-    if dec_clicked then
-        local old_zoom = content_zoom
-        local cur_pct = math.floor(content_zoom * 100.0 + 0.5)
-        local new_pct = math.max(50, cur_pct - 10)
-        if new_pct ~= cur_pct then
-            content_zoom = new_pct / 100.0
-            zoom_pct = new_pct
-            scale_window_geometry(old_zoom, content_zoom)
-        end
-    end
-    if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
-        imgui.TimedTooltip.TextMD("**Zoom Out** (-10%)\n\nDecrease canvas font size and window geometry.\n*Click or hold down to step smoothly*")
+    imgui.SameLine(0, 12)
+    imgui.TextDisabled("ImGee v" .. imgee_ver .. "  |  ImgWindow v" .. imgwindow_ver)
+end
+
+function luigee_demo_on_build(wnd, x, y)
+    -- Chrome, Theme, Glass/Opacity, Zoom & Proportional Window Scaling are handled automatically
+    -- by create_luigee_window({ chrome = "panel", ... })!
+    content_zoom = (wnd and wnd.get_zoom and wnd:get_zoom()) or 1.0
+
+    -- First-run: auto-display the About modal popup
+    if ui_state.first_run_about then
+        ui_state.show_about_popup = true
+        ui_state.first_run_about = false
     end
 
-    imgui.SameLine(0, 3)
-
-    -- Zoom Track Slider (Release-to-resize & debounced mouse-wheel)
-    if imgui.SetNextItemWidth then imgui.SetNextItemWidth(78) end
-    local pre_slider_zoom = content_zoom
-    local slider_changed, new_val = imgui.SliderInt("##zoom_slider", zoom_pct, 50, 200, "%d%%")
-    if slider_changed and new_val then
-        content_zoom = new_val / 100.0
-        zoom_pct = new_val
-    end
-    if imgui.IsItemActivated and imgui.IsItemActivated() then
-        slider_start_zoom = pre_slider_zoom
-    end
-    if imgui.IsItemDeactivatedAfterEdit and imgui.IsItemDeactivatedAfterEdit() then
-        if math.abs(content_zoom - slider_start_zoom) > 0.001 then
-            scale_window_geometry(slider_start_zoom, content_zoom)
-            slider_start_zoom = content_zoom
-        end
-    end
-    -- Debounced mouse wheel: font updates in real time, window resizes after 350ms quiet pause
-    if imgui.IsItemHovered and imgui.IsItemHovered() then
-        local wheel = (imgui.GetMouseWheel and imgui.GetMouseWheel(true)) or 0
-        if wheel ~= 0 then
-            if not wheel_resize_pending then
-                wheel_start_zoom = content_zoom
-                wheel_resize_pending = true
-            end
-            local cur_pct = math.floor(content_zoom * 100.0 + 0.5)
-            local step = (wheel > 0) and 2 or -2
-            local new_pct = math.max(50, math.min(200, cur_pct + step))
-            content_zoom = new_pct / 100.0
-            zoom_pct = new_pct
-            wheel_quiet_timer = 0.35
-        end
-    end
-    if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
-        imgui.TimedTooltip.TextMD(string.format("**Canvas & Window Zoom:** `%d%%`\n\n• **Drag Thumb:** Live font scaling, resizes on release\n• **Mouse Wheel:** Debounced smooth zoom (2%%/step)\n• **Reset (↺):** 1-click A/B toggle memory\n• **Fit:** Snap window to baseline proportions", zoom_pct))
-    end
-
-    imgui.SameLine(0, 3)
-
-    -- [+] Zoom In Stepper (10% step per click or hold to repeat)
-    push_button_repeat(true)
-    local inc_clicked = imgui.Button(" + ##zoom_inc", 22, 0)
-    pop_button_repeat()
-    if inc_clicked then
-        local old_zoom = content_zoom
-        local cur_pct = math.floor(content_zoom * 100.0 + 0.5)
-        local new_pct = math.min(200, cur_pct + 10)
-        if new_pct ~= cur_pct then
-            content_zoom = new_pct / 100.0
-            zoom_pct = new_pct
-            scale_window_geometry(old_zoom, content_zoom)
-        end
-    end
-    if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
-        imgui.TimedTooltip.TextMD("**Zoom In** (+10%)\n\nIncrease canvas font size and window geometry.\n*Click or hold down to step smoothly*")
-    end
-
-    imgui.SameLine(0, 3)
-
-    -- ↺ Reset Button with Vector's 1-Click A/B Toggle Memory
-    local is_modified = (zoom_pct ~= 100)
-    local can_restore = (not is_modified) and (last_zoom and math.abs(last_zoom - 1.0) > 0.001)
-    local rst_clicked = false
-    if imgui.ResetButton then
-        rst_clicked = imgui.ResetButton("##zoom_rst", is_modified, 0, false, nil, can_restore)
-    else
-        rst_clicked = imgui.Button("↺##zoom_rst", 24, 0)
-    end
-    if rst_clicked then
-        local old_z = content_zoom
-        if is_modified then
-            -- State A -> Reset to 100% baseline: snapshot current geometry
-            if luigee_demo_wnd and float_wnd_get_geometry then
-                local l, t, r, b = float_wnd_get_geometry(luigee_demo_wnd)
-                if l and t and r and b then
-                    prior_zoom_rect = { l = l, t = t, w = r - l, h = t - b }
-                end
-            end
-            last_zoom = content_zoom
-            content_zoom = 1.0
-            zoom_pct = 100
-            scale_window_geometry(old_z, 1.0)
-        elseif can_restore then
-            -- State B -> 1-click Toggle back to prior zoom
-            content_zoom = last_zoom
-            zoom_pct = math.floor(content_zoom * 100.0 + 0.5)
-            if prior_zoom_rect and prior_zoom_rect.w and prior_zoom_rect.h and luigee_demo_wnd and float_wnd_get_geometry and float_wnd_set_geometry then
-                local l, t, r, b = float_wnd_get_geometry(luigee_demo_wnd)
-                if l and t then
-                    float_wnd_set_geometry(luigee_demo_wnd, l, t, l + prior_zoom_rect.w, t - prior_zoom_rect.h)
-                end
-            else
-                scale_window_geometry(1.0, content_zoom)
-            end
-        end
-    end
-    if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
-        if is_modified then
-            imgui.TimedTooltip.TextMD(string.format("Reset zoom from **%d%%** back to **100%% baseline**.", zoom_pct))
-        elseif can_restore then
-            imgui.TimedTooltip.TextMD(string.format("1-click toggle back to prior **%d%% zoom**.", math.floor(last_zoom * 100.0 + 0.5)))
-        else
-            imgui.TimedTooltip.TextMD("Zoom is at **100% baseline**.")
-        end
-    end
-
-    imgui.SameLine(0, 3)
-
-    -- Fit Window Button: snaps window to baseline proportions for current zoom
-    if imgui.Button("Fit##zoom_fit", 30, 0) then
-        resize_window_to_zoom(content_zoom)
-    end
-    if imgui.TimedTooltip and imgui.TimedTooltip.TextMD then
-        imgui.TimedTooltip.TextMD(string.format("**Fit Window to Baseline**\n\nResets window dimensions to %dx%d scaled to %d%%.", baseline_w, baseline_h, zoom_pct))
-    end
-
-    imgui.Separator()
-
-    -- 2. Content Tabs: Scale font dynamically with content_zoom!
-    if imgui.SetWindowFontScale then
-        imgui.SetWindowFontScale(content_zoom)
-    end
-
+    -- Content Tabs (body is already zoomed by create_luigee_window)
     if imgui.BeginTabBar("LuiGeeDemoTabs") then
 
         -- ====================================================================
@@ -1053,7 +672,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 imgui.MD.Text("<code dark>imgui.Markdown.ButtonMD(\"Execute Diagnostic Check##mddemo\", rich_tooltip_markdown)</code>")
                 imgui.Indent(40)
                 local btn_tip = string.format("### Diagnostic Check\nTotal clicks registered: **%d**\nStatus: <pill green>READY</pill>", md_button_clicks)
-                if imgui.Markdown.ButtonMD(string.format("Execute Check (Clicks: %d)##mddemo", md_button_clicks), btn_tip) then
+                if imgui.Markdown.ButtonMD(string.format("Execute Check (Clicks: %d)###mddemo", md_button_clicks), btn_tip) then
                     md_button_clicks = md_button_clicks + 1
                 end
                 imgui.TimedTooltip.Text("Click to advance diagnostic execution cycle.")
@@ -1158,10 +777,8 @@ if qnh < 29.92 then set_altimeter_std() end
                 if imgui.SetWindowFontScale then
                     imgui.SetWindowFontScale(content_zoom)
                 end
-                imgui.Spacing()
                 imgui.MD.TextWrapped("### Smooth Animated & Mouse-Wheel Controls")
-                imgui.MD.TextWrapped("*(Hover any toggle, slider, drag, combo, or chaser and roll the mouse wheel -- Shift for 0.25x fine, Ctrl/Cmd for 4x coarse; Ctrl/Cmd+Click a slider/drag to type an exact value)*")
-                imgui.Spacing()
+                imgui.MD.TextWrapped("*(Roll wheel/thumbstick over controls; Shift = 0.25x fine, Ctrl/Cmd = 4x coarse; Ctrl/Cmd+Click slider to type)*")
 
                 -- Row 1: Avionics Master & De-Ice System (Side-by-side)
                 local toggle_changed, new_toggle = imgui.ToggleButton("Avionics Master Switch", avionics_master_state)
@@ -1186,9 +803,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 end
                 imgui.TimedTooltip.Text("Segmented multi-state toggle selector.")
 
-                imgui.Spacing()
                 imgui.Separator()
-                imgui.Spacing()
 
                 -- Row 2: Sliders, Drags & Combos with 1-Click Reset / Undo
                 local trim_changed, new_trim = imgui.SliderWithReset("Elevator Trim", throttle_trim, -1.0, 1.0, 0.0)
@@ -1229,15 +844,13 @@ if qnh < 29.92 then set_altimeter_std() end
                     imgui.TimedTooltip.Text("Checkbox with Hand/ResizeNS hover affordance and mouse-wheel up/down state stepping.")
                 end
 
-                imgui.Spacing()
                 imgui.Separator()
-                imgui.Spacing()
 
                 -- Row 3: Mouse Wheel Chasers (Side-by-side)
-                imgui.MD.TextWrapped("### Mouse Wheel Chasers")
-                imgui.TextUnformatted("Hover over the buttons below and roll the mouse wheel:")
+                imgui.MD.TextWrapped("**Mouse Wheel Chasers** *(point and roll wheel/thumbstick over either button)*:")
 
-                imgui.Button(string.format("COM1 Active: %.3f MHz (Scroll Wheel)##combtn", com1_freq), math.floor(360 * content_zoom), math.floor(32 * content_zoom))
+                local com_btn_fn = imgui.ButtonLink or imgui.Button
+                com_btn_fn(string.format("COM1 Active: %.3f MHz (Scroll Wheel)###combtn", com1_freq), math.floor(360 * content_zoom), math.floor(30 * content_zoom))
                 local freq_changed, new_freq = imgui.AdjustItemOnMouseWheel(com1_freq, 118.00, 136.975, 0.025)
                 if freq_changed then
                     com1_freq = new_freq
@@ -1246,7 +859,7 @@ if qnh < 29.92 then set_altimeter_std() end
 
                 imgui.SameLine(math.floor(400 * content_zoom))
                 local cur_view_name = camera_views[camera_view_idx] or "Unknown"
-                imgui.Button(string.format("Camera: [%s] (Scroll to Cycle)##cambtn", cur_view_name), math.floor(360 * content_zoom), math.floor(32 * content_zoom))
+                imgui.Button(string.format("Camera: [%s] (Scroll to Cycle)###cambtn", cur_view_name), math.floor(360 * content_zoom), math.floor(30 * content_zoom))
                 local cam_changed, new_cam = imgui.CycleItemOnMouseWheel(camera_view_idx, #camera_views, true)
                 if cam_changed then
                     camera_view_idx = new_cam
@@ -1842,7 +1455,7 @@ imgui.MD.Text("Status: <pill icon=live_radar color=#3498db>ONLINE</pill>")
                     elseif imgui.Button("Open Illustrated LuiGee UX Guide Window") then
                         open_luigee_user_guide()
                     end
-                    imgui.TimedTooltip.TextMD("Launches `Documentation/FlyWithLua_LuiGee_UX_Guide.md` in a dedicated `ImgDocWindow` with TOC jump, **Find in Doc** (`Ctrl+F`/`Cmd+F`), opacity, themes, and Retina lightboxes.")
+                    imgui.TimedTooltip.TextMD("Launches `Documentation/FlyWithLua_LuiGee_UX_Guide.md` in a dedicated `ImgDocWindow` with TOC jump, **Find in Doc**, opacity, themes, and Retina lightboxes.")
 
                     if imgui.ShowImGeeDemoContent then
                         imgui.SameLine()
@@ -1866,7 +1479,7 @@ Verify **LOC** frequency `108.90 MHz` and inbound course `281°` prior to the in
 Maintain RNAV cross-track tolerance within `0.3 NM` during initial course alignment. Cross `WAYPT` at or above `5,000 ft MSL`.
 
 > [!NOTE]
-> Use `Ctrl/Cmd+Wheel` to zoom, click the **Section** pulldown, press `Ctrl/Cmd+F` (or click the magnifying glass) for live **Find in Doc** (`Enter` / `Shift+Enter` for next/previous match), or follow [Jump to Missed Approach](#3-missed-approach-holding) to test internal `#slug` anchor scrolling!
+> Adjust **Zoom** in the toolbar, click the **Section** pulldown, click the magnifying glass for live **Find in Doc** (`Enter` / `Shift+Enter` for next/previous match), or follow [Jump to Missed Approach](#3-missed-approach-holding) to test internal `#slug` anchor scrolling!
 
 ## 2. Vertical Profile & Minima
 Intercept the electronic glideslope or VNAV advisory path at `3,200 ft MSL`. Set missed approach altitude in the MCP window once glideslope is captured.
@@ -1903,11 +1516,11 @@ Execute immediately on reaching DA without visual contact, or if lateral deviati
     end
 
     -- 3. About LuiGee Modal Popup Dialog
-    if show_about_popup then
+    if ui_state.show_about_popup then
         if imgui.OpenPopup then
             imgui.OpenPopup("About FlyWithLua LuiGee")
         end
-        show_about_popup = false
+        ui_state.show_about_popup = false
     end
 
     if imgui.SetNextWindowSize then
@@ -1982,11 +1595,23 @@ Execute immediately on reaching DA without visual contact, or if lateral deviati
         end
         imgui.EndPopup()
     end
-
-    -- 4. Font scale reset guard: ensure window font scale is ALWAYS 1.0 at frame exit
-    if imgui.SetWindowFontScale then
-        imgui.SetWindowFontScale(1.0)
-    end
-
-    imgui.PopFont()
 end
+
+-- Create the managed LuiGee "panel" window (starts hidden; toggled via command/macro)
+luigee_demo_wnd = create_luigee_window({
+    id           = "luigee_modern_ui_demo",
+    title        = "LuiGee Modern UI Demo",
+    chrome       = "panel",
+    width        = baseline_w,
+    height       = baseline_h,
+    min_width    = min_header_w,
+    min_height   = min_header_h,
+    placement    = "center",
+    resizable    = true,
+    visible      = false,
+    command      = "FlyWithLua/LuiGee/toggle",
+    command_desc = "Toggle FlyWithLua LuiGee Modern UI Demo window",
+    macro        = "ImGui LuiGee Demo (Modern UI)",
+    on_build     = luigee_demo_on_build,
+    on_footer    = luigee_demo_on_footer,
+})
