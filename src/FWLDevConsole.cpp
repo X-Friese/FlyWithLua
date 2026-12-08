@@ -990,7 +990,7 @@ protected:
         }
 
         // Keep unscaled chrome dimensions exact for ImgWindow::ScaleWindowGeometry (1-line vs 4-line prompt)
-        SetUnscaledChrome(46, mMultilineRepl ? 243 : 187);
+        SetUnscaledChrome(46, mMultilineRepl ? 217 : 161);
 
         flywithlua::FWLWindowChromeConfig chromeCfg;
         chromeCfg.idPrefix = "DevCon";
@@ -1000,6 +1000,8 @@ protected:
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
         chromeCfg.scaleWindowOnZoom = true;
+        chromeCfg.compactTitleInDragBar = true;
+        chromeCfg.compactInlineStatus = true;
 
         if (!flywithlua::BeginWindowChromeBody(
                 *this,

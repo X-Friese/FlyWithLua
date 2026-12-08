@@ -195,7 +195,7 @@ protected:
         chromeCfg.showGlass = true;
         chromeCfg.showZoom = true;
         chromeCfg.scaleWindowOnZoom = true;
-        chromeCfg.compactTitleInDragBar = mExperimentalCompactTitle;
+        chromeCfg.compactTitleInDragBar = true;
 
         if (!flywithlua::BeginWindowChromeBody(*this, mChromeState, chromeCfg)) {
             flywithlua::EndWindowChromeBody();
@@ -670,26 +670,6 @@ protected:
             ImGui::TextDisabled("Showing %zu of %zu macros", rows.size(), allMacros.size());
         }
 
-        // Subtle live A/B toggle for the experimental monospace drag-bar title (OFF by default)
-        if (IsSelfDecorated() && !IsPoppedOut() && !IsInVR()) {
-            ImGui::SameLine(0.0f, 8.0f);
-            if (mExperimentalCompactTitle) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.40f, 0.64f, 0.72f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.50f, 0.78f, 0.90f));
-            } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.22f, 0.24f, 0.29f, 0.48f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.32f, 0.38f, 0.78f));
-            }
-            if (ImGui::ButtonLink(mExperimentalCompactTitle ? "Bar Title##ExpHdr" : "Classic##ExpHdr")) {
-                mExperimentalCompactTitle = !mExperimentalCompactTitle;
-            }
-            ImGui::PopStyleColor(2);
-            ImGui::TimedTooltip::TextMD(
-                mExperimentalCompactTitle
-                    ? "**Experimental Bar Title**  <badge=info>ON</badge>\n\nShowing the window title in monospace inside the top drag bar with the subtitle promoted up a line.\n\nClick to switch back to the classic header."
-                    : "**Experimental Bar Title**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nClick to preview moving the window title into the top monospace drag bar (promoting the subtitle up a line).");
-        }
-
         const float padX2 = ImGui::GetStyle().FramePadding.x * 2.0f;
         const float consoleW = ImGui::CalcTextSize("Dev Console").x + padX2;
         const float reloadW = ImGui::CalcTextSize("Reload Scripts").x + padX2;
@@ -764,7 +744,6 @@ private:
     bool mMoveCursorToEnd = false;
     bool mSelectFirstMatch = false;
     bool mScrollToBreadcrumb = false;
-    bool mExperimentalCompactTitle = false;
     int mPendingArrowDelta = 0;
     float mLastRowHeight = 0.0f;
     bool mIncludeATC = true;

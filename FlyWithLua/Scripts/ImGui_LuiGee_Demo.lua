@@ -672,7 +672,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 imgui.MD.Text("<code dark>imgui.Markdown.ButtonMD(\"Execute Diagnostic Check##mddemo\", rich_tooltip_markdown)</code>")
                 imgui.Indent(40)
                 local btn_tip = string.format("### Diagnostic Check\nTotal clicks registered: **%d**\nStatus: <pill green>READY</pill>", md_button_clicks)
-                if imgui.Markdown.ButtonMD(string.format("Execute Check (Clicks: %d)##mddemo", md_button_clicks), btn_tip) then
+                if imgui.Markdown.ButtonMD(string.format("Execute Check (Clicks: %d)###mddemo", md_button_clicks), btn_tip) then
                     md_button_clicks = md_button_clicks + 1
                 end
                 imgui.TimedTooltip.Text("Click to advance diagnostic execution cycle.")
@@ -850,7 +850,7 @@ if qnh < 29.92 then set_altimeter_std() end
                 imgui.MD.TextWrapped("**Mouse Wheel Chasers** *(point and roll wheel/thumbstick over either button)*:")
 
                 local com_btn_fn = imgui.ButtonLink or imgui.Button
-                com_btn_fn(string.format("COM1 Active: %.3f MHz (Scroll Wheel)##combtn", com1_freq), math.floor(360 * content_zoom), math.floor(30 * content_zoom))
+                com_btn_fn(string.format("COM1 Active: %.3f MHz (Scroll Wheel)###combtn", com1_freq), math.floor(360 * content_zoom), math.floor(30 * content_zoom))
                 local freq_changed, new_freq = imgui.AdjustItemOnMouseWheel(com1_freq, 118.00, 136.975, 0.025)
                 if freq_changed then
                     com1_freq = new_freq
@@ -859,7 +859,7 @@ if qnh < 29.92 then set_altimeter_std() end
 
                 imgui.SameLine(math.floor(400 * content_zoom))
                 local cur_view_name = camera_views[camera_view_idx] or "Unknown"
-                imgui.Button(string.format("Camera: [%s] (Scroll to Cycle)##cambtn", cur_view_name), math.floor(360 * content_zoom), math.floor(30 * content_zoom))
+                imgui.Button(string.format("Camera: [%s] (Scroll to Cycle)###cambtn", cur_view_name), math.floor(360 * content_zoom), math.floor(30 * content_zoom))
                 local cam_changed, new_cam = imgui.CycleItemOnMouseWheel(camera_view_idx, #camera_views, true)
                 if cam_changed then
                     camera_view_idx = new_cam

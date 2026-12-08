@@ -55,9 +55,13 @@ struct FWLWindowChromeConfig {
     bool showGlass = true;
     bool showZoom = true;
     bool scaleWindowOnZoom = true;
-    // Experimental A/B layout (OFF by default): render the window title in crisp monospace inside
-    // the top drag bar instead of the grip pill, and promote the subtitle up into Row 2.
-    bool compactTitleInDragBar = false;
+    // Canonical Bar-Title layout (ON by default): render the window title in crisp monospace inside
+    // the top drag bar instead of a grip pill (and omit the duplicate 20pt title row).
+    bool compactTitleInDragBar = true;
+    // When compactTitleInDragBar is true and status/action callbacks exist (e.g. Dev Console),
+    // true puts status/actions inline between Zoom and Glass on a single Row 2; false gives them
+    // their own dedicated Row 2 above the Zoom/Glass bar.
+    bool compactInlineStatus = false;
 };
 
 namespace ChromeDetail {
@@ -534,7 +538,8 @@ inline bool BeginWindowChromeBody(
         const bool hasSubtitle = (cfg.subtitle && cfg.subtitle[0] != '\0');
         const bool showGlassControls = cfg.showGlass && wnd.IsSelfDecorated() && !wnd.IsPoppedOut();
         const bool hasAfterSub = static_cast<bool>(drawRow3AfterSubtitle);
-        const bool titleMovedToBar = (showDragBar && cfg.compactTitleInDragBar && cfg.title && cfg.title[0] != '\0');
+        const bool titleMovedToBar = (cfg.compactTitleInDragBar && cfg.title && cfg.title[0] != '\0');
+        const bool hasHeaderStatus = static_cast<bool>(drawTitleSuffix) || hasAfterSub;
         bool glassDrawnInline = false;
 
         auto drawGlassBlock = [&]() {
@@ -560,7 +565,7 @@ inline bool BeginWindowChromeBody(
                 int pct = static_cast<int>(std::lround(state.hudOpacity * 100.0f));
                 int newPct = pct;
                 ImGui::SetNextItemWidth(74.0f);
-                if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 5.0f)) {
+                if (ImGui::MouseWheelSlider("##ChromeOpacity", &newPct, 25, 95, "%d%%", 0, 2.0f)) {
                     state.hudOpacity = static_cast<float>(newPct) / 100.0f;
                     flywithlua::scu::UpdatePrefInIniFile(
                         std::string(cfg.idPrefix) + "Opacity", std::to_string(newPct));
@@ -659,7 +664,7 @@ inline bool BeginWindowChromeBody(
         };
 
         // --------------------------------------------------------------------
-        // ROW 2 (Classic): Bold Title + inline status + inline action toggles / subtitle
+        // ROW 2: Classic Bold Title + status, OR Bar-Title 2-Row dedicated status row
         // --------------------------------------------------------------------
         if (!titleMovedToBar) {
             ImFont* titleFont = flywithlua::GetFontByName("Roboto-Bold-20");
@@ -688,21 +693,58 @@ inline bool BeginWindowChromeBody(
                 ImGui::PopStyleVar();
                 if (smallFont) ImGui::PopFont();
             }
+        } else if (hasHeaderStatus && !cfg.compactInlineStatus) {
+            // Bar-Title 2-Row option: Row 2 holds status badge + action toggles cleanly above Zoom/Glass
+            if (smallFont) ImGui::PushFont(smallFont);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+            bool drewLeft = false;
+            if (drawTitleSuffix) {
+                drawTitleSuffix();
+                drewLeft = true;
+            }
+            if (hasAfterSub) {
+                if (drewLeft) ImGui::SameLine(0.0f, 10.0f);
+                ImGui::AlignTextToFramePadding();
+                drawRow3AfterSubtitle();
+            }
+            ImGui::PopStyleVar();
+            if (smallFont) ImGui::PopFont();
         }
 
         // --------------------------------------------------------------------
-        // CONTROL BAR (Row 3 in Classic, Row 2 in Bar-Title mode):
+        // CONTROL BAR (Row 3 in Classic / Bar 2-Row, Row 2 in Bar 1-Row / Macros):
         //   LEFT:  Zoom: [-] [100%] [+] [Reset]  (0.0px drift under TopLeft anchor!)
+        //   [Optional inline status/actions in Bar 1-Row mode]
         //   RIGHT: Glass [Opacity] (+ [Pop-In] when popped out)
         // --------------------------------------------------------------------
+        const bool inlineStatusInControlBar = (titleMovedToBar && hasHeaderStatus && cfg.compactInlineStatus);
         const bool showDock = (cfg.showPopOut && wnd.IsPoppedOut());
-        if (cfg.showZoom || showGlassControls || showDock) {
+        if (cfg.showZoom || inlineStatusInControlBar || showGlassControls || showDock) {
             if (smallFont) ImGui::PushFont(smallFont);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
 
             const float btnSz = ImGui::GetFrameHeight();
+            bool drewAnyLeft = false;
             if (cfg.showZoom) {
                 drawZoomBlock();
+                drewAnyLeft = true;
+            }
+            if (inlineStatusInControlBar) {
+                if (drewAnyLeft) {
+                    ImGui::SameLine(0.0f, 10.0f);
+                    ImGui::TextDisabled("|");
+                    ImGui::SameLine(0.0f, 10.0f);
+                }
+                if (drawTitleSuffix) {
+                    drawTitleSuffix();
+                    drewAnyLeft = true;
+                }
+                if (hasAfterSub) {
+                    if (drawTitleSuffix) ImGui::SameLine(0.0f, 10.0f);
+                    ImGui::AlignTextToFramePadding();
+                    drawRow3AfterSubtitle();
+                    drewAnyLeft = true;
+                }
             }
 
             if (showGlassControls || showDock) {
@@ -712,11 +754,11 @@ inline bool BeginWindowChromeBody(
                                               : 0.0f;
                 const float dockBlockW = showDock ? (btnSz + 4.0f) : 0.0f;
                 const float totalRightW = glassBlockW + dockBlockW + ((showGlassControls && showDock) ? 6.0f : 0.0f);
-                const float leftEndX = cfg.showZoom
+                const float leftEndX = drewAnyLeft
                                            ? (ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x)
                                            : 0.0f;
                 float rx = ImGui::GetWindowContentRegionMax().x - totalRightW;
-                if (cfg.showZoom) {
+                if (drewAnyLeft) {
                     if (rx > leftEndX + 10.0f) {
                         ImGui::SameLine(rx);
                     } else {
@@ -862,6 +904,11 @@ struct FWLVrWheelLatch {
             dl->PopClipRect();
         }
 
+#if defined(IMGEE_DISCRETE_WHEEL_INTERVAL_DEFINED)
+        if (std::fabs(wheelOut) > 0.001f) {
+            wheelOut = ImGui::Detail::ApplyDiscreteWheelRatchet(ImGui::GetItemID(), wheelOut);
+        }
+#endif
         return wheelOut;
     }
 };
