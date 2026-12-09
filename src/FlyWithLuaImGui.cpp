@@ -442,6 +442,11 @@ bool InitializeImGui()
     // Wire semantic fonts (H1, H2, Bold, Italic, Mono) to the ImGui Markdown engine
     flywithlua::UpdateImGeeMarkdownFonts();
 
+    // Keep ImgWindow's canonical 0.06s (~16.7 ticks/sec) VR wand wheel cadence paired with 2%
+    // continuous slider/knob steps (~3s smooth end-to-end glide), while discrete pickers stay
+    // ratcheted independently at 0.40s for VR wands (and 0.0f for 2D / VR 3D Mouse Cursor).
+    ImgWindow::SetDefaultVrWheelRepeatInterval(ImgWindow::kDefaultVrWheelRepeatInterval);
+
     // Note: the GPU upload happens lazily, when the first window draws.
     return true;
 }

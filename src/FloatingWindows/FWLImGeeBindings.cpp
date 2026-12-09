@@ -1,6 +1,7 @@
 #include "FWLImGeeBindings.h"
 #include "FWLIntegration.h"
 #include "FlyWithLuaWindow.h"
+#include "FWLLuiGeeWindow.h"
 #include "FWLDocWindow.h"
 #include "../FlyWithLuaImGui.h"
 #include "../FlyWithLua.h"
@@ -12,6 +13,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <cmath>
 #include <cstdlib>
 #include <cctype>
 #include <cstdint>
@@ -606,10 +608,10 @@ static int LuaMarkdownGetBaseDir(lua_State* L) {
 }
 
 static int LuaMarkdownSetWindowBaseDir(lua_State* L) {
-    if (!lua_islightuserdata(L, 1)) {
+    flwnd::FloatingWindow* wnd = flwnd::UnwrapFloatingWindowFromLua(L, 1);
+    if (!wnd && !lua_islightuserdata(L, 1) && !lua_istable(L, 1)) {
         return luaL_error(L, "SetWindowBaseDir: expected floating window handle as argument 1");
     }
-    flwnd::FloatingWindow* wnd = flwnd::GetValidFloatingWindow(lua_touserdata(L, 1));
     auto* fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd);
     if (!fwlWnd) {
         return 0;
@@ -632,11 +634,7 @@ static int LuaMarkdownSetWindowBaseDir(lua_State* L) {
 }
 
 static int LuaMarkdownGetWindowBaseDir(lua_State* L) {
-    if (!lua_islightuserdata(L, 1)) {
-        lua_pushnil(L);
-        return 1;
-    }
-    flwnd::FloatingWindow* wnd = flwnd::GetValidFloatingWindow(lua_touserdata(L, 1));
+    flwnd::FloatingWindow* wnd = flwnd::UnwrapFloatingWindowFromLua(L, 1);
     auto* fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd);
     if (!fwlWnd) {
         lua_pushnil(L);
@@ -1533,7 +1531,7 @@ static int LuaMouseWheelSlider(lua_State* L) {
         return 2;
     }
 
-    float step = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<float>(luaL_checknumber(L, 7)) : 0.01f;
+    float step = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<float>(luaL_checknumber(L, 7)) : 0.0f;
     bool changed = ImGui::MouseWheelSlider(label, &val, v_min, v_max, fmt, flags, step);
     lua_pushboolean(L, changed);
     lua_pushnumber(L, val);
@@ -1606,7 +1604,7 @@ static int LuaPercentSlider(lua_State* L) {
     float v_max            = (top >= 4 && !lua_isnil(L, 4)) ? static_cast<float>(luaL_checknumber(L, 4)) : 1.0f;
     const char* fmt        = (top >= 5 && !lua_isnil(L, 5)) ? luaL_checkstring(L, 5) : "%.0f%%";
     ImGuiSliderFlags flags = (top >= 6 && !lua_isnil(L, 6)) ? static_cast<ImGuiSliderFlags>(luaL_checkinteger(L, 6)) : 0;
-    float step             = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<float>(luaL_checknumber(L, 7)) : 0.01f;
+    float step             = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<float>(luaL_checknumber(L, 7)) : 0.0f;
     bool changed = ImGui::PercentSlider(label, &val, v_min, v_max, fmt, flags, step);
     lua_pushboolean(L, changed);
     lua_pushnumber(L, val);
@@ -1639,7 +1637,7 @@ static int LuaSliderWithReset(lua_State* L) {
     }
 
     float v_last = def_val;
-    float step = (top >= 8 && !lua_isnil(L, 8)) ? static_cast<float>(luaL_checknumber(L, 8)) : 0.01f;
+    float step = (top >= 8 && !lua_isnil(L, 8)) ? static_cast<float>(luaL_checknumber(L, 8)) : 0.0f;
     bool changed = ImGui::SliderWithReset(label, &val, def_val, v_min, v_max, fmt, flags, step, tip, &v_last);
     lua_pushboolean(L, changed);
     lua_pushnumber(L, val);
@@ -1675,7 +1673,7 @@ static int LuaPercentSliderWithReset(lua_State* L) {
     float v_max            = (top >= 5 && !lua_isnil(L, 5)) ? static_cast<float>(luaL_checknumber(L, 5)) : 1.0f;
     const char* fmt        = (top >= 6 && !lua_isnil(L, 6)) ? luaL_checkstring(L, 6) : "%.0f%%";
     ImGuiSliderFlags flags = (top >= 7 && !lua_isnil(L, 7)) ? static_cast<ImGuiSliderFlags>(luaL_checkinteger(L, 7)) : 0;
-    float step             = (top >= 8 && !lua_isnil(L, 8)) ? static_cast<float>(luaL_checknumber(L, 8)) : 0.01f;
+    float step             = (top >= 8 && !lua_isnil(L, 8)) ? static_cast<float>(luaL_checknumber(L, 8)) : 0.0f;
     const char* tip        = (top >= 9 && !lua_isnil(L, 9)) ? luaL_checkstring(L, 9) : nullptr;
     float v_last           = def_val;
     bool changed = ImGui::PercentSliderWithReset(label, &val, def_val, v_min, v_max, fmt, flags, step, tip, &v_last);
@@ -2769,8 +2767,19 @@ static int LuaPillNamed(lua_State* L) {
 }
 
 static int LuaKbd(lua_State* L) {
+    const int top = lua_gettop(L);
     const char* key_label = luaL_checkstring(L, 1);
-    if (key_label) {
+    if (!key_label) return 0;
+
+    if (top >= 2 && !lua_isnil(L, 2)) {
+        if (IsCustomBadgeColorArg(L, 2)) {
+            ImU32 bg_col = ParseLuaColor(L, 2);
+            ImU32 fg_col = (top >= 3 && IsCustomBadgeColorArg(L, 3)) ? ParseLuaColor(L, 3) : 0;
+            ImGui::Kbd(key_label, bg_col, fg_col);
+        } else {
+            ImGui::Kbd(key_label, ParseLuaBadgeVariant(L, 2));
+        }
+    } else {
         ImGui::Kbd(key_label);
     }
     return 0;
@@ -2837,11 +2846,11 @@ static int LuaGetMouseWheelEither(lua_State* L) {
 
 static int LuaSetCursorHandling(lua_State* L) {
     if (lua_gettop(L) >= 1) {
-        if (lua_islightuserdata(L, 1) && lua_gettop(L) >= 2) {
-            auto wnd = reinterpret_cast<flwnd::FloatingWindow*>(lua_touserdata(L, 1));
+        if (auto* wnd = flwnd::UnwrapFloatingWindowFromLua(L, 1); wnd != nullptr && lua_gettop(L) >= 2) {
             bool enable = lua_toboolean(L, 2) != 0;
-            auto fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd);
-            if (fwlWnd) {
+            if (auto* lgWnd = dynamic_cast<flwnd::FWLLuiGeeWindow*>(wnd)) {
+                lgWnd->setLuiGeeCursors(enable);
+            } else if (auto* fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd)) {
                 fwlWnd->setImguiCursorHandling(enable);
             }
         } else if (lua_isboolean(L, 1) || lua_isnumber(L, 1)) {
@@ -2854,12 +2863,12 @@ static int LuaSetCursorHandling(lua_State* L) {
 }
 
 static int LuaGetCursorHandling(lua_State* L) {
-    if (lua_gettop(L) >= 1 && lua_islightuserdata(L, 1)) {
-        auto wnd = reinterpret_cast<flwnd::FloatingWindow*>(lua_touserdata(L, 1));
-        auto fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd);
-        if (fwlWnd) {
-            lua_pushboolean(L, fwlWnd->getImguiCursorHandling());
-            return 1;
+    if (lua_gettop(L) >= 1) {
+        if (auto* wnd = flwnd::UnwrapFloatingWindowFromLua(L, 1)) {
+            if (auto* fwlWnd = dynamic_cast<flwnd::FlyWithLuaWindow*>(wnd)) {
+                lua_pushboolean(L, fwlWnd->getImguiCursorHandling());
+                return 1;
+            }
         }
     }
     lua_pushboolean(L, flywithlua::imgui_mouse_cursors != 0);
@@ -4470,7 +4479,29 @@ static int LuaShowImGeeDemoContent(lua_State* L) {
                              : "##ImGeeDemo";
     const bool host_supports_transparency =
         (top >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : true;
-    ImGui::ShowImGeeDemoContent(str_id, host_supports_transparency);
+
+    ImGui::ImGeeDemoHostHooks hooks;
+    hooks.supports_transparency = host_supports_transparency;
+    hooks.top_right_inset = flwnd::GetActiveLuaChromeTopRightInset();
+    if (auto* activeWnd = flwnd::FlyWithLuaWindow::getCurrentBuildingWindow()) {
+        hooks.user_data = activeWnd;
+        hooks.on_zoom_changed = [](float old_zoom, float new_zoom,
+                                   int unscaled_chrome_w, int unscaled_chrome_h,
+                                   void* user_data) {
+            auto* w = static_cast<flwnd::FlyWithLuaWindow*>(user_data);
+            if (!w || old_zoom <= 0.05f || new_zoom <= 0.05f) {
+                return;
+            }
+            const ImVec2 dispSz = ImGui::GetIO().DisplaySize;
+            const ImVec2 hostSz = ImGui::GetWindowSize();
+            const int outerW = (dispSz.x > hostSz.x) ? static_cast<int>(std::round(dispSz.x - hostSz.x)) : 0;
+            const int outerH = (dispSz.y > hostSz.y) ? static_cast<int>(std::round(dispSz.y - hostSz.y)) : 0;
+            w->SetUnscaledChrome(outerW + unscaled_chrome_w, outerH + unscaled_chrome_h);
+            w->ScaleWindowGeometry(old_zoom, new_zoom);
+        };
+    }
+
+    ImGui::ShowImGeeDemoContent(str_id, hooks);
     return 0;
 }
 
@@ -4484,6 +4515,23 @@ static int LuaSetImGeeDemoTheme(lua_State* L) {
     int theme_idx = static_cast<int>(luaL_checkinteger(L, 1));
     ImGui::SetImGeeDemoTheme(theme_idx);
     return 0;
+}
+
+static int LuaSetImGeeDemoZoom(lua_State* L) {
+    float zoom = static_cast<float>(luaL_checknumber(L, 1));
+    ImGui::SetImGeeDemoZoom(zoom);
+    return 0;
+}
+
+static int LuaToggleResetImGeeDemoZoom(lua_State* L) {
+    (void)L;
+    ImGui::ToggleResetImGeeDemoZoom();
+    return 0;
+}
+
+static int LuaGetImGeeDemoZoom(lua_State* L) {
+    lua_pushnumber(L, static_cast<lua_Number>(ImGui::GetImGeeDemoZoom()));
+    return 1;
 }
 #endif // IMGEE_DEMO_H
 
@@ -5509,7 +5557,7 @@ void InitImGeeSupport(lua_State* L) {
 #endif
 
 #if defined(IMGEE_DEMO_H)
-    // 18. Opt-In ImGee Interactive Showcase (v1.4.0 / v1.5.0)
+    // 18. Opt-In ImGee Interactive Showcase (v1.4.0 / v1.5.0 / v1.6.0)
     lua_pushcfunction(L, LuaShowImGeeDemoWindow);             lua_setfield(L, -2, "ShowImGeeDemoWindow");
     lua_pushcfunction(L, LuaShowImGeeDemoWindow);             lua_setfield(L, -2, "show_imgee_demo_window");
     lua_pushcfunction(L, LuaShowImGeeDemoContent);            lua_setfield(L, -2, "ShowImGeeDemoContent");
@@ -5518,6 +5566,12 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaSetImGeeDemoTab);                 lua_setfield(L, -2, "set_imgee_demo_tab");
     lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "SetImGeeDemoTheme");
     lua_pushcfunction(L, LuaSetImGeeDemoTheme);               lua_setfield(L, -2, "set_imgee_demo_theme");
+    lua_pushcfunction(L, LuaSetImGeeDemoZoom);                lua_setfield(L, -2, "SetImGeeDemoZoom");
+    lua_pushcfunction(L, LuaSetImGeeDemoZoom);                lua_setfield(L, -2, "set_imgee_demo_zoom");
+    lua_pushcfunction(L, LuaToggleResetImGeeDemoZoom);        lua_setfield(L, -2, "ToggleResetImGeeDemoZoom");
+    lua_pushcfunction(L, LuaToggleResetImGeeDemoZoom);        lua_setfield(L, -2, "toggle_reset_imgee_demo_zoom");
+    lua_pushcfunction(L, LuaGetImGeeDemoZoom);                lua_setfield(L, -2, "GetImGeeDemoZoom");
+    lua_pushcfunction(L, LuaGetImGeeDemoZoom);                lua_setfield(L, -2, "get_imgee_demo_zoom");
 #endif
 
     // 19. Live Hardware Modifier Keys (XPLMGetModifierKeys / OS fallback)

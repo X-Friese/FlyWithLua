@@ -624,7 +624,7 @@ END_IMGUI_FUNC
 // Variadic functions aren't supported but here it is anyway
 IMGUI_FUNCTION(Text)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(Text, fmt)
+CALL_FUNCTION_NO_RET(Text, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          TextV(const char* fmt, va_list args)                           ;
 // Unsupported arg type  va_list args
@@ -633,7 +633,7 @@ END_IMGUI_FUNC
 IMGUI_FUNCTION(TextColored)
 IM_VEC_4_ARG(col)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(TextColored, col, fmt)
+CALL_FUNCTION_NO_RET(TextColored, col, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          TextColoredV(const ImVec4& col, const char* fmt, va_list args) ;
 // Unsupported arg type  va_list args
@@ -641,7 +641,7 @@ END_IMGUI_FUNC
 // Variadic functions aren't supported but here it is anyway
 IMGUI_FUNCTION(TextDisabled)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(TextDisabled, fmt)
+CALL_FUNCTION_NO_RET(TextDisabled, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          TextDisabledV(const char* fmt, va_list args)                   ;
 // Unsupported arg type  va_list args
@@ -649,7 +649,7 @@ END_IMGUI_FUNC
 // Variadic functions aren't supported but here it is anyway
 IMGUI_FUNCTION(TextWrapped)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(TextWrapped, fmt)
+CALL_FUNCTION_NO_RET(TextWrapped, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          TextWrappedV(const char* fmt, va_list args)                    ;
 // Unsupported arg type  va_list args
@@ -658,7 +658,7 @@ END_IMGUI_FUNC
 IMGUI_FUNCTION(LabelText)
 LABEL_ARG(label)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(LabelText, label, fmt)
+CALL_FUNCTION_NO_RET(LabelText, label, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          LabelTextV(const char* label, const char* fmt, va_list args)   ;
 // Unsupported arg type  va_list args
@@ -666,7 +666,7 @@ END_IMGUI_FUNC
 // Variadic functions aren't supported but here it is anyway
 IMGUI_FUNCTION(BulletText)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(BulletText, fmt)
+CALL_FUNCTION_NO_RET(BulletText, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          BulletTextV(const char* fmt, va_list args)                     ;
 // Unsupported arg type  va_list args
@@ -1086,7 +1086,7 @@ END_IMGUI_FUNC
 IMGUI_FUNCTION(TreeNode_3)
 LABEL_ARG(str_id)
 LABEL_ARG(fmt)
-CALL_FUNCTION(TreeNode, bool, str_id, fmt)
+CALL_FUNCTION(TreeNode, bool, str_id, "%s", fmt)
 IF_RET_ADD_END_STACK(6)
 PUSH_BOOL(ret)
 END_IMGUI_FUNC
@@ -1111,7 +1111,7 @@ IMGUI_FUNCTION(TreeNodeEx_4)
 LABEL_ARG(str_id)
 INT_ARG(flags)
 LABEL_ARG(fmt)
-CALL_FUNCTION(TreeNodeEx, bool, str_id, flags, fmt)
+CALL_FUNCTION(TreeNodeEx, bool, str_id, flags, "%s", fmt)
 PUSH_BOOL(ret)
 END_IMGUI_FUNC
 //    IMGUI_API bool          TreeNodeEx(const void* ptr_id, ImGuiTreeNodeFlags flags, const char* fmt, ...);
@@ -1319,7 +1319,7 @@ END_IMGUI_FUNC
 // Variadic functions aren't supported but here it is anyway
 IMGUI_FUNCTION(SetTooltip)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(SetTooltip, fmt)
+CALL_FUNCTION_NO_RET(SetTooltip, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          SetTooltipV(const char* fmt, va_list args);
 // Unsupported arg type  va_list args
@@ -1333,7 +1333,7 @@ END_IMGUI_FUNC
 // Variadic functions aren't supported but here it is anyway
 IMGUI_FUNCTION(SetItemTooltip)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(SetItemTooltip, fmt)
+CALL_FUNCTION_NO_RET(SetItemTooltip, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          SetItemTooltipV(const char* fmt, va_list args);
 // Unsupported arg type  va_list args
@@ -1633,7 +1633,7 @@ END_IMGUI_FUNC
 // Variadic functions aren't supported but here it is anyway
 IMGUI_FUNCTION(LogText)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(LogText, fmt)
+CALL_FUNCTION_NO_RET(LogText, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          LogTextV(const char* fmt, va_list args);
 // Unsupported arg type  va_list args
@@ -2069,7 +2069,7 @@ END_IMGUI_FUNC
 // Variadic functions aren't supported but here it is anyway
 IMGUI_FUNCTION(DebugLog)
 LABEL_ARG(fmt)
-CALL_FUNCTION_NO_RET(DebugLog, fmt)
+CALL_FUNCTION_NO_RET(DebugLog, "%s", fmt)
 END_IMGUI_FUNC
 //    IMGUI_API void          DebugLogV(const char* fmt, va_list args);
 // Unsupported arg type  va_list args

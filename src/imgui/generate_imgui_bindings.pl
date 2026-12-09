@@ -357,7 +357,10 @@ sub generateImguiGeneric {
           push(@after, "END_UINT_POINTER($name)");
           # we don't support variadic functions yet but we let you use it without extra variables
         } elsif ($args[$i] =~ m/^ *\.\.\. *$/) {
-          print "// Variadic functions aren't supported but here it is anyway\n";
+          print "// Variadic functions pass \"%s\" so Lua strings containing % never trigger printf parsing/CTDs\n";
+          if (@funcArgs && $funcArgs[-1] eq "fmt") {
+            splice(@funcArgs, -1, 0, '"%s"');
+          }
         } else {
           print "// Unsupported arg type " . $args[$i] . "\n";
           $shouldPrint = 0;

@@ -16,6 +16,7 @@
 #include "FWLIntegration.h"
 #include "FloatingWindow.h"
 #include "FlyWithLuaWindow.h"
+#include "FWLLuiGeeWindow.h"
 #include "FWLDocWindow.h"
 #include "../FlyWithLuaImGui.h"
 #include "../FlyWithLua.h"
@@ -362,20 +363,35 @@ int LuaCreateFloatingWindow(lua_State *L) {
     }
 }
 
+static bool IsWindowHandleArg(lua_State *L, int idx) {
+    if (lua_islightuserdata(L, idx)) return true;
+    if (lua_istable(L, idx)) {
+        lua_getfield(L, idx, "_ptr");
+        const bool ok = lua_islightuserdata(L, -1);
+        lua_pop(L, 1);
+        return ok;
+    }
+    return false;
+}
+
 int LuaDestroyFloatingWindow(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: wrong arguments given to float_wnd_destroy.");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = (FloatingWindow *) lua_touserdata(L, 1);
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     for (auto wndPtr: floatingWindows) {
         if (wndPtr.get() == wnd) {
             // this will lead to actual destruction in the flightloop callback
-            wndPtr->setIsCmdVisible(1);
-            wndPtr->setVisible(false);
+            if (auto *lgWnd = dynamic_cast<FWLLuiGeeWindow *>(wnd)) {
+                lgWnd->markDestroyedFromLua();
+            } else {
+                wndPtr->setIsCmdVisible(1);
+                wndPtr->setVisible(false);
+            }
         }
     }
 
@@ -383,14 +399,14 @@ int LuaDestroyFloatingWindow(lua_State *L) {
 }
 
 int LuaSetFloatingWindowTitle(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isstring(L, 2)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isstring(L, 2)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_title");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (wnd) {
         wnd->setTitle(lua_tostring(L, 2));
     }
@@ -497,14 +513,14 @@ int LuaImguiGetFontList(lua_State *L) {
 
 
 int LuaSetFloatingWindowPosition(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_position");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (wnd) {
         wnd->setPosition(lua_tonumber(L, 2), lua_tonumber(L, 3));
     }
@@ -591,14 +607,14 @@ void LuaSetOnDrawCallback(sol::light<FloatingWindow> wnd, CallbackProvider const
 }
 
 int LuaGetXPLMWindowHandle(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_get_xplm_handle.");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushnil(L);
         return 1;
@@ -609,14 +625,14 @@ int LuaGetXPLMWindowHandle(lua_State *L) {
 }
 
 int LuaGetFloatingWindowDimensions(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_get_dimensions");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushnumber(L, 0);
         lua_pushnumber(L, 0);
@@ -634,14 +650,14 @@ int LuaGetFloatingWindowDimensions(lua_State *L) {
 }
 
 int LuaFloatingWindowGetVisible(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_get_visible");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -653,14 +669,14 @@ int LuaFloatingWindowGetVisible(lua_State *L) {
 }
 
 int LuaFloatingWindowSetVisible(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || (!lua_isnumber(L, 2) && !lua_isboolean(L, 2))) {
+    if (!IsWindowHandleArg(L, 1) || (!lua_isnumber(L, 2) && !lua_isboolean(L, 2))) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_visible");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -682,14 +698,14 @@ int LuaFloatingWindowSetVisible(lua_State *L) {
 }
 
 int LuaFloatingWindowIsPopped(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_is_popped");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -701,14 +717,14 @@ int LuaFloatingWindowIsPopped(lua_State *L) {
 }
 
 int LuaFloatingWindowIsFront(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_is_front");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -720,14 +736,14 @@ int LuaFloatingWindowIsFront(lua_State *L) {
 }
 
 int LuaFloatingWindowBringToFront(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_bring_to_front");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -738,14 +754,14 @@ int LuaFloatingWindowBringToFront(lua_State *L) {
 }
 
 int LuaFloatingWindowIsVR(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_is_vr");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -757,14 +773,14 @@ int LuaFloatingWindowIsVR(lua_State *L) {
 }
 
 int LuaSetFloatingWindowResizingLimits(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_resizing_limits");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -775,14 +791,14 @@ int LuaSetFloatingWindowResizingLimits(lua_State *L) {
 }
 
 int LuaSetFloatingWindowPositioningMode(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_positioning_mode");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -793,14 +809,14 @@ int LuaSetFloatingWindowPositioningMode(lua_State *L) {
 }
 
 int LuaSetFloatingWindowGravity(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_gravity");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         return 0;
     }
@@ -811,14 +827,14 @@ int LuaSetFloatingWindowGravity(lua_State *L) {
 }
 
 int LuaGetFloatingWindowGeometry(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Can't execute float_wnd_get_geometry");
         FindAndQuarantine (L);
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushnumber(L, 0);
         lua_pushnumber(L, 0);
@@ -855,9 +871,9 @@ int LuaGetFloatingWindowGeometry(lua_State *L) {
 
 int LuaSetFloatingWindowGeometry(lua_State *L) {
 
-    if (lua_islightuserdata(L, 1)) {
+    if (IsWindowHandleArg(L, 1)) {
 
-        FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+        FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
         if (wnd) {
             if (wnd->isVR() && lua_isnumber(L, 2) && lua_isnumber(L, 3)) {
                 wnd->setWindowGeometryVR(lua_tonumber(L, 2), lua_tonumber(L, 3));
@@ -882,12 +898,12 @@ int LuaSetFloatingWindowGeometry(lua_State *L) {
 }
 
 int LuaFloatingWindowSetImguiCursorHandling(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || (!lua_isboolean(L, 2) && !lua_isnumber(L, 2))) {
+    if (!IsWindowHandleArg(L, 1) || (!lua_isboolean(L, 2) && !lua_isnumber(L, 2))) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_imgui_cursor_handling");
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) return 0;
 
     bool enable = false;
@@ -897,20 +913,21 @@ int LuaFloatingWindowSetImguiCursorHandling(lua_State *L) {
         enable = (lua_tointeger(L, 2) != 0);
     }
 
-    auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
-    if (fwlWnd) {
+    if (auto *lgWnd = dynamic_cast<FWLLuiGeeWindow *>(wnd)) {
+        lgWnd->setLuiGeeCursors(enable);
+    } else if (auto *fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd)) {
         fwlWnd->setImguiCursorHandling(enable);
     }
     return 0;
 }
 
 int LuaFloatingWindowGetImguiCursorHandling(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_get_imgui_cursor_handling");
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         lua_pushboolean(L, false);
         return 1;
@@ -926,12 +943,12 @@ int LuaFloatingWindowGetImguiCursorHandling(lua_State *L) {
 }
 
 int LuaFloatingWindowSetScrolling(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || (!lua_isboolean(L, 2) && !lua_isnumber(L, 2))) {
+    if (!IsWindowHandleArg(L, 1) || (!lua_isboolean(L, 2) && !lua_isnumber(L, 2))) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_scrolling");
         return 0;
     }
 
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) return 0;
 
     bool enable = false;
@@ -949,12 +966,12 @@ int LuaFloatingWindowSetScrolling(lua_State *L) {
 }
 
 int LuaFloatingWindowSetDragArea(lua_State *L) {
-    if (!lua_islightuserdata(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) ||
+    if (!IsWindowHandleArg(L, 1) || !lua_isnumber(L, 2) || !lua_isnumber(L, 3) ||
         !lua_isnumber(L, 4) || !lua_isnumber(L, 5)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_drag_area");
         return 0;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     if (fwlWnd) {
         fwlWnd->SetWindowDragArea(
@@ -967,11 +984,11 @@ int LuaFloatingWindowSetDragArea(lua_State *L) {
 }
 
 int LuaFloatingWindowClearDragArea(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_clear_drag_area");
         return 0;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     if (fwlWnd) {
         fwlWnd->ClearWindowDragArea();
@@ -980,42 +997,106 @@ int LuaFloatingWindowClearDragArea(lua_State *L) {
 }
 
 int LuaFloatingWindowIsMoving(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    if (!IsWindowHandleArg(L, 1)) {
         lua_pushboolean(L, false);
         return 1;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     lua_pushboolean(L, fwlWnd ? fwlWnd->IsWindowMoving() : false);
     return 1;
 }
 
+// Configure live Glass translucency vs. 100% solid opaque mode for self-decorated (decoration=2/3)
+// ImGui windows. Applied cleanly in FlyWithLuaWindow::beforeBegin() before ImGui::Begin() so
+// theme switches never bleed through when Glass is OFF or when popped out into an OS window.
+// Usage: float_wnd_set_glass(wnd, enabled [, opacity_0_to_1_or_10_to_100])
+int LuaFloatingWindowSetGlass(lua_State *L) {
+    if (!IsWindowHandleArg(L, 1)) {
+        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_set_glass");
+        return 0;
+    }
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
+    if (auto *lgWnd = dynamic_cast<FWLLuiGeeWindow *>(wnd)) {
+        const bool enabled = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : false;
+        const bool hasOp = (lua_gettop(L) >= 3 && lua_isnumber(L, 3));
+        const float op = hasOp ? static_cast<float>(lua_tonumber(L, 3)) : lgWnd->getLuiGeeOpacity();
+        lgWnd->setLuiGeeGlass(enabled, op, hasOp);
+        return 0;
+    }
+    auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
+    if (!fwlWnd) return 0;
+
+    const bool enabled = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : false;
+    float opacity = fwlWnd->getGlassOpacity();
+    if (lua_gettop(L) >= 3 && lua_isnumber(L, 3)) {
+        opacity = static_cast<float>(lua_tonumber(L, 3));
+    }
+    fwlWnd->setGlassMode(enabled, opacity);
+    return 0;
+}
+
+namespace {
+struct ActiveLuaChromeFrame {
+    FlyWithLuaWindow* wnd = nullptr;
+    bool showPopOut = true;
+    bool isNoOp = false;
+    float padX = 8.0f;
+    float topRowY = 8.0f;
+};
+std::vector<ActiveLuaChromeFrame> gActiveLuaChromeStack;
+} // namespace
+
+float GetActiveLuaChromeTopRightInset() {
+    if (!gActiveLuaChromeStack.empty()) {
+        const ActiveLuaChromeFrame& frame = gActiveLuaChromeStack.back();
+        if (frame.wnd && frame.showPopOut && frame.wnd->IsPoppedOut() && !frame.wnd->IsInVR()) {
+            // Reserve space for the 24px [Pop-In / Dock] button drawn by LuaFloatingWindowEndChromeBody + 6px gap.
+            return 30.0f;
+        }
+    }
+    return 0.0f;
+}
+
 // Draws FlyWithLua's sleek self-decorated Row-1 chrome bar ([X] Close | Left-Drag Bar + Title | [Pop-Out])
 // for decoration=3 (xplm_WindowDecorationSelfDecoratedResizable) glass windows and opens a cleanly inset,
 // transparent inner child body so ImGuiCol_WindowBg.w controls live glass transparency over X-Plane.
-// Automatically hides Row 1 when popped out or in VR. Must be paired with float_wnd_end_chrome_body().
+// Automatically hides Row 1 when popped out or in VR, and draws a top-right [Pop-In / Dock] button
+// in float_wnd_end_chrome_body() when popped out into an OS window.
 int LuaFloatingWindowBeginChromeBody(lua_State *L) {
-    if (!lua_islightuserdata(L, 1)) {
+    FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
+    if (!wnd) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_begin_chrome_body");
         lua_pushboolean(L, false);
         return 1;
     }
-    FloatingWindow *wnd = GetValidFloatingWindow(lua_touserdata(L, 1));
     auto fwlWnd = dynamic_cast<FlyWithLuaWindow *>(wnd);
     if (!fwlWnd) {
         lua_pushboolean(L, false);
         return 1;
     }
+    if (fwlWnd->isLuiGeeManaged()) {
+        // LuiGee managed windows already render chrome automatically -- behave as a safe no-op!
+        gActiveLuaChromeStack.push_back(ActiveLuaChromeFrame{fwlWnd, false, true, 0.0f, 0.0f});
+        lua_pushboolean(L, true);
+        return 1;
+    }
 
     const char* title = (lua_gettop(L) >= 2 && lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : nullptr;
     const bool showPopOut = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (lua_toboolean(L, 3) != 0) : true;
+    if (title && title[0] != '\0' && fwlWnd->getSavedTitle() != title) {
+        fwlWnd->setTitle(title);
+    }
 
+    const bool inVR = fwlWnd->IsInVR();
     const bool inSimSelfResizable =
         fwlWnd->IsInsideSim() && (fwlWnd->GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable);
-    const bool showDragBar = fwlWnd->IsSelfDecorated() && !fwlWnd->IsPoppedOut() && !fwlWnd->IsInVR();
+    // Self-decorated windows get no native titlebar or [X] in VR either -- render Row 1 in VR too!
+    const bool showDragBar = fwlWnd->IsSelfDecorated() && !fwlWnd->IsPoppedOut();
+    const bool showPopBtn = showPopOut && !inVR;
 
     const float winW = ImGui::GetWindowWidth();
-    const float padX = (std::max)(8.0f, ImGui::GetStyle().WindowPadding.x);
+    const float padX = (std::max)(inSimSelfResizable ? 17.0f : 8.0f, ImGui::GetStyle().WindowPadding.x);
     const float topBarY = inSimSelfResizable ? 6.0f : 4.0f;
     const float barItemH = 18.0f;
 
@@ -1025,7 +1106,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         const ImVec2 winPos = ImGui::GetWindowPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float closeW = 22.0f;
-        const float popW = showPopOut ? 22.0f : 0.0f;
+        const float popW = showPopBtn ? 22.0f : 0.0f;
 
         // Close [X] button (far left)
         ImGui::SetCursorPos(ImVec2(padX, topBarY));
@@ -1040,11 +1121,9 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         ImGui::PopStyleColor(3);
         ImGui::TimedTooltip::TextMD("Close window.");
 
-        // Pop-Out icon button (far right)
-        if (showPopOut) {
+        // Pop-Out icon button (far right, 2D in-sim only)
+        if (showPopBtn) {
             ImGui::SetCursorPos(ImVec2((std::max)(padX + closeW + 24.0f, winW - padX - popW), topBarY));
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.34f, 0.38f, 0.38f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.52f, 0.78f, 0.85f));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
             if (ImGui::ButtonLink("##LuaChromePop", ImVec2(popW, barItemH))) {
                 fwlWnd->requestPendingPositionMode(xplm_WindowPopOut);
@@ -1052,7 +1131,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
             const ImVec2 bMin = ImGui::GetItemRectMin();
             const ImVec2 bMax = ImGui::GetItemRectMax();
             const bool popHov = ImGui::IsItemHovered();
-            const ImU32 glyphCol = popHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 225, 232, 220);
+            const ImU32 glyphCol = popHov ? IM_COL32(255, 255, 255, 255) : ImGui::GetColorU32(ImGuiCol_Text);
             const float bw = bMax.x - bMin.x;
             const float bh = bMax.y - bMin.y;
             const float iconSz = (std::min)(bw, bh) * 0.60f;
@@ -1060,26 +1139,29 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
             const float y0 = bMin.y + (bh - iconSz) * 0.5f;
             const float x1 = x0 + iconSz;
             const float y1 = y0 + iconSz;
-            dl->AddRect(ImVec2(x0, y0 + iconSz * 0.25f), ImVec2(x1 - iconSz * 0.25f, y1), glyphCol, 1.0f, 0, 1.4f);
-            dl->AddRectFilled(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), IM_COL32(36, 40, 48, 220), 1.0f);
-            dl->AddRect(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), glyphCol, 1.0f, 0, 1.4f);
+            dl->AddRect(ImVec2(x0, y0 + iconSz * 0.25f), ImVec2(x1 - iconSz * 0.25f, y1), glyphCol, 1.0f, 1.4f, ImDrawFlags_None);
+            dl->AddRectFilled(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), ImGui::GetColorU32(ImGuiCol_WindowBg), 1.0f);
+            dl->AddRect(ImVec2(x0 + iconSz * 0.35f, y0), ImVec2(x1, y1 - iconSz * 0.35f), glyphCol, 1.0f, 1.4f, ImDrawFlags_None);
             ImGui::PopStyleVar();
-            ImGui::PopStyleColor(2);
             ImGui::TimedTooltip::TextMD("**Pop Out Window**\n\nDetach into a separate OS desktop window.");
         }
 
-        // Full-width unobstructed left-drag bar between [X] and [Pop-Out]
+        // Full-width title bar (also acts as left-drag bar in 2D in-sim; VR uses native 3D handle)
         const int dragL = static_cast<int>(padX + closeW + 6.0f);
         const int dragR = static_cast<int>((std::max)(static_cast<float>(dragL + 24),
-                                                      winW - padX - (showPopOut ? (popW + 6.0f) : 0.0f)));
+                                                      winW - padX - (showPopBtn ? (popW + 6.0f) : 0.0f)));
         const int dragT = static_cast<int>(topBarY);
         const int dragB = static_cast<int>(topBarY + barItemH);
-        fwlWnd->SetWindowDragArea(dragL, dragT, dragR, dragB);
+        if (!inVR) {
+            fwlWnd->SetWindowDragArea(dragL, dragT, dragR, dragB);
+        } else {
+            fwlWnd->ClearWindowDragArea();
+        }
 
         const ImVec2 stripMin(winPos.x + static_cast<float>(dragL), winPos.y + topBarY);
         const ImVec2 stripMax(winPos.x + static_cast<float>(dragR), winPos.y + topBarY + barItemH);
-        const bool dragHovered = ImGui::IsMouseHoveringRect(stripMin, stripMax) && !fwlWnd->IsWindowMoving();
-        const bool dragActive = fwlWnd->IsWindowMoving();
+        const bool dragHovered = !inVR && ImGui::IsMouseHoveringRect(stripMin, stripMax) && !fwlWnd->IsWindowMoving();
+        const bool dragActive = !inVR && fwlWnd->IsWindowMoving();
 
         const ImVec4 textCol4 = ImGui::GetStyleColorVec4(ImGuiCol_Text);
         const bool isLightBg = (ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).x +
@@ -1093,8 +1175,8 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
         const float midX = 0.5f * (stripMin.x + stripMax.x);
         const float midY = 0.5f * (stripMin.y + stripMax.y);
         if (title && title[0] != '\0') {
-            ImFont* barFont = flywithlua::GetFontByName("Roboto-Medium-14");
-            if (!barFont) barFont = flywithlua::GetFontByName("Roboto-Regular-14");
+            ImFont* barFont = flywithlua::GetFontByName("RobotoMono-Regular-13");
+            if (!barFont) barFont = ImGui::GetDefaultFont();
             if (!barFont) barFont = ImGui::GetFont();
             const float fSz = barFont ? barFont->LegacySize : ImGui::GetFontSize();
             const ImVec2 tSz = barFont->CalcTextSizeA(fSz, FLT_MAX, 0.0f, title);
@@ -1128,6 +1210,7 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
     // Keep content directly inside the host window (no nested BeginChild) so widgets like
     // ImGui::ShowImGeeDemoContent() see the full host window rect for edge-to-edge backdrops.
     const float bodyStartY = showDragBar ? (topBarY + barItemH + 6.0f) : ImGui::GetStyle().WindowPadding.y;
+    gActiveLuaChromeStack.push_back(ActiveLuaChromeFrame{fwlWnd, showPopOut, false, padX, bodyStartY});
     ImGui::SetCursorPos(ImVec2(padX, bodyStartY));
     lua_pushboolean(L, true);
     return 1;
@@ -1135,6 +1218,43 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
 
 int LuaFloatingWindowEndChromeBody(lua_State *L) {
     (void)L;
+    if (!gActiveLuaChromeStack.empty()) {
+        const ActiveLuaChromeFrame frame = gActiveLuaChromeStack.back();
+        gActiveLuaChromeStack.pop_back();
+        if (frame.isNoOp) {
+            return 0;
+        }
+
+        // When popped out into a native OS window, Row 1 is hidden so draw a compact top-right
+        // [Pop-In / Dock] vector button aligned with the first content row (e.g. Showcase top bar).
+        if (frame.wnd && frame.showPopOut && frame.wnd->IsPoppedOut() && !frame.wnd->IsInVR()) {
+            const float winW = ImGui::GetWindowWidth();
+            const float dockW = 24.0f;
+            const float dockH = (std::max)(22.0f, ImGui::GetFrameHeight());
+            ImGui::SetCursorPos(ImVec2((std::max)(frame.padX, winW - frame.padX - dockW), frame.topRowY));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+            if (ImGui::ButtonLink("##LuaChromeDock", ImVec2(dockW, dockH))) {
+                frame.wnd->requestPendingPositionMode(xplm_WindowPositionFree);
+            }
+            const ImVec2 bMin = ImGui::GetItemRectMin();
+            const ImVec2 bMax = ImGui::GetItemRectMax();
+            const bool dockHov = ImGui::IsItemHovered();
+            const ImU32 glyphCol = dockHov
+                ? IM_COL32(255, 255, 255, 255)
+                : ImGui::GetColorU32(ImGuiCol_Text);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float cx = 0.5f * (bMin.x + bMax.x);
+            const float cy = 0.5f * (bMin.y + bMax.y);
+            const float s = (std::min)(bMax.x - bMin.x, bMax.y - bMin.y) * 0.32f;
+            // Dock-in vector glyph: box with inward bottom-left arrow (matches FWLWindowChrome)
+            dl->AddRect(ImVec2(cx - s * 1.05f, cy - s * 1.05f), ImVec2(cx + s * 1.05f, cy + s * 1.05f), glyphCol, 1.0f, 1.25f, ImDrawFlags_None);
+            dl->AddLine(ImVec2(cx + s * 0.65f, cy - s * 0.65f), ImVec2(cx - s * 0.45f, cy + s * 0.45f), glyphCol, 1.4f);
+            dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx + s * 0.20f, cy + s * 0.45f), glyphCol, 1.4f);
+            dl->AddLine(ImVec2(cx - s * 0.45f, cy + s * 0.45f), ImVec2(cx - s * 0.45f, cy - s * 0.20f), glyphCol, 1.4f);
+            ImGui::PopStyleVar();
+            ImGui::TimedTooltip::TextMD("**Pop In / Dock Window**\n\nReturn this window inside the X-Plane viewport.");
+        }
+    }
     ImGui::PopID();
     return 0;
 }
@@ -1359,6 +1479,7 @@ void initFloatingWindowSupport() {
     LoadImguiBindings();
 
     lua_register(L, "float_wnd_create", LuaCreateFloatingWindow);
+    lua_register(L, "create_floating_window", LuaCreateFloatingWindow);
     lua_register(L, "float_wnd_set_title", LuaSetFloatingWindowTitle);
     lua_register(L, "imgui_push_font", LuaImguiPushFont);
     lua_register(L, "imgui_pop_font", LuaImguiPopFont);
@@ -1388,6 +1509,7 @@ void initFloatingWindowSupport() {
     lua_register(L, "float_wnd_set_drag_area", LuaFloatingWindowSetDragArea);
     lua_register(L, "float_wnd_clear_drag_area", LuaFloatingWindowClearDragArea);
     lua_register(L, "float_wnd_is_moving", LuaFloatingWindowIsMoving);
+    lua_register(L, "float_wnd_set_glass", LuaFloatingWindowSetGlass);
     lua_register(L, "float_wnd_begin_chrome_body", LuaFloatingWindowBeginChromeBody);
     lua_register(L, "float_wnd_end_chrome_body", LuaFloatingWindowEndChromeBody);
 
@@ -1412,6 +1534,9 @@ void initFloatingWindowSupport() {
     // Register modern ImGee / LuiGee extensions (Markdown, TimedTooltip, and Widgets)
     flywithlua::InitImGeeSupport(L);
 
+    // Register opinionated LuiGee managed window API (create_luigee_window / luigee_wnd_create / imgui.CreateWindow)
+    RegisterLuiGeeWindowAPI(L);
+
 	::sol::state_view lua(L);
     lua.set_function("float_wnd_set_imgui_builder", sol::overload(LuaSetCallbackByName<LuaSetImguiBuilder>,
                                                                   LuaSetCallbackByRef<LuaSetImguiBuilder>));
@@ -1427,6 +1552,7 @@ void initFloatingWindowSupport() {
 }
 
 void deinitFloatingWindowSupport() {
+    DeinitLuiGeeWindows(flywithlua::FWLLua);
     floatingWindows.clear();
     for (auto texId : textureIDs) {
         ImgWindow::DeleteTexture(texId);
@@ -1483,6 +1609,14 @@ bool FindAndQuarantine (lua_State *L)
   flywithlua::DebugLua();
 }
 
+void processPendingWindowActions() {
+    for (const auto& wnd : floatingWindows) {
+        if (auto fwlWnd = std::dynamic_pointer_cast<FlyWithLuaWindow>(wnd)) {
+            fwlWnd->processPendingPositionMode();
+        }
+    }
+}
+
 void onFlightLoop() {
 #if defined(IMGUI_DOC_VIEWER_H)
     if (s_PendingBuiltInGuideAction != PendingBuiltInGuideAction::None) {
@@ -1493,14 +1627,21 @@ void onFlightLoop() {
 #endif
     for (auto it = floatingWindows.begin(); it != floatingWindows.end(); ) {
         auto wnd = *it;
-        if (!wnd->getIsCmdVisible() && !wnd->isVisible()) {
+        auto fwlWnd = std::dynamic_pointer_cast<FlyWithLuaWindow>(wnd);
+        const bool destroyIfHidden = fwlWnd ? fwlWnd->shouldDestroyWhenHidden() : !wnd->getIsCmdVisible();
+        if (destroyIfHidden && !wnd->isVisible()) {
+            if (fwlWnd) {
+                fwlWnd->flushPrefs();
+            }
             wnd->reportClose();
             it = floatingWindows.erase(it);
         } else {
-            if (auto fwlWnd = std::dynamic_pointer_cast<FlyWithLuaWindow>(wnd)) {
-                fwlWnd->processPendingPositionMode();
+            if (fwlWnd) {
+                fwlWnd->onFlightLoopTick();
             }
-            wnd->moveFromOrToVR();
+            if (wnd->isVisible()) {
+                wnd->moveFromOrToVR();
+            }
             ++it;
         }
     }
