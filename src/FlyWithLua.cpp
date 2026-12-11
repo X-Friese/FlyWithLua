@@ -2,7 +2,7 @@
 //  FlyWithLua Plugin for X-Plane 12
 // ----------------------------------
 
-#define PLUGIN_VERSION_NO "2.8.25"
+#define PLUGIN_VERSION_NO "2.8.25.1"
 #define PLUGIN_VERSION_BUILD __DATE__ " " __TIME__
 #define PLUGIN_VERSION PLUGIN_VERSION_NO " build " PLUGIN_VERSION_BUILD
 
@@ -196,6 +196,7 @@
  *  v2.8.24.1 [fixed] Route Reload Scripts / Macros / Dev Console UI buttons through XPLMCommandOnce at top of flight loop (fixing jjjLib1 panel reload order), log script:line on runtime Lua & C-binding DataRef errors, fix Disable->Enable exit script error, and fix 1-2px LUA RUNNING badge clip
  *  v2.8.24.2 [fixed] Fix VR/legacy script CTD when calling imgui.PushStyleColor/PushStyleVar immediately after float_wnd_create() (preserve active ImGui context when prev == nullptr) and add global ImGui null-context and ImGuiCol bounds guards; guard ReadPrefFile() XPLMCheckMenuItem before menu build; validate dataref() arg 3; polish Dev Console (reload divider, Quarantine Info severity, arrow-up keycap), Macro Browser top-match highlight, self-decorated Lua window chrome APIs, and sync ImgWindow/ImGee v1.5.5 staging (including theme color leakage fix)
  *  v2.8.25 [Added]   Managed create_luigee_window() API ("panel" & compact "widget" chrome, Zoom/Theme/Glass/Opacity, prefs .ini, auto command/macro), full X-Plane 12 VR usability & wand tuning (ImgWindow v2.6.0 + ImGee v1.6.0, Panel Graphics XPLMTextureResource CTD fix, 0.06s x 2% gliding, 0.40s discrete picker ratchet, VR 3D mouse detection), Bar-Title chrome for Dev Console & Macros Browser, switch-macro state auto-sync, format-string safety across Lua ImGui bindings, LuiGee Sound Settings example, updated LuiGee UX Guide, and bundled CockpitNotes v1.2.0 (Stable)
+ *  v2.8.25.1 [fixed] Sync ImgWindow v2.6.2 (fix VR -> 2D window center-snap / off-screen positioning by restoring saved 2D geometry or centering & clamping VR-born windows in xplm_WindowPositionFree), and preserve SCRIPT_DIRECTORY, CURRENT_SCRIPT_DIRECTORY, and SCRIPT_SUBDIRECTORY inside subfolder dofile() sub-scripts and callbacks
  *
  *  Markus (Teddii):
  *  v2.1.20 [changed] bug fixed in Luahid_open() and Luahid_open_path(), setting last HID device index back if no device was found
@@ -7076,6 +7077,198 @@ void RegisterEmbeddedModules(lua_State* L)
     }
 }
 
+static std::string NormalizePathForSubfolderMatch(const std::string& rawPath)
+{
+    std::string slashNorm = rawPath;
+    for (char& c : slashNorm)
+    {
+        if (c == '\\') c = '/';
+    }
+    std::string norm = std::filesystem::path(slashNorm).lexically_normal().generic_string();
+    while (norm.size() >= 2 && norm[0] == '.' && norm[1] == '/')
+    {
+        norm.erase(0, 2);
+    }
+    while (norm.size() > 1 && norm.back() == '/')
+    {
+        norm.pop_back();
+    }
+    return norm;
+}
+
+static bool ExtractScriptsSubfolder(const std::string& filePath, std::string& outSubDirOnly)
+{
+    if (scriptDir.empty() || filePath.empty())
+    {
+        return false;
+    }
+    const std::string base = NormalizePathForSubfolderMatch(scriptDir);
+    const std::string target = NormalizePathForSubfolderMatch(filePath);
+    if (base.empty() || target.size() <= base.size() + 1)
+    {
+        return false;
+    }
+
+#if defined(_WIN32)
+    auto prefixMatches = [](const std::string& t, const std::string& b) {
+        for (std::size_t i = 0; i < b.size(); ++i)
+        {
+            if (std::tolower(static_cast<unsigned char>(t[i])) !=
+                std::tolower(static_cast<unsigned char>(b[i])))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!prefixMatches(target, base) || target[base.size()] != '/')
+    {
+        return false;
+    }
+#else
+    if (target.compare(0, base.size(), base) != 0 || target[base.size()] != '/')
+    {
+        return false;
+    }
+#endif
+
+    const std::string rel = target.substr(base.size() + 1);
+    const std::size_t firstSlash = rel.find('/');
+    if (firstSlash == std::string::npos || firstSlash == 0)
+    {
+        return false; // Root Scripts/ file, not inside a subfolder
+    }
+    const std::string sub = rel.substr(0, firstSlash);
+    if (sub == "." || sub == "..")
+    {
+        return false;
+    }
+    outSubDirOnly = sub;
+    return true;
+}
+
+static int LoadLuaFileWithSubfolderLocals(lua_State* L, const char* filePath, bool captureSubfolderLocals)
+{
+    if (!captureSubfolderLocals)
+    {
+        return luaL_loadfile(L, filePath);
+    }
+
+    std::ifstream file(filePath, std::ios::binary);
+    if (!file.is_open())
+    {
+        // Delegate to luaL_loadfile so Lua produces its canonical "cannot open ..." error on stack
+        return luaL_loadfile(L, filePath);
+    }
+    std::string rawContents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    file.close();
+
+    // Precompiled Lua/LuaJIT bytecode starts with ESC (0x1B) -- never prepend Lua source text to it
+    if (!rawContents.empty() && static_cast<unsigned char>(rawContents[0]) == 0x1B)
+    {
+        return luaL_loadfile(L, filePath);
+    }
+
+    std::size_t offset = 0;
+    // Match luaL_loadfile() behavior: strip UTF-8 BOM (EF BB BF) before prepending local bindings
+    if (rawContents.size() >= 3 &&
+        static_cast<unsigned char>(rawContents[0]) == 0xEF &&
+        static_cast<unsigned char>(rawContents[1]) == 0xBB &&
+        static_cast<unsigned char>(rawContents[2]) == 0xBF)
+    {
+        offset = 3;
+    }
+    // Match luaL_loadfile() behavior: skip leading Unix #! shebang up to (not past) '\n'
+    // so Lua error line numbers stay 100% aligned with the original script file
+    if (offset < rawContents.size() && rawContents[offset] == '#')
+    {
+        std::size_t nl = rawContents.find('\n', offset);
+        offset = (nl != std::string::npos) ? nl : rawContents.size();
+    }
+
+    static constexpr const char* kSubfolderPrefix =
+        "local SCRIPT_DIRECTORY = SCRIPT_DIRECTORY; "
+        "local CURRENT_SCRIPT_DIRECTORY = CURRENT_SCRIPT_DIRECTORY; "
+        "local SCRIPT_SUBDIRECTORY = SCRIPT_SUBDIRECTORY; ";
+    std::string buffer;
+    buffer.reserve(std::strlen(kSubfolderPrefix) + (rawContents.size() - offset));
+    buffer.append(kSubfolderPrefix);
+    buffer.append(rawContents, offset, std::string::npos);
+
+    std::string chunkName = std::string("@") + filePath;
+    return luaL_loadbuffer(L, buffer.data(), buffer.size(), chunkName.c_str());
+}
+
+// Subfolder-aware dofile() wrapper: when a script calls dofile() on a file inside
+// Scripts/<Subfolder>/..., temporarily scope and lexically capture SCRIPT_DIRECTORY,
+// CURRENT_SCRIPT_DIRECTORY, and SCRIPT_SUBDIRECTORY for that subfolder (restoring
+// prior globals even on error). Files outside Scripts/<Subfolder>/ delegate untouched
+// to Lua's stock dofile (stored in upvalue 1).
+static int LuaDoFile(lua_State* L)
+{
+    if (lua_isnoneornil(L, 1))
+    {
+        const int base = lua_gettop(L);
+        lua_pushvalue(L, lua_upvalueindex(1));
+        lua_call(L, 0, LUA_MULTRET);
+        return lua_gettop(L) - base;
+    }
+
+    const char* fname = luaL_checkstring(L, 1);
+    std::string subDirOnly;
+    if (!ExtractScriptsSubfolder(fname, subDirOnly))
+    {
+        const int base = lua_gettop(L);
+        lua_pushvalue(L, lua_upvalueindex(1));
+        lua_pushvalue(L, 1);
+        lua_call(L, 1, LUA_MULTRET);
+        return lua_gettop(L) - base;
+    }
+
+    const char* dirSep = XPLMGetDirectorySeparator();
+    const std::string curScriptDir = scriptDir + dirSep + subDirOnly + dirSep;
+    const std::string scriptSubDir = subDirOnly + dirSep;
+    const std::string effectiveScriptDir =
+        (subfolder_sets_script_directory != 0) ? curScriptDir : (scriptDir + dirSep);
+
+    const int baseTop = lua_gettop(L);
+    lua_getglobal(L, "SCRIPT_DIRECTORY");
+    lua_getglobal(L, "CURRENT_SCRIPT_DIRECTORY");
+    lua_getglobal(L, "SCRIPT_SUBDIRECTORY");
+
+    auto restoreGlobals = [L, baseTop]() {
+        lua_pushvalue(L, baseTop + 1);
+        lua_setglobal(L, "SCRIPT_DIRECTORY");
+        lua_pushvalue(L, baseTop + 2);
+        lua_setglobal(L, "CURRENT_SCRIPT_DIRECTORY");
+        lua_pushvalue(L, baseTop + 3);
+        lua_setglobal(L, "SCRIPT_SUBDIRECTORY");
+    };
+
+    lua_pushstring(L, effectiveScriptDir.c_str());
+    lua_setglobal(L, "SCRIPT_DIRECTORY");
+    lua_pushstring(L, curScriptDir.c_str());
+    lua_setglobal(L, "CURRENT_SCRIPT_DIRECTORY");
+    lua_pushstring(L, scriptSubDir.c_str());
+    lua_setglobal(L, "SCRIPT_SUBDIRECTORY");
+
+    const int loadStatus = LoadLuaFileWithSubfolderLocals(L, fname, true);
+    if (loadStatus != 0)
+    {
+        restoreGlobals();
+        return lua_error(L);
+    }
+
+    const int callBase = lua_gettop(L) - 1;
+    const int callStatus = lua_pcall(L, 0, LUA_MULTRET, 0);
+    restoreGlobals();
+    if (callStatus != 0)
+    {
+        return lua_error(L);
+    }
+    return lua_gettop(L) - callBase;
+}
+
 static int LuaDevConLegacyEnterCodeNotice(lua_State* /*L*/)
 {
     devcon::AppendLegacyEnterCodeNotice();
@@ -7084,6 +7277,19 @@ static int LuaDevConLegacyEnterCodeNotice(lua_State* /*L*/)
 
 void RegisterCoreCFunctionsToLua(lua_State* L)
 {
+    // Wrap Lua's built-in dofile() so sub-scripts loaded from Scripts/<Subfolder>/...
+    // inherit and lexically capture SCRIPT_DIRECTORY, CURRENT_SCRIPT_DIRECTORY, and SCRIPT_SUBDIRECTORY.
+    lua_getglobal(L, "dofile");
+    if (lua_isfunction(L, -1))
+    {
+        lua_pushcclosure(L, LuaDoFile, 1);
+        lua_setglobal(L, "dofile");
+    }
+    else
+    {
+        lua_pop(L, 1);
+    }
+
     lua_register(L, "_fwl_legacy_enter_code_notice", LuaDevConLegacyEnterCodeNotice);
     lua_register(L, "XSBSpeakString", LuaXSBSpeakString);
     lua_register(L, "XSBShowFlightplan", LuaXSBShowFlightplan);
@@ -7865,9 +8071,9 @@ void ResetLuaEngine()
     lua_setglobal(FWLLua, "SYSTEM_DIRECTORY");
     lua_pushstring(FWLLua, pluginMainDir.c_str());
     lua_setglobal(FWLLua, "PLUGIN_MAIN_DIRECTORY");
-    lua_pushstring(FWLLua, scriptDir.c_str());
-    lua_setglobal(FWLLua, "SCRIPT_DIRECTORY");
     std::string defaultScriptDir = scriptDir + dirSep;
+    lua_pushstring(FWLLua, defaultScriptDir.c_str());
+    lua_setglobal(FWLLua, "SCRIPT_DIRECTORY");
     lua_pushstring(FWLLua, defaultScriptDir.c_str());
     lua_setglobal(FWLLua, "ROOT_SCRIPT_DIRECTORY");
     lua_pushstring(FWLLua, defaultScriptDir.c_str());
@@ -7938,59 +8144,10 @@ bool ReadScriptFile(const char* FileNameToRead, bool isSubfolder)
 
     CopyDataRefsToLua();
 
-    int loadResult = 0;
-    if (isSubfolder && subfolder_sets_script_directory != 0)
+    int loadResult = LoadLuaFileWithSubfolderLocals(FWLLua, FileNameToRead, isSubfolder);
+    if (loadResult == 0)
     {
-        std::ifstream file(FileNameToRead, std::ios::binary);
-        if (!file.is_open())
-        {
-            logMsg(logToDevCon, std::string("FlyWithLua Error: Can't open script file: ").append(FileNameToRead));
-            return false;
-        }
-        std::string rawContents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        file.close();
-
-        // Precompiled Lua/LuaJIT bytecode starts with ESC (0x1B) -- never prepend Lua source text to it
-        if (!rawContents.empty() && static_cast<unsigned char>(rawContents[0]) == 0x1B)
-        {
-            loadResult = luaL_dofile(FWLLua, FileNameToRead);
-        }
-        else
-        {
-            std::size_t offset = 0;
-            // Match luaL_loadfile() behavior: strip UTF-8 BOM (EF BB BF) before prepending local bindings
-            if (rawContents.size() >= 3 &&
-                static_cast<unsigned char>(rawContents[0]) == 0xEF &&
-                static_cast<unsigned char>(rawContents[1]) == 0xBB &&
-                static_cast<unsigned char>(rawContents[2]) == 0xBF)
-            {
-                offset = 3;
-            }
-            // Match luaL_loadfile() behavior: skip leading Unix #! shebang up to (not past) '\n'
-            // so Lua error line numbers stay 100% aligned with the original script file
-            if (offset < rawContents.size() && rawContents[offset] == '#')
-            {
-                std::size_t nl = rawContents.find('\n', offset);
-                offset = (nl != std::string::npos) ? nl : rawContents.size();
-            }
-
-            static constexpr const char* kSubfolderPrefix =
-                "local SCRIPT_DIRECTORY = SCRIPT_DIRECTORY; local CURRENT_SCRIPT_DIRECTORY = CURRENT_SCRIPT_DIRECTORY; ";
-            std::string buffer;
-            buffer.reserve(std::strlen(kSubfolderPrefix) + (rawContents.size() - offset));
-            buffer.append(kSubfolderPrefix);
-            buffer.append(rawContents, offset, std::string::npos);
-
-            std::string chunkName = std::string("@") + FileNameToRead;
-            if (luaL_loadbuffer(FWLLua, buffer.data(), buffer.size(), chunkName.c_str()) || lua_pcall(FWLLua, 0, LUA_MULTRET, 0))
-            {
-                loadResult = 1;
-            }
-        }
-    }
-    else
-    {
-        loadResult = luaL_dofile(FWLLua, FileNameToRead);
+        loadResult = lua_pcall(FWLLua, 0, LUA_MULTRET, 0);
     }
 
     if (loadResult != 0)
