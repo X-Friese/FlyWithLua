@@ -992,15 +992,13 @@ FlyWithLua ships Lua libraries across two folders:
 ## 4. ImGui & LuiGee Windows
 
 > [!TIP]
-> **Choosing a UI or Graphics API (The Golden Path)**
->
-> Think of **LuiGee** as FlyWithLua's ImGui **"window manager"**: ImGui itself gives you a huge set of basic UI widgets, while LuiGee builds on top of it with managed windows and high-level cockpit features so you can build clean, VR-ready interfaces with a fraction of the code. Choosing how to draw starts with picking which tier fits your script:
->
-> | Tier | API / Entry Point | Best For |
-> | :--- | :--- | :--- |
-> | **1. Managed LuiGee Window (Recommended)** | `create_luigee_window()` / `imgui.DocWindow` | Turnkey ImGui windows with built-in Zoom, 5 Themes, Glass/Saturation, VR support, `[Fit]`, saved prefs, Markdown, and cockpit widgets (see Section 4.12 & the [LuiGee UX Guide](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf)). |
-> | **2. Native ImGui Window (DIY)** | `float_wnd_create(..., true)` + `imgui.*` | Custom ImGui windows when you want to configure and manage window chrome, layout, and state yourself (see Sections 4.1-4.11 below). |
-> | **3. Plain Floating Window / Legacy 2D OpenGL** | `float_wnd_create(..., false)`, `do_every_draw()`, `glBegin_*`, `graphics.lua`, `HUD.lua`, `jjjLib1.lua` | Maintaining classic 2D screen overlays and older scripts (Appendices A-D at the end of this manual). Retained for backwards compatibility -- not recommended for new interactive UIs. |
+> **Choosing a UI or Graphics API (The Golden Path):** Think of **LuiGee** as FlyWithLua's ImGui **"window manager"**. ImGui itself gives you a huge set of basic UI widgets, while LuiGee builds on top of it with managed windows and high-level cockpit features so you can build clean, VR-ready interfaces with a fraction of the code.
+
+| Tier | API / Entry Point | Best For |
+| :--- | :--- | :--- |
+| **1. Managed LuiGee Window (Recommended)** | `create_luigee_window()` / `imgui.DocWindow` | Turnkey ImGui windows with built-in Zoom, 5 Themes, Glass/Saturation, VR support, `[Fit]`, saved prefs, Markdown, and cockpit widgets (see Section 4.12 & the [LuiGee UX Guide](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf)). |
+| **2. Native ImGui Window (DIY)** | `float_wnd_create(..., true)` + `imgui.*` | Custom ImGui windows when you want to configure and manage window chrome, layout, and state yourself (see Sections 4.1-4.11 below). |
+| **3. Plain Floating Window / Legacy 2D OpenGL** | `float_wnd_create(..., false)`, `do_every_draw()`, `glBegin_*`, `graphics.lua`, `HUD.lua`, `jjjLib1.lua` | Maintaining classic 2D screen overlays and older scripts (Appendices A-D at the end of this manual). Retained for backwards compatibility -- not recommended for new interactive UIs. |
 
 All modern 2D, popped-out, and VR windows in FlyWithLua are powered by [Dear ImGui](https://github.com/ocornut/imgui) (`1.92.8`), rendering automatically via X-Plane's modern **Panel Graphics** backend on X-Plane 12.4.4+ while retaining seamless automatic OpenGL fallback on X-Plane 11 and earlier X-Plane 12 builds. Starting with version 2.8.18 NG+, FlyWithLua also ships bundled scalable TrueType fonts (`Roboto-Light`, `Roboto-Regular`, `Roboto-Medium`, `Roboto-Italic`, and `RobotoMono-Regular`), a modern **Named Font Registry** with dynamic runtime point-size scaling (`imgui.PushFont(name [, size])`), drop-in `.ttf`/`.otf` fonts in `Resources/plugins/FlyWithLua/Custom_Fonts/`, and live mid-flight font reloading. See [Documentation/Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf](../Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf) for the complete font reference, and see the `imgui_` examples in `Scripts (disabled)/`.
 
