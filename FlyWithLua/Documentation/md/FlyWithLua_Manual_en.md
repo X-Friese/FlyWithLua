@@ -986,73 +986,52 @@ FlyWithLua ships Lua libraries across two folders:
 
 ## 4. ImGui & LuiGee Windows
 
+FlyWithLua lets you build interactive user interfaces directly inside X-Plane -- but to make sense of the APIs available today, it helps to understand a bit of history.
+
+Originally, X-Plane plugins drew text and graphics directly onto the 2D screen with OpenGL (for example, calling `XPLMDrawString()` or FlyWithLua's `do_every_draw()` and `graphics.lua` helpers) -- anywhere on the screen, inside a window or not. FlyWithLua still supports those legacy 2D screen-drawing APIs so older scripts keep working (see **Appendices A-C**), **but we strongly recommend against using them for new scripts.**
+
+Starting with X-Plane 11, X-Plane introduced a modern **floating window** framework, supported natively by FlyWithLua. New scripts should draw strictly *inside* floating windows rather than directly onto the screen. Floating windows give users a clean, organized container: they can be focused on top of other windows (capturing keyboard input predictably), dragged wherever the user wants (with all contents positioned relative to the window, and optionally resizable if you enable it), **popped out into native OS windows** (for example, onto a second monitor), and **positioned in 3D inside the cockpit in VR**. All of those capabilities come automatically with every floating window.
+
+Once you decide to use a floating window, the next choice is *which graphics API* your script uses to draw the user interface inside it:
+
+1. **Legacy -- Plain OpenGL floating windows (`float_wnd_create(..., false)`):** Retained only for older scripts built directly on OpenGL / `graphics.lua`, with no long-term platform guarantees (see **Appendix D**). We recommend migrating away from these for any active project.
+2. **Modern -- ImGui floating windows (`create_luigee_window()` or `float_wnd_create(..., true)`):** Powered by [Dear ImGui](https://github.com/ocornut/imgui) (`1.92.8`), letting you build your entire UI in the **immediate-mode** style. On X-Plane 12.4.4+, FlyWithLua automatically renders ImGui windows via X-Plane's modern **Panel Graphics** backend while keeping seamless OpenGL fallback on X-Plane 11 and earlier X-Plane 12 builds.
+
+From here on, **Chapter 4 assumes you are building modern ImGui-based floating windows.** Each ImGui window runs in its own ImGui context where you can draw controls, text, and custom graphics, while sharing a common set of bundled scalable TrueType fonts (`Roboto-*`, `RobotoMono-Regular`) and any drop-in `.ttf`/`.otf` fonts you install in `Custom_Fonts/` (covered in **Section 4.2** and the [Dear ImGui Font Guide](../Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf)).
+
+While raw ImGui gives you everything you need to build a window from scratch, doing it purely by hand still leaves a lot on your plate -- scaling fonts cleanly, loading images, managing window chrome, zoom, color themes, transparency, VR ergonomics, and saving window geometry and user preferences. For that reason, **FlyWithLua NG+** introduces **LuiGee** (built on the ImGee toolkit): a high-level layer right inside ImGui that handles managed windows and cockpit controls out of the box so you don't have to reinvent all of that plumbing yourself.
+
 > [!TIP]
-> **Choosing a UI or Graphics API (The Golden Path):** Think of **LuiGee** as FlyWithLua's ImGui **"window manager"**. ImGui itself gives you a huge set of basic UI widgets, while LuiGee builds on top of it with managed windows and high-level cockpit features so you can build clean, VR-ready interfaces with a fraction of the code.
+> **Choosing Your ImGui Entry Point:** Think of **LuiGee** as FlyWithLua's ImGui **"window manager"**. ImGui itself gives you a large set of basic UI widgets, while LuiGee builds on top of it with managed windows and high-level cockpit controls so you can build clean, VR-ready interfaces with a fraction of the code.
 
 | Tier | API / Entry Point | Best For |
 | :--- | :--- | :--- |
-| **1. Managed LuiGee Window (Recommended)** | `create_luigee_window()` / `imgui.DocWindow` | Turnkey ImGui windows with built-in Zoom, 5 Themes, Glass/Saturation, VR support, `[Fit]`, saved prefs, Markdown, and cockpit widgets (see Section 4.12 & the [LuiGee UX Guide](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf)). |
-| **2. Native ImGui Window (DIY)** | `float_wnd_create(..., true)` + `imgui.*` | Custom ImGui windows when you want to configure and manage window chrome, layout, and state yourself (see Sections 4.1-4.11 below). |
-| **3. Plain Floating Window / Legacy 2D OpenGL** | `float_wnd_create(..., false)`, `do_every_draw()`, `glBegin_*`, `graphics.lua`, `HUD.lua`, `jjjLib1.lua` | Maintaining classic 2D screen overlays and older scripts (Appendices A-D at the end of this manual). Retained for backwards compatibility -- not recommended for new interactive UIs. |
+| **1. Managed LuiGee Window (Recommended)** | `create_luigee_window()` / `imgui.DocWindow` | Turnkey ImGui windows with built-in Zoom, 5 Themes, Glass/Saturation, VR support, `[Fit]`, saved prefs, Markdown, and cockpit widgets (**Section 4.1** & the [LuiGee UX Guide](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf)). |
+| **2. Native ImGui Window (DIY)** | `float_wnd_create(..., true)` + `imgui.*` | Custom ImGui windows when you want to configure and manage window chrome, layout, and state yourself (**Section 4.3** below). |
+| **3. Plain Floating Window / Legacy 2D OpenGL** | `float_wnd_create(..., false)`, `do_every_draw()`, `glBegin_*`, `graphics.lua`, `HUD.lua`, `jjjLib1.lua` | Maintaining classic 2D screen overlays and older scripts (**Appendices A-D**). Retained for backwards compatibility -- not recommended for new interactive UIs. |
 
-All modern 2D, popped-out, and VR windows in FlyWithLua are powered by [Dear ImGui](https://github.com/ocornut/imgui) (`1.92.8`), rendering automatically via X-Plane's modern **Panel Graphics** backend on X-Plane 12.4.4+ while retaining seamless automatic OpenGL fallback on X-Plane 11 and earlier X-Plane 12 builds. Starting with version 2.8.18 NG+, FlyWithLua also ships bundled scalable TrueType fonts (`Roboto-Light`, `Roboto-Regular`, `Roboto-Medium`, `Roboto-Italic`, and `RobotoMono-Regular`), a modern **Named Font Registry** with dynamic runtime point-size scaling (`imgui.PushFont(name [, size])`), drop-in `.ttf`/`.otf` fonts in `Resources/plugins/FlyWithLua/Custom_Fonts/`, and live mid-flight font reloading. See [Documentation/Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf](../Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf) for the complete font reference, and see the `imgui_` examples in `Scripts (disabled)/`.
+### 4.1 LuiGee Managed Windows and Extended Widgets
+With `create_luigee_window(...)`, a single declarative Lua call gives you a managed cockpit window (in full `"panel"` or compact `"widget"` chrome) with built-in Zoom, 5 color themes, Glass/Saturation backdrops, VR support, `[Fit]`/Undo, automatic `<id>_prefs.ini` persistence, custom script prefs, automatic command and macro registration, Markdown rendering, rotary knobs, toggle switches, timed tooltips, and turnkey in-sim document viewers (`imgui.DocWindow`):
 
-For turnkey managed windows (`create_luigee_window()`), jump straight to **Section 4.12** or open `Plugins > FlyWithLua > LuiGee UX Guide`. Sections 4.1-4.11 below cover the lower-level native ImGui floating window API (`float_wnd_create(..., true)`).
+```lua
+local my_wnd = create_luigee_window({
+    id       = "my_cockpit_tool",
+    title    = "My Cockpit Tool",
+    width    = 460,
+    height   = 300,
+    on_build = function(wnd)
+        imgui.TextUnformatted("Hello from a managed LuiGee window!")
+        if imgui.Button("Toggle Landing Lights") then
+            command_once("sim/lights/landing_lights_toggle")
+        end
+    end,
+})
+```
 
-### 4.1 demo_wnd = float_wnd_create(800, 450, 1, true)
-The first two parameters specify the size of the window in boxels. Boxels are scalable pixels. If the UI scale is set to 100% in the settings, a boxel equals a pixel. However, if the user sets the UI scale to more than 100%, a boxel will be scaled to span multiple pixels.
+All LuiGee windowing, Markdown, tooltip, and widget APIs are documented in [Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) and can be browsed live inside X-Plane via `Plugins > FlyWithLua > LuiGee UX Guide`.
 
-The third parameter specifies the window decoration. The following decorations are possible:
-
-- **0:** "X-Plane will draw no decoration for your window, and apply no automatic click handlers. The window will not stop clicks from passing through its bounds. This is suitable for 'windows' which request, say, the full screen bounds, then only draw in a small portion of the available area."
-- **1:** "The default decoration for 'native' windows, like the map. Provides a solid background, as well as click handlers for resizing and dragging the window."
-- **2:** "X-Plane will draw no decoration for your window, nor will it provide resize handlers for your window edges, but it will stop clicks from passing through your window's bounds."
-- **3:** "Like 2, but with resizing; X-Plane will draw no decoration for your window, but it will stop clicks from passing through your window's bounds, and provide automatic mouse handlers for resizing."
-
-The last parameter configures whether you want to use imgui for the floating window.
-
-The return value is a handle to the window that can be used to configure additional things.
-
-### 4.2 float_wnd_set_title(demo_wnd, "Demo Window")
-This function sets the title of the window if it has a decoration.
-
-The first parameter must be a handle to a window previously created with float_wnd_create.
-
-The second parameter is the title of the window.
-
-### 4.3 float_wnd_set_position(demo_wnd, 775, 650)
-This function sets the initial position of the window.
-
-The first parameter must be a handle to a window previously created with float_wnd_create.
-
-The second and third parameters set the initial position of the window.
-
-### 4.4 float_wnd_set_imgui_builder(demo_wnd, "build_demo")
-imgui GUIs are built each frame. You will need to supply a function that is called every frame.
-
-The first parameter must be a handle to a window previously created with float_wnd_create.
-
-The second parameter must be the name of a function. Note that unlike other functions in FlyWithLua, you can only pass the name of a function here, not an arbitrary Lua string. This function will be called for every frame while the window is visible, so you don't need an additional `do_every_frame` unless you also need to do things while the window is closed.
-
-### 4.5 float_wnd_set_onclose(demo_wnd, "closed_demo")
-If the window has a decoration with a close button (like decoration 1), you might need a way to know when the users closes the window. This function can be used to setup a function to be called when the user closes the window.
-
-The first parameter must be a handle to a window previously created with `float_wnd_create` and the second parameter must be the name of a function. Note that unlike other functions in FlyWithLua, you can only pass the name of a function here, not an arbitrary Lua string. This function will be called when the user closes the window. After the window is closed, its builder function will not be called again and it is illegal to use the window handle variable returned by `float_wnd_create`, e.g. it is illegal to set the window title after it was closed.
-
-### 4.6 image_id = float_wnd_load_image(SCRIPT_DIRECTORY .. "/imgui_demo.jpg")
-imgui supports drawing images, so let's load one. The images must always be loaded globally to make sure they are only loaded once per script!
-
-### 4.7 float_wnd_delete_image(image_id )
-When you are done with it it can be deleted with this command.
-
-### 4.8 function build_demo(wnd, x, y)
-This function is called for every frame. Use this function to create your GUI. The first parameter (`wnd`) is the handle of the window. It is the same handle as the one returned by `float_wnd_create`. It is required if you have multiple windows that use the same builder function so you know which of these windows is currently being built. The `x` and `y` parameters are the current position of the window in OpenGL coordinates, i.e. the position of the lower left corner in global screen coordinates. These coordinates are only needed for using the graphics module on top of the imgui GUI. If you only use imgui, these coordinates are not required because imgui has its own coordinate system inside the window.
-
-### 4.9 function closed_demo(wnd)
-This function is called when the user closes the window. Drawing or calling imgui functions is not allowed in this function as the window is already destroyed.
-
-### 4.10 imgui.PushFont( name [, size] ) and imgui.PopFont()
-Starting with version 2.8.18 NG+, the recommended way to select fonts inside an ImGui builder callback is the **Named Font Registry**:
+### 4.2 Fonts and the Named Font Registry (`imgui.PushFont` / `imgui.PopFont`)
+Starting with version 2.8.18 NG+, FlyWithLua ships bundled scalable TrueType fonts (`Roboto-Light`, `Roboto-Regular`, `Roboto-Medium`, `Roboto-Italic`, and `RobotoMono-Regular`), supports drop-in `.ttf`/`.otf` fonts in `Resources/plugins/FlyWithLua/Custom_Fonts/`, and supports live mid-flight font reloading. The recommended way to select fonts inside an ImGui builder callback is the **Named Font Registry**:
 <!-- vspace-ui: 8 -->
 ```lua
 imgui.PushFont("Roboto-Medium-20")
@@ -1067,7 +1046,62 @@ imgui.PopFont()
 <!-- vspace-ui: 8 -->
 Bundled names include `"Roboto-Light"`, `"Roboto-Regular"`, `"Roboto-Medium"`, `"Roboto-Italic"`, `"RobotoMono-Regular"`, `"ProggyForever"`, `"ProggyClean"`, and `"default"` (plus any `.ttf`/`.otf` files dropped into `Resources/plugins/FlyWithLua/Custom_Fonts/` or named `Font.<Alias>` entries in `fwl_prefs.ini`). All casing aliases (`imgui.PushFont`, `imgui.push_font`, `imgui_push_font` and corresponding `PopFont` aliases) are supported, and the legacy numeric slot syntax `imgui_push_font(1..9)` remains supported for backward compatibility with older scripts. See [Documentation/Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf](../Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf) for complete details.
 
-### 4.11 Storing Widget State
+### 4.3 Native ImGui Floating Windows (DIY)
+If you prefer to manage window chrome, layout, and persistence yourself rather than using `create_luigee_window()`, the lower-level functions below let you create and drive a bare native ImGui floating window (`float_wnd_create(..., true)`). See the `imgui_` examples in `Scripts (disabled)/` for complete working scripts.
+
+#### 4.3.1 demo_wnd = float_wnd_create(800, 450, 1, true)
+The first two parameters specify the size of the window in boxels. Boxels are scalable pixels. If the UI scale is set to 100% in the settings, a boxel equals a pixel. However, if the user sets the UI scale to more than 100%, a boxel will be scaled to span multiple pixels.
+
+The third parameter specifies the window decoration. The following decorations are possible:
+
+- **0:** "X-Plane will draw no decoration for your window, and apply no automatic click handlers. The window will not stop clicks from passing through its bounds. This is suitable for 'windows' which request, say, the full screen bounds, then only draw in a small portion of the available area."
+- **1:** "The default decoration for 'native' windows, like the map. Provides a solid background, as well as click handlers for resizing and dragging the window."
+- **2:** "X-Plane will draw no decoration for your window, nor will it provide resize handlers for your window edges, but it will stop clicks from passing through your window's bounds."
+- **3:** "Like 2, but with resizing; X-Plane will draw no decoration for your window, but it will stop clicks from passing through your window's bounds, and provide automatic mouse handlers for resizing."
+
+The last parameter configures whether you want to use imgui for the floating window.
+
+The return value is a handle to the window that can be used to configure additional things.
+
+#### 4.3.2 float_wnd_set_title(demo_wnd, "Demo Window")
+This function sets the title of the window if it has a decoration.
+
+The first parameter must be a handle to a window previously created with float_wnd_create.
+
+The second parameter is the title of the window.
+
+#### 4.3.3 float_wnd_set_position(demo_wnd, 775, 650)
+This function sets the initial position of the window.
+
+The first parameter must be a handle to a window previously created with float_wnd_create.
+
+The second and third parameters set the initial position of the window.
+
+#### 4.3.4 float_wnd_set_imgui_builder(demo_wnd, "build_demo")
+imgui GUIs are built each frame. You will need to supply a function that is called every frame.
+
+The first parameter must be a handle to a window previously created with float_wnd_create.
+
+The second parameter must be the name of a function. Note that unlike other functions in FlyWithLua, you can only pass the name of a function here, not an arbitrary Lua string. This function will be called for every frame while the window is visible, so you don't need an additional `do_every_frame` unless you also need to do things while the window is closed.
+
+#### 4.3.5 float_wnd_set_onclose(demo_wnd, "closed_demo")
+If the window has a decoration with a close button (like decoration 1), you might need a way to know when the users closes the window. This function can be used to setup a function to be called when the user closes the window.
+
+The first parameter must be a handle to a window previously created with `float_wnd_create` and the second parameter must be the name of a function. Note that unlike other functions in FlyWithLua, you can only pass the name of a function here, not an arbitrary Lua string. This function will be called when the user closes the window. After the window is closed, its builder function will not be called again and it is illegal to use the window handle variable returned by `float_wnd_create`, e.g. it is illegal to set the window title after it was closed.
+
+#### 4.3.6 image_id = float_wnd_load_image(SCRIPT_DIRECTORY .. "/imgui_demo.jpg")
+imgui supports drawing images, so let's load one. The images must always be loaded globally to make sure they are only loaded once per script!
+
+#### 4.3.7 float_wnd_delete_image(image_id )
+When you are done with it it can be deleted with this command.
+
+#### 4.3.8 function build_demo(wnd, x, y)
+This function is called for every frame. Use this function to create your GUI. The first parameter (`wnd`) is the handle of the window. It is the same handle as the one returned by `float_wnd_create`. It is required if you have multiple windows that use the same builder function so you know which of these windows is currently being built. The `x` and `y` parameters are the current position of the window in OpenGL coordinates, i.e. the position of the lower left corner in global screen coordinates. These coordinates are only needed for using the graphics module on top of the imgui GUI. If you only use imgui, these coordinates are not required because imgui has its own coordinate system inside the window.
+
+#### 4.3.9 function closed_demo(wnd)
+This function is called when the user closes the window. Drawing or calling imgui functions is not allowed in this function as the window is already destroyed.
+
+#### 4.3.10 Storing Widget State
 imgui widgets have no state, that means we need to store states of checkboxes, radio buttons etc. globally.
 <!-- vspace-ui: 8 -->
 ```lua
@@ -1078,10 +1112,6 @@ angle = 0
 text = ""
 ```
 <!-- vspace-ui: 8 -->
-### 4.12 LuiGee Managed Windows and Extended Widgets
-Think of **LuiGee** as FlyWithLua's ImGui **"window manager"**: while `float_wnd_create(..., true)` gives you a bare native ImGui window to build from scratch, `create_luigee_window()` gives you a fully managed, turnkey cockpit window (in full `"panel"` or compact `"widget"` chrome) with built-in Zoom, 5 color themes, Glass/Saturation backdrops, VR support, `[Fit]`/Undo, automatic `<id>_prefs.ini` persistence, custom script prefs, Markdown rendering, rotary knobs, toggle switches, timed tooltips, and turnkey in-sim document viewers (`imgui.DocWindow`).
-
-All LuiGee windowing and widget APIs are documented in [Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) and can be browsed live inside X-Plane via `Plugins > FlyWithLua > LuiGee UX Guide`.
 
 <!-- pagebreak -->
 
