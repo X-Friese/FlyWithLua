@@ -1011,7 +1011,7 @@ While raw ImGui gives you everything you need to build a window from scratch, do
 | **3. Plain Floating Window / Legacy 2D OpenGL** | `float_wnd_create(..., false)`, `do_every_draw()`, `glBegin_*`, `graphics.lua`, `HUD.lua`, `jjjLib1.lua` | Maintaining classic 2D screen overlays and older scripts (**Appendices A-D**). Retained for backwards compatibility -- not recommended for new interactive UIs. |
 
 ### 4.1 LuiGee Managed Windows and Extended Widgets
-With `create_luigee_window(...)`, a single declarative Lua call gives you a managed cockpit window (in full `"panel"` or compact `"widget"` chrome) with built-in Zoom, 5 color themes, Glass/Saturation backdrops, VR support, `[Fit]`/Undo, automatic `<id>_prefs.ini` persistence, custom script prefs, automatic command and macro registration, Markdown rendering, rotary knobs, toggle switches, timed tooltips, and turnkey in-sim document viewers (`imgui.DocWindow`):
+With `create_luigee_window(...)`, a single declarative Lua call gives you a managed window (in full `"panel"` or compact `"widget"` chrome) with built-in Zoom, 5 color themes, Glass/Saturation backdrops, VR support, `[Fit]`/Undo, automatic `<id>_prefs.ini` persistence, custom script prefs, automatic command and macro registration, Markdown rendering, rotary knobs, toggle switches, timed tooltips, and turnkey in-sim document viewers (`imgui.DocWindow`):
 
 ```lua
 local my_wnd = create_luigee_window({
