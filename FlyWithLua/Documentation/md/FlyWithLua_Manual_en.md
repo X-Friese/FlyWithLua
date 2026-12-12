@@ -45,7 +45,8 @@ To use FlyWithLua, you will need following:
 - **Automatic Updates (SkunkCrafts Updater):** FlyWithLua NG+ includes built-in support for the free [SkunkCrafts Updater v4](https://updater.skunkcrafts.com) with two release channels:
   - **`Stable`** -- The thoroughly battle-tested baseline release (ideal if you prefer maximum stability).
   - **`Latest`** -- The newest official release with the latest features and fixes.
-  By default, FlyWithLua also checks your chosen channel at startup and notifies you when a newer version is available (`CheckForUpdates = 1` in `fwl_prefs.ini`). See [Documentation/Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf](../Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf) for full details.
+
+By default, FlyWithLua also checks your chosen channel at startup and notifies you when a newer version is available (`CheckForUpdates = 1` in `fwl_prefs.ini`). See [Documentation/Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf](../Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf) for full details.
 - **Community Support:** If you run into a problem, please check that you are on the latest version and post a description along with your `Log.txt` and `FlyWithLua_debug.txt` in the [FlyWithLua HelpMe Support Forum](https://forums.x-plane.org/index.php?/forums/forum/335-help-me-i-have-a-problem-with-flywithlua/).
 - **Open Source (MIT License):** The full C/C++ source code is published on GitHub at [github.com/sparker256/FlyWithLua](https://github.com/sparker256/FlyWithLua) (continuing Carsten Lynker's original open-source project). FlyWithLua is published under the MIT license -- years of hard work are our free gift to the X-Plane community. Use it with respect and honor.
 
@@ -114,8 +115,7 @@ Wow! Lua prints out a `1` if the battery is on, or a `0` when the battery is off
 battery = 0
 ```
 <!-- vspace-ui: 8 -->
-Plopp -- your plane is down. If a variable is connected to a DataRef, and you define the connection as not readonly (the third parameter of the function call was `"writable"`),
-all changes on the variable will be pushed to the DataRef instantly.
+Plopp -- your plane is down. If a variable is connected to a DataRef, and you define the connection as not readonly (the third parameter of the function call was `"writable"`), all changes on the variable will be pushed to the DataRef instantly.
 
 ---
 
@@ -445,16 +445,14 @@ COM1FREQ[0] = 12280
 <!-- vspace-ui: 8 -->
 #### 2.2.5 `define_shared_DataRef("DataRef name", "DataRef type")`
 1. *DataRef name* = Name of the DataRef. Look at the local `Resources/plugins/DataRefs.txt` or [X-Plane DataRefs](https://developer.x-plane.com/datarefs/).
-2. *DataRef type* = Type of the DataRef. This type is a string argument and can be  
- `"Int"`, `"Float"`, `"IntArray"`, `"FloatArray"`, `"Double"` or `"Data"`.
+2. *DataRef type* = Type of the DataRef. This type is a string argument and can be `"Int"`, `"Float"`, `"IntArray"`, `"FloatArray"`, `"Double"` or `"Data"`.
 
 With this function you will create a DataRef of the given type if it does not exist. If it exist and the type is different, you will get an error message. If it still exists with the same type, this command will do nothing. Shared DataRefs should help you interacting with other plugins.
 
 #### 2.2.6 `table = create_dataref_table( "DataRef name", "DataRef type")`
 1. *table* = Name of the Lua variable representing the DataRef. The variable will be a Lua table, access it like an anrray with index starting at 0 (Zero).
 2. *DataRef name* = Name of the DataRef. Look at the local `Resources/plugins/DataRefs.txt` or [X-Plane DataRefs](https://developer.x-plane.com/datarefs/).
-3. *DataRef type* = Type of the DataRef. This type is a string argument and can be  
- `"Int"`, `"Float"`, `"IntArray"`, `"FloatArray"`, `"Double"` or `"Data"`.
+3. *DataRef type* = Type of the DataRef. This type is a string argument and can be `"Int"`, `"Float"`, `"IntArray"`, `"FloatArray"`, `"Double"` or `"Data"`.
 
 Here you have the best way to create a new DataRef and connect it to a table variable inside Lua.
 
@@ -495,9 +493,7 @@ Returns the value of the actual state of a joystick button. `button(i)` will res
 
 Returns the value of the state of a joystick button, as it was during the last frame. `last_button(i)` will result in `true` if the button was pressed, else it gives back `false`. The argument `i` must be an integer, ranging from 0 to 1599. Check out the number in X-Plane's advanced buttons menu.
 
-**Advice:**
-Always use `button()` and `last_button()` to grab joystick values, instead of using  
- `DataRef("MyButton", "sim/joystick/joystick_button_values", "readonly", 123)`, if you like super fast code execution. The functions `button()` and `last_button()` deliver values much efficient than user defined DataRefs.
+**Advice:** Always use `button()` and `last_button()` to grab joystick values, instead of using `DataRef("MyButton", "sim/joystick/joystick_button_values", "readonly", 123)`, if you like super fast code execution. The functions `button()` and `last_button()` deliver values much more efficiently than user-defined DataRefs.
 
 #### 2.2.10 `create_switch( button number, DataRef name, index, off value, on value )`
 1. *button number* = Number of the button, starting at 0 (zero).
@@ -580,8 +576,10 @@ Same as before, but decreases the DataRef.
 
 An other example (the radio frequency is an integer DataRef):
 
-`>create_positive_edge_increment(15, "sim/cockpit/radios/com1_freq_hz", 0, 100, 13797)`
-`>create_positive_edge_decrement(14, "sim/cockpit/radios/com1_freq_hz", 0, 100, 11800)`
+```lua
+create_positive_edge_increment(15, "sim/cockpit/radios/com1_freq_hz", 0, 100, 13797)
+create_positive_edge_decrement(14, "sim/cockpit/radios/com1_freq_hz", 0, 100, 11800)
+```
 
 #### 2.2.18 `create_negative_edge_decrement( button number, DataRef name, index, stepping, limit, rounding )`
 What the hell could this does? ;)
@@ -635,8 +633,7 @@ Assigning a function given by X-Plane to a joystick button. The same as clicking
 2. *axis function* = Name of the function you want to assign. You can copy&paste the name from X-Plane's advanced button setting menu. Must be a string, don't forget the brackets.
 3. *reverse* = a string telling X-Plane to reverse the axis if the value is `"reverse"` or to set a normal axis if the value is `"normal"`.
 
-Assigning axis functions. Possible values for the function names are: `"none"`, `"pitch"`, `"roll"`, `"yaw"`, `"throttle"`, `"collective"`, `"left toe brake"`, , `"right toe brake"`, `"prop"`, `"mixture"`, `"carb heat"`, `"flaps"`, `"thrust vector"`, `"wing sweep"`, `"speedbrakes"`, `"displacement"`, `"reverse"`, `"elev trim"`, `"ailn trim"`, `"rudd trim"`, `"throttle 1"`, `"throttle 2"`, `"throttle 3"`, `"throttle 4"`, `"prop 1"`, `"prop 2"`, `"prop 3"`, `"prop 4"`, `"mixture 1"`, `"mixture 2"`, `"mixture 3"`, `"mixture 4"`, `"reverse 1"`, `"reverse 2"`, `"reverse 3"`, `"reverse 4"`, `"landing gear"`, `"nosewheel tiller"`, `"backup throttle"`, `"cowl flaps"`, `"view left/right"`, `"view up/down"`, `"view zoom"`, `"camera left/right"`, `"camera up/down"`, `"camera zoom"`,
-`"gun/bomb left/right"`, `"gun/bomb up/down"`, `"VR Touchpad X"`, `"VR Touchpad Y"` and `"VR Trigger"`.
+Assigning axis functions. Possible values for the function names are: `"none"`, `"pitch"`, `"roll"`, `"yaw"`, `"throttle"`, `"collective"`, `"left toe brake"`, `"right toe brake"`, `"prop"`, `"mixture"`, `"carb heat"`, `"flaps"`, `"thrust vector"`, `"wing sweep"`, `"speedbrakes"`, `"displacement"`, `"reverse"`, `"elev trim"`, `"ailn trim"`, `"rudd trim"`, `"throttle 1"`, `"throttle 2"`, `"throttle 3"`, `"throttle 4"`, `"prop 1"`, `"prop 2"`, `"prop 3"`, `"prop 4"`, `"mixture 1"`, `"mixture 2"`, `"mixture 3"`, `"mixture 4"`, `"reverse 1"`, `"reverse 2"`, `"reverse 3"`, `"reverse 4"`, `"landing gear"`, `"nosewheel tiller"`, `"backup throttle"`, `"cowl flaps"`, `"view left/right"`, `"view up/down"`, `"view zoom"`, `"camera left/right"`, `"camera up/down"`, `"camera zoom"`, `"gun/bomb left/right"`, `"gun/bomb up/down"`, `"VR Touchpad X"`, `"VR Touchpad Y"` and `"VR Trigger"`.
 
 #### 2.2.26 `clear_all_axis_assignments()`
 Sets all assignments to `"none"`.
@@ -965,9 +962,7 @@ If you start your script with a line like this:
 
 you will get all major DataRefs writable to access to the radios. They are:
 
-`COM1, COM2, COM1_STDBY, COM2_STDBY, NAV1, NAV2, NAV1_STDBY, NAV2_STDBY,`
-`ADF1, ADF2, ADF1_STDBY, ADF2_STDBY, DME, DME_STDBY, OBS1, OBS2,`
-`SQUAWK` (0000 to 7777)`, TRANSPONDER\_MODE` (0=off, 1=standby, 2=on, 3=test) and `HDG`.
+`COM1`, `COM2`, `COM1_STDBY`, `COM2_STDBY`, `NAV1`, `NAV2`, `NAV1_STDBY`, `NAV2_STDBY`, `ADF1`, `ADF2`, `ADF1_STDBY`, `ADF2_STDBY`, `DME`, `DME_STDBY`, `OBS1`, `OBS2`, `SQUAWK` (0000 to 7777), `TRANSPONDER_MODE` (0=off, 1=standby, 2=on, 3=test), and `HDG`.
 
 ---
 
@@ -1005,27 +1000,14 @@ All modern 2D, popped-out, and VR windows in FlyWithLua are powered by [Dear ImG
 For turnkey managed windows (`create_luigee_window()`), jump straight to **Section 4.12** or open `Plugins > FlyWithLua > LuiGee UX Guide`. Sections 4.1-4.11 below cover the lower-level native ImGui floating window API (`float_wnd_create(..., true)`).
 
 ### 4.1 demo_wnd = float_wnd_create(800, 450, 1, true)
-The first two parameters specify the size of the window in boxels. Boxels are
-scalable pixels. If the UI scale is set to 100% in the settings, a boxel equals
-a pixel. However, if the user sets the UI scale to more than 100%, a boxel will
-be scaled to span multiple pixels.
+The first two parameters specify the size of the window in boxels. Boxels are scalable pixels. If the UI scale is set to 100% in the settings, a boxel equals a pixel. However, if the user sets the UI scale to more than 100%, a boxel will be scaled to span multiple pixels.
 
 The third parameter specifies the window decoration. The following decorations are possible:
-	0: "X-Plane will draw no decoration for your window, and apply no automatic click
-	handlers. The window will not stop click from passing through its bounds. This is
-	suitable for "windows" which request, say, the full screen bounds, then only draw in a
-	small portion of the available area."
 
-	1: "The default decoration for "native" windows, like the map. Provides a solid back-
-	ground, as well as click handlers for resizing and dragging the window."
-
-	2: "X-Plane will draw no decoration for your window, nor will it provide resize han-
-	dlers for your window edges, but it will stop clicks from passing through your windows
-	bounds."
-
-	3: "Like 2, but with resizing; X-Plane will draw no decoration for your window, but
-	it will stop clicks from passing through your windows bounds, and provide automatic
-	mouse handlers for resizing."
+- **0:** "X-Plane will draw no decoration for your window, and apply no automatic click handlers. The window will not stop clicks from passing through its bounds. This is suitable for 'windows' which request, say, the full screen bounds, then only draw in a small portion of the available area."
+- **1:** "The default decoration for 'native' windows, like the map. Provides a solid background, as well as click handlers for resizing and dragging the window."
+- **2:** "X-Plane will draw no decoration for your window, nor will it provide resize handlers for your window edges, but it will stop clicks from passing through your window's bounds."
+- **3:** "Like 2, but with resizing; X-Plane will draw no decoration for your window, but it will stop clicks from passing through your window's bounds, and provide automatic mouse handlers for resizing."
 
 The last parameter configures whether you want to use imgui for the floating window.
 
@@ -1050,19 +1032,12 @@ imgui GUIs are built each frame. You will need to supply a function that is call
 
 The first parameter must be a handle to a window previously created with float_wnd_create.
 
-The second parameter must be the name of a function. Note that unlike other function in FlyWithLua, you
-can only pass the name of a function here, not an arbitrary lua string. This function will be called for
-every frame while the window is visible, so you don't need an additional do_every_frame unless you
-also need to do things while the window is closed.
+The second parameter must be the name of a function. Note that unlike other functions in FlyWithLua, you can only pass the name of a function here, not an arbitrary Lua string. This function will be called for every frame while the window is visible, so you don't need an additional `do_every_frame` unless you also need to do things while the window is closed.
 
 ### 4.5 float_wnd_set_onclose(demo_wnd, "closed_demo")
 If the window has a decoration with a close button (like decoration 1), you might need a way to know when the users closes the window. This function can be used to setup a function to be called when the user closes the window.
 
-The first parameter must be a handle to a window previously created with float_wnd_create and the second parameter must be the name of a function. Note that unlike other function in FlyWithLua, you
-can only pass the name of a function here, not an arbitrary lua string. This function will be called
-when the user closes the window. After the window is closed, its builder function will not be called
-again and it is illegal to use the window handle variable returned by float_wnd_create, e.g. it is illegal
-to set the window title after it was closed.
+The first parameter must be a handle to a window previously created with `float_wnd_create` and the second parameter must be the name of a function. Note that unlike other functions in FlyWithLua, you can only pass the name of a function here, not an arbitrary Lua string. This function will be called when the user closes the window. After the window is closed, its builder function will not be called again and it is illegal to use the window handle variable returned by `float_wnd_create`, e.g. it is illegal to set the window title after it was closed.
 
 ### 4.6 image_id = float_wnd_load_image(SCRIPT_DIRECTORY .. "/imgui_demo.jpg")
 imgui supports drawing images, so let's load one. The images must always be loaded globally to make sure they are only loaded once per script!
@@ -1071,8 +1046,7 @@ imgui supports drawing images, so let's load one. The images must always be load
 When you are done with it it can be deleted with this command.
 
 ### 4.8 function build_demo(wnd, x, y)
-This function is called for every frame. Use this function to create your GUI. The first parameter (wnd)
-is the handle of the window. It is the same handle as the one returned by float_wnd_create. It is required if you have multiple windows that use the same builder function so you know which of these windows is currently being built. The x and y parameters are the current position of the window in OpenGL coordinates, i.e. the position of the lower left corner in global screen coordinates. These coordinates are only needed for using the graphics module on top of the imgui GUI. If you only use imgui, these coordinates are not required because imgui has its own coordinate system inside the window.
+This function is called for every frame. Use this function to create your GUI. The first parameter (`wnd`) is the handle of the window. It is the same handle as the one returned by `float_wnd_create`. It is required if you have multiple windows that use the same builder function so you know which of these windows is currently being built. The `x` and `y` parameters are the current position of the window in OpenGL coordinates, i.e. the position of the lower left corner in global screen coordinates. These coordinates are only needed for using the graphics module on top of the imgui GUI. If you only use imgui, these coordinates are not required because imgui has its own coordinate system inside the window.
 
 ### 4.9 function closed_demo(wnd)
 This function is called when the user closes the window. Drawing or calling imgui functions is not allowed in this function as the window is already destroyed.
@@ -1540,8 +1514,7 @@ Every time Lua restarts, it will generate a table and a number as a global varia
 
 If you plug a device in or out, the global variables won't change. As most of the pre-defined variables, they are filled when Lua (re)starts. There are dynamic pre-defined variables like `MOUSE_X`, `MOUSE_Y`, `SCREEN_WIDTH` or `SCREEN_HIGHT`, but a dynamic filled variable consumes more CPU time. As pluggin in and out devices is not a typical behavior of simulator pilots during flight, the decision was not to listen to HID plugging events.
 
-The function `create_HID_table()` will replace all the enumeration stuff from the original
-[HIDAPI](http://www.signal11.us/oss/hidapi/) library. Just examine the table `ALL_HID_DEVICES` if you need info generated by the following functions **not implemented** into FlyWithLua:
+The function `create_HID_table()` will replace all the enumeration stuff from the original [HIDAPI](http://www.signal11.us/oss/hidapi/) library. Just examine the table `ALL_HID_DEVICES` if you need info generated by the following functions **not implemented** into FlyWithLua:
 
 `hid_enumerate()` and `hid_free_enumerate()`
 
@@ -1779,9 +1752,7 @@ See the example script `little arcaze radio.lua` to see the usage of seven segme
 <!-- pagebreak -->
 
 ## 10. Classic and modern mode
-*Definition:*
-All scripts are "modern type" scripts, until you use one of the functions `XPLMSetDatai()`,  
- `XPLMSetDataf()`, `XPLMSetDatad()`, `XPLMSetDatavi()` or `XPLMSetDatavf()`. If a script uses one of these functions, in FlyWithLua version 2.1 the use of `dataref()`, `get()`, `set()` and `set_array()` is prohibited. Since version 2.2.1 you can mix them without any error.
+*Definition:* All scripts are "modern type" scripts, until you use one of the functions `XPLMSetDatai()`, `XPLMSetDataf()`, `XPLMSetDatad()`, `XPLMSetDatavi()` or `XPLMSetDatavf()`. If a script uses one of these functions, in FlyWithLua version 2.1 the use of `dataref()`, `get()`, `set()` and `set_array()` is prohibited. Since version 2.2.1 you can mix them without any error.
 
 The command `XPLMSetDatab()` (along with `XPLMGetDatab()`, `XPLMCanWriteDataRef()`, `XPLMIsDataRefGood()`, and modern XPLM 400+ APIs) is now available directly in FlyWithLua v2.8.26+ -- see [Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf](../Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf) for the complete reference. For quick high-level access, you can also use `get()` and `set()`. Remember that common aircraft strings are already available in the predefined variables `PLANE_ICAO` and `PLANE_TAILNUMBER`.
 
@@ -2130,8 +2101,10 @@ Let's compare some code. First you get the old Button2DataRef code, followed by 
 
 This is a typical configuration of a switch firing into a joystick button. If it is pressed (on), the battery should be on, else it should be set to off:
 
-`#IF BUTTON 13 SWITCHES FROM 1 TO 1 SET sim/cockpit/electrical/battery_on TO 1`
-`#IF BUTTON 13 SWITCHES FROM 0 TO 0 SET sim/cockpit/electrical/battery_on TO 0`
+```text
+#IF BUTTON 13 SWITCHES FROM 1 TO 1 SET sim/cockpit/electrical/battery_on TO 1
+#IF BUTTON 13 SWITCHES FROM 0 TO 0 SET sim/cockpit/electrical/battery_on TO 0
+```
 <!-- vspace-ui: 8 -->
 ```lua
 if button(13) then
@@ -2209,8 +2182,10 @@ print(ro_battery)
 <!-- vspace-ui: 8 -->
 You will get a warning in `Log.txt`, but the script will run. Turn off the battery and reload the script. You will get:
 
-`1`
-`0`
+```text
+1
+0
+```
 
 The first printed result is what we expect. The battery was turned on, so after this we get a value of `1` when querying the actual value of the battery. But is it really the actual value of the battery? No, it is the actual value of the variable connected to the battery.
 
@@ -2247,8 +2222,10 @@ print(battery)
 <!-- vspace-ui: 8 -->
 The output is now:
 
-`0`
-`1`
+```text
+0
+1
+```
 
 Strange! The reason to this behavior is, that `set()` will freeze the calculation, force a push step, does its own manipulation, forces a pull step and gets back to the calculation point, where it freezes the code. This doesn't even sounds complicated, it is enormous time consuming. So if you are a friend of performance, use `set()` only in time-uncritical situations.
 
@@ -2553,25 +2530,15 @@ battery[0] = 1
 ## 16. FlyWithLua 2.7.x Added New Features
 Starting with version 2.7.0, FlyWithLua now supports creating native plugin windows. There are two ways to use them:
 
-	graphics module: You can use the existing graphics module of FlyWithLua to draw into
-	the windows, see examples included in the "Scripts (disabled)" folder that start with
-	"floating_wnd".
+- **graphics module:** You can use the existing graphics module of FlyWithLua to draw into the windows; see examples included in the `"Scripts (disabled)"` folder that start with `"floating_wnd"`.
+- **imgui:** FlyWithLua now supports creating ImGui GUIs. ImGui is an awesome 3rd party GUI library that makes it really easy to create stunning GUIs. See the examples included in the `"Scripts (disabled)"` folder that start with `"imgui"`.
 
-	imgui: FlyWithLua now supports creating imgui GUIs. imgui is an awesome 3rd party
-	GUI library that makes it really easy to create stunning GUIs. See the examples included
-	in the "Scripts (disabled)" folder that start with "imgui".
+Why would you want to use these new capabilities instead of using existing GUI libraries written in Lua?
 
-Why would you want to use these new capabilities instead of using existing GUI libraries written in
-lua?
-
-	The windows can be moved and popped out to a native window
-
-	The performance is better because the GUI isn't created by lua (for imgui windows)
-
-	Imgui is more powerful than the existing libraries - for example, you can load an image
-	file (even png and jpg) and use it as a background image or button or whatever...
-
-	Both window types automatically (!) work in VR
+- The windows can be moved and popped out to a native window.
+- The performance is better because the GUI isn't created by Lua (for ImGui windows).
+- ImGui is more powerful than the existing libraries -- for example, you can load an image file (even PNG and JPG) and use it as a background image or button or whatever.
+- Both window types automatically (!) work in VR.
 
 Here are a few teasing images to see what is now possible.
 
@@ -2583,48 +2550,23 @@ Here are a few teasing images to see what is now possible.
 
 ![Log Pilot Head Position](../images/manual/LogPilotHeadPosition.jpg)
 
-The following functions don't work with floating windows in VR anymore, no matter if using imgui or FWL: do_every_frame, do_on_mouse_click.
+The following functions don't work with floating windows in VR anymore, no matter if using imgui or FWL: `do_every_frame`, `do_on_mouse_click`.
 
-Instead of using do_every_frame, you can register a drawing function that is called everytime X-Plane
-draws the window. It gets passed the x and y coordinates of the window's lower left corner as absolute
-coordinates. This is required because FWL's graphics functions take absolute screen coordinates and
-you have to make sure that you actually draw into the window. For example, if you pass (0, 0) as
-coordinates to a lua function that draws a dot, the pixel would always be in the lower left of
-the screen because they are absolute coordinates. But if the window doesn't cover that part of the
-screen, the pixel wouldn't be visible in the window. So if you want to put the pixel in the lower left of
-the window, pass (x, y) as coordinates to the lua functions. If you want a button on top of the window
-with a padding of 10px from the borders, you would draw a rectangle with the first point at (x + 10, y +
-height - 10). I attached a sketch to visualize this. x and y are passed as paramters to your drawing
-function by FlyWithLua and you must use them to place your pixels inside the window.
+Instead of using `do_every_frame`, you can register a drawing function that is called every time X-Plane draws the window. It gets passed the `x` and `y` coordinates of the window's lower left corner as absolute coordinates. This is required because FWL's graphics functions take absolute screen coordinates and you have to make sure that you actually draw into the window. For example, if you pass `(0, 0)` as coordinates to a Lua function that draws a dot, the pixel would always be in the lower left of the screen because they are absolute coordinates. But if the window doesn't cover that part of the screen, the pixel wouldn't be visible in the window. So if you want to put the pixel in the lower left of the window, pass `(x, y)` as coordinates to the Lua functions. If you want a button on top of the window with a padding of 10px from the borders, you would draw a rectangle with the first point at `(x + 10, y + height - 10)`. I attached a sketch to visualize this. `x` and `y` are passed as parameters to your drawing function by FlyWithLua and you must use them to place your pixels inside the window.
 
-And instead of do_on_mouse_click, you can register an onclick function with the floating window.
-That function is only called if the click actually happened inside the window, so it gets passed relative
-coordinates already. So if the user clicks on the upper left of your button's rectangle, it would get
-passed (10, height - 10). You would then have to set a flag to remember that the user clicked
-somewhere so that you can then check this variable the next time the window is drawn.
+And instead of `do_on_mouse_click`, you can register an onclick function with the floating window. That function is only called if the click actually happened inside the window, so it gets passed relative coordinates already. So if the user clicks on the upper left of your button's rectangle, it would get passed `(10, height - 10)`. You would then have to set a flag to remember that the user clicked somewhere so that you can then check this variable the next time the window is drawn.
 
-Using imgui, you don't need to care about drawing the controls yourself or mapping the clicks back to
-the controls. In fact, you don't need to register an onclick function at all. imgui is an immediate GUI,
-that means the controls don't have any internal state. You can't ask a checkbox if it is currently checked
-and you can't set a callback function to a button. They just have no state at all. How does it work then?
-For imgui windows, you register a builder function. That function is also called everytime the window
-is drawn. If you want to place a button, you just call
-imgui.Button("My Button")
+Using ImGui, you don't need to care about drawing the controls yourself or mapping the clicks back to the controls. In fact, you don't need to register an onclick function at all. ImGui is an immediate GUI, meaning the controls don't have any internal state. You can't ask a checkbox if it is currently checked and you can't set a callback function to a button. They just have no state at all. How does it work then? For ImGui windows, you register a builder function. That function is also called every time the window is drawn. If you want to place a button, you just call `imgui.Button("My Button")`.
 
-When you do that, imgui does not only draw the button, it also checks if the mouse button was released
-over this area in the last frame. And if that's the case, the Button function returns true! It's a little weird
-to get used to in the beginning, but all imgui functions actually return boolean values to indicate
-whether they were just being used. So if you want to react on the button, you just do something like
-this:
+When you do that, ImGui does not only draw the button, it also checks if the mouse button was released over this area in the last frame. And if that's the case, the `Button` function returns `true`! It's a little weird to get used to in the beginning, but all ImGui functions actually return boolean values to indicate whether they were just being used. So if you want to react to the button, you just do something like this:
 
+```lua
 if imgui.Button("My Button") then
-	command_once("some x-plane command")
+    command_once("some x-plane command")
 end
+```
 
-In the next frame, the mouse will not have been released over this button again, so the button doesn't
-return true in the next frame, resulting in your action being only called once as desired. The same goes
-for other controls like sliders and checkboxes - they return a boolean to indicate if you need to react on
-a change.
+In the next frame, the mouse will not have been released over this button again, so the button doesn't return `true` in the next frame, resulting in your action being called only once as desired. The same goes for other controls like sliders and checkboxes -- they return a boolean to indicate if you need to react to a change.
 
 ![FlyWithLua Floating Window](../images/manual/FlyWithLuaFloatingWindow.jpg)
 
@@ -2728,25 +2670,13 @@ The LuaXML library is included into FlyWithLua. If you want to use proteaAudio, 
 ## 19. Statically linking lib's into FlyWithLua plugin binary.
 This is from the commit from Alexander Zhirov explaining the benifit of statically linking lib's.
 
-This is the safest way to ensure that the binary module is both compiled
-and linked against exactly the same version of LuaJIT as used by
-FlyWithLua.
+This is the safest way to ensure that the binary module is both compiled and linked against exactly the same version of LuaJIT as used by FlyWithLua.
 
-The conventional method [1] of building and linking binary Lua modules
-does not work well in case of FlyWithLua. Normally the host executable
-would provide a Lua implementation and any binary Lua module is supposed
-to link against symbols exported from the host at runtime. This is
-impossible in case of X-Plane and FlyWithLua because FWL is a
-dynamically loaded binary itself. Moreover, it is most likely to be not
-the only plugin with Lua code (e.g. aircrafts using XLua or SASL), so we
-must not export Lua symbols into public space to avoid messy conflicts.
+The conventional method [1] of building and linking binary Lua modules does not work well in case of FlyWithLua. Normally the host executable would provide a Lua implementation and any binary Lua module is supposed to link against symbols exported from the host at runtime. This is impossible in case of X-Plane and FlyWithLua because FWL is a dynamically loaded binary itself. Moreover, it is most likely to be not the only plugin with Lua code (e.g. aircraft using XLua or SASL), so we must not export Lua symbols into public space to avoid messy conflicts.
 
-All and all, it is the safest for us to link whatever binary Lua modules
-we want to support and resort onto dynamically loaded binaries only in a
-worst case (e.g. users adding their own modules).
+All in all, it is the safest for us to link whatever binary Lua modules we want to support and resort to dynamically loaded binaries only in a worst case (e.g. users adding their own modules).
 
-All those considerations, however, don't impact normal, non-binary Lua
-modules, since linking is no concern for them.
+All those considerations, however, don't impact normal, non-binary Lua modules, since linking is no concern for them.
 
 [lua-users.org/wiki/BuildingModules](http://lua-users.org/wiki/BuildingModules)
 
@@ -2919,9 +2849,11 @@ It will help you to find a low-order polynomial expression to calculate your rel
 
 If you want to make a mixture spline, where half way of your input device divides the mixture by 1/4 to 3/4, enter these data points into the website:
 
-`0 0`
-`0.5 0.75`
-`1 1`
+```text
+0 0
+0.5 0.75
+1 1
+```
 
 Click on the "Output Form" button to get a result like this:
 <!-- vspace-ui: 8 -->
@@ -2941,8 +2873,10 @@ Copyright (c) 2012, P. Lutus -- http://arachnoid.com. All Rights Reserved.
 <!-- vspace-ui: 8 -->
 The value -1.6653345369377348e-016 represents nearly nothing, so your script can use a calculation like this:
 
-`y = 0*x^0 + 2*x^1 + (-1)*x^2`
-`y = 2*x - x^2`
+```lua
+y = 0*x^0 + 2*x^1 + (-1)*x^2
+y = 2*x - x^2
+```
 
 ---
 
@@ -3019,11 +2953,7 @@ This plugin was made by Carsten Lynker (main developer, Windows code), [Snagar](
 
 Starting with Carsten's great plugin the following developers helped create and improve FlyWithLua NG and NG+: Folke Will (initial implementation of floating windows and imgui), Alexander Zhirov (adding Luaxml and Luasocket to binary and adding the use of sol2), IanQ (added more floating windows methods), William R. Good (NG/NG+ maintenance, FMOD support, custom fonts, manual updates, and release management), and Steven L. Goldberg (X-Plane 12 Panel Graphics rendering, `ImgWindow v2`, `ImGee`/`LuiGee`, `DynaXPLM`, native Developer Console and Macros Browser, script subfolders, SkunkCrafts Updater integration, and v2.8.17-v2.8.26 modernization).
 
-FlyWithLua uses source code
-
-from [HIDAPI](http://www.signal11.us/oss/hidapi/), created by Alan Ott, Signal 11 Software,
-from [The LuaJIT Project](http://luajit.org/), created by Mike Pall
-and code snippets from Kein-Hong Man's [luahidapi](https://sites.google.com/site/rubblepiles/hardware-stuff).
+FlyWithLua uses source code from [HIDAPI](http://www.signal11.us/oss/hidapi/), created by Alan Ott, Signal 11 Software; from [The LuaJIT Project](http://luajit.org/), created by Mike Pall; and code snippets from Kein-Hong Man's [luahidapi](https://sites.google.com/site/rubblepiles/hardware-stuff).
 
 FlyWithLua uses two library packages made by Gerald Franz, [LuaXML](http://viremo.eludi.net/LuaXML/index.html) and [proteaAudio](http://viremo.eludi.net/proteaAudio/proteaaudiolua.html).
 
@@ -3419,25 +3349,17 @@ This is how you create a floating windows in lua.
 
 "demo_floating_wnd" is the name of the handle of the window that is created.
 
-The first two parameters specify the size of the window in boxels. Boxels are scalable pixels.If the UI scale is set to 100% in the settings, a boxel equals a pixel. However, if the user sets the UI scale to more than 100%, a boxel will be scaled to span multiple pixels.
+The first two parameters specify the size of the window in boxels. Boxels are scalable pixels. If the UI scale is set to 100% in the settings, a boxel equals a pixel. However, if the user sets the UI scale to more than 100%, a boxel will be scaled to span multiple pixels.
 
 The third parameter specifies the window decoration. The following decorations are possible:
-	0: "X-Plane will draw no decoration for your window, and apply no automatic click
-	handlers. The window will not stop click from passing through its bounds. This is
-	suitable for "windows" which request, say, the full screen bounds, then only draw in
-	a small portion of the available area."
 
-	1: "The default decoration for "native" windows, like the map. Provides a solid back-      ground, as well as click handlers for resizing and dragging the window."
-
-	2: "X-Plane will draw no decoration for your window, nor will it provide resize han-
-	dlers for your window edges, but it will stop clicks from passing through your win-
-	dows bounds."
-
-	3: "Like 2, but with resizing; X-Plane will draw no decoration for your window, but
-	it will stop clicks from passing through your windows bounds, and provide automatic
-	mouse handlers for resizing."
+- **0:** "X-Plane will draw no decoration for your window, and apply no automatic click handlers. The window will not stop clicks from passing through its bounds. This is suitable for 'windows' which request, say, the full screen bounds, then only draw in a small portion of the available area."
+- **1:** "The default decoration for 'native' windows, like the map. Provides a solid background, as well as click handlers for resizing and dragging the window."
+- **2:** "X-Plane will draw no decoration for your window, nor will it provide resize handlers for your window edges, but it will stop clicks from passing through your window's bounds."
+- **3:** "Like 2, but with resizing; X-Plane will draw no decoration for your window, but it will stop clicks from passing through your window's bounds, and provide automatic mouse handlers for resizing."
 
 The last parameter configures whether you want to use imgui for the floating window.
+
 The return value is a handle to the window that can be used to configure additional things.
 
 ### D.2 float_wnd_set_title(demo_floating_wnd, "floating window Demo")
@@ -3544,18 +3466,18 @@ This function sets the positioning mode of the created window.
 
 The first parameter must be a handle to a window previously created with float_wnd_create.
 
-The second parameter sets the policy for how X-Plane will position whe created window.
+The second parameter sets the policy for how X-Plane will position the created window. Here are the available values for the policy:
 
-	Here are the aviable values for the policy.
+| Constant | Value |
+| :--- | :--- |
+| `xplm_WindowPositionFree` | `0` |
+| `xplm_WindowCenterOnMonitor` | `1` |
+| `xplm_WindowFullScreenOnMonitor` | `2` |
+| `xplm_WindowFullScreenOnAllMonitors` | `3` |
+| `xplm_WindowPopOut` | `4` |
+| `xplm_WindowVR` | `5` |
 
-	xplm_WindowPositionFree 	0
-	xplm_WindowCenterOnMonitor 	1
-	xplm_WindowFullScreenOnMonitor 	2
-	xplm_WindowFullScreenOnAllMonitors 	3
-	xplm_WindowPopOut 	4
-	xplm_WindowVR 	5
-
-The thrid parameter is the monitor index.
+The third parameter is the monitor index.
 
 ### D.18 function float_wnd_set_gravity(fwl_wnd, gLeft, gTop, gRight, gBottom)
 A window's "gravity" controls how the window shifts as the whole X-Plane window resizes. A gravity of 1 means the window maintains its positioning relative to the right or top edges, 0 the left/bottom, and 0.5 keeps it centered.
@@ -3706,11 +3628,13 @@ Note that this function's monitor indices match those provided by XPLMGetAllMoni
 
 This function returns the following values in a lua multi-dimensional table (an element for each monitor):
 
-    int        MonitorIndex;
-    int        inLeft;
-    int        inTop;
-    int        inRight;
-    int        inBottom;
+```c
+int MonitorIndex;
+int inLeft;
+int inTop;
+int inRight;
+int inBottom;
+```
 
 To access the values in FWL, use the following format: tOS[x].yyyy, where x = monitor number, and yyyy is table member.
 
@@ -3725,11 +3649,13 @@ Note that this function's monitor indices match those provided by XPLMGetAllMoni
 
 This function returns the following values in a lua multi-dimensional table (an element for each monitor):
 
-    int        MonitorIndex;
-    int        inLeft;
-    int        inTop;
-    int        inRight;
-    int        inBottom;
+```c
+int MonitorIndex;
+int inLeft;
+int inTop;
+int inRight;
+int inBottom;
+```
 
 To access the values in FWL, use the following format: tOS[x].yyyy, where x = monitor number, and yyyy is table member.
 
