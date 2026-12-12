@@ -1011,14 +1011,31 @@ While raw ImGui gives you everything you need to build a window from scratch, do
 | **3. Plain Floating Window / Legacy 2D OpenGL** | `float_wnd_create(..., false)`, `do_every_draw()`, `glBegin_*`, `graphics.lua`, `HUD.lua`, `jjjLib1.lua` | Maintaining classic 2D screen overlays and older scripts (**Appendices A-D**). Retained for backwards compatibility -- not recommended for new interactive UIs. |
 
 ### 4.1 LuiGee Managed Windows and Extended Widgets
-With `create_luigee_window(...)`, a single declarative Lua call gives you a managed window (in full `"panel"` or compact `"widget"` chrome) with built-in Zoom, 5 color themes, Glass/Saturation backdrops, VR support, `[Fit]`/Undo, automatic `<id>_prefs.ini` persistence, custom script prefs, automatic command and macro registration, Markdown rendering, rotary knobs, toggle switches, timed tooltips, and turnkey in-sim document viewers (`imgui.DocWindow`):
+**LuiGee** (a play on *Lua* + *ImGee*, FlyWithLua's underlying C++ ImGui toolkit) turns creating a polished X-Plane window from hundreds of lines of boilerplate into a single declarative Lua call: `create_luigee_window(...)`.
+
+Before looking at code, here is what every managed LuiGee window gives both you and your users out of the box -- all configurable, and all with sensible defaults:
+
+- **Draggable, resizable, Pop-Out, and VR-ready by default:** Every window has a monospace top title bar that you can drag anywhere on screen, with built-in `[X]` close and `[Pop-Out / Pop-In]` buttons. Windows are **resizable by default** (`resizable = true`); setting `resizable = false` locks a fixed layout size while still allowing zoom to scale the window proportionally. Moving a window between 2D, a popped-out OS window, and VR preserves its zoom scale automatically.
+- **Two window chrome styles (`"panel"` and `"widget"`):** "Chrome" is the built-in frame and control bar around your content.
+  - **`"panel"` (default):** A full Row-1 drag bar plus a fixed-`1.0x` Row-2 control strip containing zoom, `[Fit]`, theme, Glass/Opacity/Saturation, and dynamic-cursor controls. If the user narrows the window, Row 2 automatically collapses into a compact `[gear]` popover so your content stays usable.
+  - **`"widget"`:** A tight, compact single-bar layout with the appearance controls tucked inside a top-left `[gear]` popover and zero Row-2 toolbar overhead -- ideal for small instruments, mixers, and checklist strips.
+- **Built-in zoom with proportional window scaling:** Users can scale text and controls (default range `75%`-`200%`, configurable) by clicking `-` or `+`, dragging or clicking directly on the zoom slider, rolling the mouse wheel over the slider (or using a thumbstick in VR), or clicking the reset button to toggle back to `100%` (with 1-click undo). By default (`scale_on_zoom = true`), the outer window resizes proportionally as zoom changes to preserve your intended layout; if the user manually resizes the window, the `[Fit]` button snaps it cleanly back to the scaled baseline (also with 1-click undo).
+- **Glass mode, Opacity, Saturation, and Themes:** **Glass** mode (enabled by default in-sim) gives your window a translucent HUD-style backdrop over X-Plane's 3D view with an **Opacity** slider (`10%`-`100%`). Turning Glass off (or popping the window out to an OS window) switches to a solid opaque backdrop with a **Saturation** slider (labeled **Tint** inside the compact `[gear]` popover) to dial theme color intensity from neutral gray to full palette tint. Users can switch live among **5 built-in themes**: `Charcoal` *(default)*, `Rusty`, `Dark`, `Classic`, and `Paper Light`.
+- **Automatic preference persistence, commands, and macros:** Every window automatically saves and restores its geometry, zoom, theme, glass/opacity/saturation, cursor setting, and your script's own custom settings (`wnd:get_pref` / `wnd:set_pref`) in `Output/preferences/FlyWithLua/<id>_prefs.ini`. Passing `command` and `macro` fields in the options table wires up a keyboard/joystick toggle command and a FlyWithLua Macros menu entry automatically.
+- **Extended widgets, active cursors, and Markdown:** Inside your window, LuiGee also adds Markdown rendering (`imgui.MD`), hover-delayed `imgui.TimedTooltip` cards, animated toggle switches, rotary knobs, mouse-wheel sliders/combos with 1-click reset/undo, dynamic mouse cursor affordances (`Hand`, `ResizeEW`, `ResizeNS`), and 3-line in-sim manual viewers (`imgui.DocWindow`).
+
+![LuiGee Themes & Tactile Widgets: Charcoal (default) vs. Rusty palettes showing animated toggles, rotary knobs, and resettable sliders](<../images/imgee/fig_themes_comparison.png =470 center>)
+
+Because all of the above comes with defaults (`chrome = "panel"`, `resizable = true`, `theme = "Charcoal"`, `glass = true`, `opacity = 0.95`, `scale_on_zoom = true`, `persist = true`), a minimal working window only needs a few lines of Lua:
 
 ```lua
 local my_wnd = create_luigee_window({
-    id       = "my_cockpit_tool",
-    title    = "My Cockpit Tool",
-    width    = 460,
-    height   = 300,
+    id       = "my_tool",         -- saves prefs to my_tool_prefs.ini
+    title    = "My Tool",         -- shown in the drag bar and OS title bar
+    width    = 460,               -- baseline 1.0x width in boxels
+    height   = 300,               -- baseline 1.0x height in boxels
+    -- Defaults used here: chrome = "panel", resizable = true,
+    -- theme = "Charcoal", glass = true, scale_on_zoom = true, persist = true
     on_build = function(wnd)
         imgui.TextUnformatted("Hello from a managed LuiGee window!")
         if imgui.Button("Toggle Landing Lights") then
@@ -1028,7 +1045,7 @@ local my_wnd = create_luigee_window({
 })
 ```
 
-All LuiGee windowing, Markdown, tooltip, and widget APIs are documented in [Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) and can be browsed live inside X-Plane via `Plugins > FlyWithLua > LuiGee UX Guide`.
+For the full options table, handle methods (`wnd:show()`, `wnd:get_pref()`, etc.), `"widget"` examples, and every extended widget, see [Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) or browse it live inside X-Plane via `Plugins > FlyWithLua > LuiGee UX Guide`.
 
 ### 4.2 Fonts and the Named Font Registry (`imgui.PushFont` / `imgui.PopFont`)
 Starting with version 2.8.18 NG+, FlyWithLua ships bundled scalable TrueType fonts (`Roboto-Light`, `Roboto-Regular`, `Roboto-Medium`, `Roboto-Italic`, and `RobotoMono-Regular`), supports drop-in `.ttf`/`.otf` fonts in `Resources/plugins/FlyWithLua/Custom_Fonts/`, and supports live mid-flight font reloading. The recommended way to select fonts inside an ImGui builder callback is the **Named Font Registry**:
