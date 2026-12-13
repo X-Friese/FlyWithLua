@@ -7589,7 +7589,10 @@ static bool IsConsolePrintOptionsTable(lua_State* L, int idx)
             (std::strcmp(k, "log") != 0 &&
              std::strcmp(k, "log_to_file") != 0 &&
              std::strcmp(k, "open") != 0 &&
-             std::strcmp(k, "auto_open") != 0))
+             std::strcmp(k, "auto_open") != 0 &&
+             std::strcmp(k, "auto_open_console") != 0 &&
+             std::strcmp(k, "level") != 0 &&
+             std::strcmp(k, "severity") != 0))
         {
             lua_pop(L, 2);
             return false;
@@ -7605,25 +7608,60 @@ static int LuaConsolePrint(lua_State* L)
     int argc = lua_gettop(L);
     bool alsoLog = false;
     bool autoOpen = false;
+    devcon::ConsolePrintLevel level = devcon::ConsolePrintLevel::ConsoleIO;
 
     if (argc >= 2 && IsConsolePrintOptionsTable(L, argc))
     {
-        auto readOptBool = [&](const char* k1, const char* k2) -> bool {
-            lua_getfield(L, argc, k1);
-            if (!lua_isnil(L, -1))
+        auto readOptBool = [&](const char* k1, const char* k2, const char* k3 = nullptr) -> bool {
+            const char* keys[3] = {k1, k2, k3};
+            for (const char* key : keys)
             {
-                bool v = (lua_toboolean(L, -1) != 0);
+                if (key == nullptr) continue;
+                lua_getfield(L, argc, key);
+                if (!lua_isnil(L, -1))
+                {
+                    bool v = (lua_toboolean(L, -1) != 0);
+                    lua_pop(L, 1);
+                    return v;
+                }
                 lua_pop(L, 1);
-                return v;
             }
-            lua_pop(L, 1);
-            lua_getfield(L, argc, k2);
-            bool v = (!lua_isnil(L, -1) && lua_toboolean(L, -1) != 0);
-            lua_pop(L, 1);
-            return v;
+            return false;
         };
         alsoLog = readOptBool("log", "log_to_file");
-        autoOpen = readOptBool("open", "auto_open");
+        autoOpen = readOptBool("open", "auto_open", "auto_open_console");
+
+        auto readOptStr = [&](const char* k1, const char* k2) -> std::string {
+            const char* keys[2] = {k1, k2};
+            for (const char* key : keys)
+            {
+                lua_getfield(L, argc, key);
+                if (lua_type(L, -1) == LUA_TSTRING)
+                {
+                    std::string v = lua_tostring(L, -1);
+                    lua_pop(L, 1);
+                    return v;
+                }
+                lua_pop(L, 1);
+            }
+            return {};
+        };
+        std::string lvlStr = readOptStr("level", "severity");
+        std::transform(lvlStr.begin(), lvlStr.end(), lvlStr.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (lvlStr == "info")
+        {
+            level = devcon::ConsolePrintLevel::Info;
+        }
+        else if (lvlStr == "warning" || lvlStr == "warn")
+        {
+            level = devcon::ConsolePrintLevel::Warning;
+        }
+        else if (lvlStr == "error" || lvlStr == "err")
+        {
+            level = devcon::ConsolePrintLevel::Error;
+        }
         --argc;
     }
 
@@ -7658,7 +7696,7 @@ static int LuaConsolePrint(lua_State* L)
     }
     lua_pop(L, 1); // pop tostring
 
-    devcon::AppendConsoleIO(out);
+    devcon::AppendConsoleMessage(out, level);
     if (alsoLog)
     {
         std::string dbg = "FlyWithLua Console: " + out + "\n";

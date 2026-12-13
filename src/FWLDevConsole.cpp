@@ -3936,6 +3936,18 @@ void AppendConsoleIO(const std::string& message) {
     AppendMultilineInternal(message, LogSeverity::ReplOutput, false);
 }
 
+void AppendConsoleMessage(const std::string& message, ConsolePrintLevel level) {
+    LogSeverity sev = LogSeverity::ReplOutput;
+    switch (level) {
+        case ConsolePrintLevel::Info:    sev = LogSeverity::Info; break;
+        case ConsolePrintLevel::Warning: sev = LogSeverity::Warning; break;
+        case ConsolePrintLevel::Error:   sev = LogSeverity::Error; break;
+        case ConsolePrintLevel::ConsoleIO:
+        default:                         sev = LogSeverity::ReplOutput; break;
+    }
+    AppendMultilineInternal(message, sev, false);
+}
+
 void OpenWindow() {
     if (!ImgWindow::sFontAtlas) {
         std::lock_guard<std::mutex> lock(gLogMutex);

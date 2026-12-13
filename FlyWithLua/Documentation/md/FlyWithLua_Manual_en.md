@@ -698,14 +698,15 @@ Prints one or more tab-separated values to both the Developer Console and X-Plan
 #### 2.2.36 `console_print( ... [, opts] )` *(v2.9.0+)*
 Prints one or more tab-separated values directly to the FlyWithLua Developer Console's **Console I/O** stream (so it is never hidden by the `Info` filter checkbox and does not spam X-Plane's `Log.txt` unless requested).
 
-You can optionally pass a trailing options table `{ log = true, open = true }` (aliases `log_to_file`, `auto_open`):
-- `log = true` -- Also mirrors the message to X-Plane's `Log.txt`.
-- `open = true` -- Automatically opens (or brings to front) the Developer Console window.
+You can optionally pass a trailing options table `{ log = true, open = true, level = "warning" }` (aliases `log_to_file`, `auto_open` / `auto_open_console`, `severity`):
+- `log = true` -- Also mirrors the message to X-Plane's `Log.txt` (default `false`).
+- `open = true` -- Automatically opens (or brings to front) the Developer Console window (default `false`).
+- `level` -- Console severity tag: `"console"` (default, Console I/O), `"info"`, `"warning"` (or `"warn"`), or `"error"` (or `"err"`).
 
 ```lua
 console_print("Button 320 pressed")
 console_print("Status:", "OK", { open = true })
-console_print("Saved config", { log = true, open = true })
+console_print("Low fuel warning!", { level = "warning", log = true, open = true })
 ```
 
 #### 2.2.37 `open_console_window()` / `close_console_window()` / `is_console_window_open()` *(v2.9.0+)*
