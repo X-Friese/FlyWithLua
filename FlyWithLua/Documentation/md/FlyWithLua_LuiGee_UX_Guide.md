@@ -872,7 +872,9 @@ Switch curated ImGee cockpit color themes per window context, or launch external
 - `imgui.StyleColorsDark()`, `imgui.StyleColorsLight()`, `imgui.StyleColorsClassic()` -- Standard ImGui palettes.
 - `ok = imgui.OpenURL(url_or_path)` and `ok = imgui.OpenDocument(local_path)` -- Opens web URLs or simulator-relative PDF/text documents in the user's native viewer.
 
-![Curated Color Themes: Charcoal studio slate default and Rusty warm bronze side-by-side](<../images/imgee/fig_themes_comparison.png =780 center>)
+![All 5 Built-In ImGee / LuiGee Color Themes: Charcoal (default), Rusty, Dark, Classic, and Paper Light](<../images/imgee/fig_theme_swatches_grid.png =540 center>)
+
+![Curated Color Themes in Action: Charcoal studio slate default and Rusty warm bronze side-by-side](<../images/imgee/fig_themes_comparison.png =780 center>)
 
 ### 9. Two-Layer Zoomable Viewport (`imgui.BeginZoomedViewport` / `ZoomViewportControls`)
 Renders unscaled `1.0x` header, toolbar, and footer chrome alongside a scrollable `Nx`-zoomed (`50% .. 250%`) inner child region with toolbar stepper buttons and 1-click A/B toggle:
@@ -1001,6 +1003,16 @@ Also aliased as `luigee_wnd_create`, `imgui.CreateWindow`, and `imgui.create_win
 - **`"panel"` (default, 560x420):** Full Row-1 monospace drag bar (`[X]`, Title, `[Pop-Out/Pop-In]`) plus a fixed-`1.0x` Row-2 control strip (`Zoom`, `[Fit]`, `Theme`, `Glass` with split `Opacity` / `Saturation`, and dynamic cursor toggle). Automatically collapses appearance controls into a compact `[gear]` popover (with ~16 px hysteresis) whenever the user narrows the window.
 - **`"widget"` (compact, 320x260):** Tight floating-instrument chrome with a Row-1 monospace drag bar and a top-left `[gear]` appearance popover (`Zoom`, `Theme`, `Glass`, `Opacity` / `Tint`, cursors), leaving zero Row-2 toolbar overhead. Ideal for rotary audio mixers, checklist strips, and mini HUDs.
 
+![Full "panel" window chrome (Charcoal default): drag bar, inline control strip, and framed content area](<../images/imgee/fig_chrome_panel.png =520 center>)
+
+![Compact "widget" window chrome with gear configurator popover open (Zoom, Fit, Theme, Glass, Tint, Dynamic Cursors)](<../images/imgee/fig_chrome_widget_open.png =260 center>)
+
+![Glass ON (75% Opacity) vs. Opaque (60% Saturation tint) across Charcoal and Paper Light themes](<../images/imgee/fig_chrome_glass_vs_opaque.png =520 center>)
+
+![Popped-out OS window mode: Glass automatically disabled with reassuring tooltip, slider switched to Saturation, and Pop-In icon shown](<../images/imgee/fig_chrome_popped_out.png =520 center>)
+
+![Zoom scaling: 100% default vs. 135% scaled body content while header chrome remains fixed at 1.0x](<../images/imgee/fig_chrome_zoom_and_fit.png =520 center>)
+
 #### Options Table Reference
 
 | Option | Alias(es) | Default | Description |
@@ -1054,8 +1066,10 @@ Existing scripts using `float_wnd_create(...)` can also opt into modern Glass HU
 
 ---
 
-### 2. VR Cockpit Ergonomics (Automatic in `ImgWindow v2.6.0` & `ImGee v1.6.0`)
+### 2. VR Cockpit Ergonomics (Automatic in `ImgWindow v2.7.0` & `ImGee v1.7.0`)
 LuiGee windows, `DocWindow`, `CockpitNotes`, the built-in **Developer Console** (compact **Bar 1-Row** chrome), and the **Macros Browser** (**Bar Title** chrome) work out of the box in X-Plane 12 VR with zero extra Lua code:
+
+![VR mode chrome: close button and monospace title preserved in the headset while Pop-Out is automatically hidden](<../images/imgee/fig_chrome_vr_mode.png =380 center>)
 
 - **Automatic VR Laser Wand vs. 3D VR Mouse Detection:** `ImgWindow` checks X-Plane's `sim/graphics/VR/using_3d_mouse` dataref automatically. When aiming with **VR laser wands**, FlyWithLua applies:
   - **Smooth Continuous Gliding (`0.06s` cadence x `2%` step):** Holding a VR thumbstick on sliders, opacity bars, or rotary knobs glides smoothly end-to-end in ~3 seconds (~16.7 ticks/sec) without choppy stepping.
