@@ -12,9 +12,11 @@ function button_sniffer_start()
 end
 
 function button_sniffer_stop()
-    button_sniffer_active = false
-    if console_print then
-        console_print("Joystick button sniffer stopped.")
+    if button_sniffer_active then
+        button_sniffer_active = false
+        if console_print then
+            console_print("Joystick button sniffer stopped.")
+        end
     end
 end
 

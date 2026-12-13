@@ -12,9 +12,11 @@ function keystroke_sniffer_start()
 end
 
 function keystroke_sniffer_stop()
-    keystroke_sniffer_active = false
-    if console_print then
-        console_print("Keystroke sniffer stopped.")
+    if keystroke_sniffer_active then
+        keystroke_sniffer_active = false
+        if console_print then
+            console_print("Keystroke sniffer stopped.")
+        end
     end
 end
 
