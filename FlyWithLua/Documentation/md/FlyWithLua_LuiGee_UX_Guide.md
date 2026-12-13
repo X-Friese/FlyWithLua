@@ -1003,7 +1003,7 @@ Also aliased as `luigee_wnd_create`, `imgui.CreateWindow`, and `imgui.create_win
 - **`"panel"` (default, 560x420):** Full Row-1 monospace drag bar (`[X]`, Title, `[Pop-Out/Pop-In]`) plus a fixed-`1.0x` Row-2 control strip (`Zoom`, `[Fit]`, `Theme`, `Glass` with split `Opacity` / `Saturation`, and dynamic cursor toggle). Automatically collapses appearance controls into a compact `[gear]` popover (with ~16 px hysteresis) whenever the user narrows the window.
 - **`"widget"` (compact, 320x260):** Tight floating-instrument chrome with a Row-1 monospace drag bar and a top-left `[gear]` appearance popover (`Zoom`, `Theme`, `Glass`, `Opacity` / `Tint`, cursors), leaving zero Row-2 toolbar overhead. Ideal for rotary audio mixers, checklist strips, and mini HUDs.
 
-![Full "panel" window chrome (Charcoal default): drag bar, inline control strip, and framed content area](<../images/imgee/fig_chrome_panel.png =520 center>)
+![Full "panel" window chrome (shown in Rusty; defaults to Charcoal): drag bar, inline control strip with right-aligned appearance controls, and inset content frame](<../images/imgee/themes/rusty/fig_chrome_panel.png =520 center>)
 
 ![Compact "widget" window chrome with gear configurator popover open (Zoom, Fit, Theme, Glass, Tint, Dynamic Cursors)](<../images/imgee/fig_chrome_widget_open.png =260 center>)
 

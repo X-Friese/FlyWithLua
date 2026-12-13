@@ -1013,7 +1013,7 @@ While raw ImGui gives you everything you need to build a window from scratch, do
 ### 4.1 LuiGee Managed Windows and Extended Widgets
 **LuiGee** (a play on *Lua* + *ImGee*, FlyWithLua's underlying C++ ImGui toolkit) turns creating a polished X-Plane window from hundreds of lines of boilerplate into a single declarative Lua call: `create_luigee_window(...)`.
 
-![Default LuiGee "panel" window chrome: top drag bar with close and pop-out buttons, inline zoom / Fit / theme / Glass / cursor controls, and framed content area](<../images/imgee/fig_chrome_panel.png =470 center>)
+![LuiGee "panel" window chrome (shown in the Rusty theme; defaults to Charcoal): top drag bar with close and pop-out buttons, inline zoom / Fit / theme / Glass / cursor controls, and inset content frame](<../images/imgee/themes/rusty/fig_chrome_panel.png =470 center>)
 
 Before looking at code, here is what every managed LuiGee window gives both you and your users out of the box -- all configurable, and all with sensible defaults:
 
