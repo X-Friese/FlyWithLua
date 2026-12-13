@@ -984,6 +984,8 @@ FlyWithLua ships Lua libraries across two folders:
 
 <!-- pagebreak -->
 
+![A modern FlyWithLua / LuiGee window in action: zoomable rich Markdown, vector icons, callouts, floated figures, Glass backdrop, and theme controls](<../images/imgee/fig_doc_viewer.png =460 center>)
+
 ## 4. ImGui & LuiGee Windows
 
 FlyWithLua lets you build interactive user interfaces directly inside X-Plane -- but to make sense of the APIs available today, it helps to understand a bit of history.
