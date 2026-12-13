@@ -7547,6 +7547,130 @@ static int LuaDevConLegacyEnterCodeNotice(lua_State* /*L*/)
     return 0;
 }
 
+static int LuaOpenConsoleWindow(lua_State* /*L*/)
+{
+    devcon::OpenWindow();
+    return 0;
+}
+
+static int LuaCloseConsoleWindow(lua_State* /*L*/)
+{
+    devcon::CloseWindow();
+    return 0;
+}
+
+static int LuaIsConsoleWindowOpen(lua_State* L)
+{
+    lua_pushboolean(L, devcon::IsWindowOpen() ? 1 : 0);
+    return 1;
+}
+
+static bool IsConsolePrintOptionsTable(lua_State* L, int idx)
+{
+    if (!lua_istable(L, idx))
+    {
+        return false;
+    }
+    if (idx < 0)
+    {
+        idx = lua_gettop(L) + 1 + idx;
+    }
+    bool hasAny = false;
+    lua_pushnil(L);
+    while (lua_next(L, idx) != 0)
+    {
+        if (lua_type(L, -2) != LUA_TSTRING)
+        {
+            lua_pop(L, 2);
+            return false;
+        }
+        const char* k = lua_tostring(L, -2);
+        if (k == nullptr ||
+            (std::strcmp(k, "log") != 0 &&
+             std::strcmp(k, "log_to_file") != 0 &&
+             std::strcmp(k, "open") != 0 &&
+             std::strcmp(k, "auto_open") != 0))
+        {
+            lua_pop(L, 2);
+            return false;
+        }
+        hasAny = true;
+        lua_pop(L, 1);
+    }
+    return hasAny;
+}
+
+static int LuaConsolePrint(lua_State* L)
+{
+    int argc = lua_gettop(L);
+    bool alsoLog = false;
+    bool autoOpen = false;
+
+    if (argc >= 2 && IsConsolePrintOptionsTable(L, argc))
+    {
+        auto readOptBool = [&](const char* k1, const char* k2) -> bool {
+            lua_getfield(L, argc, k1);
+            if (!lua_isnil(L, -1))
+            {
+                bool v = (lua_toboolean(L, -1) != 0);
+                lua_pop(L, 1);
+                return v;
+            }
+            lua_pop(L, 1);
+            lua_getfield(L, argc, k2);
+            bool v = (!lua_isnil(L, -1) && lua_toboolean(L, -1) != 0);
+            lua_pop(L, 1);
+            return v;
+        };
+        alsoLog = readOptBool("log", "log_to_file");
+        autoOpen = readOptBool("open", "auto_open");
+        --argc;
+    }
+
+    std::string out;
+    lua_getglobal(L, "tostring");
+    const bool hasToString = lua_isfunction(L, -1);
+    for (int i = 1; i <= argc; ++i)
+    {
+        if (i > 1)
+        {
+            out.push_back('\t');
+        }
+        if (hasToString)
+        {
+            lua_pushvalue(L, -1);
+            lua_pushvalue(L, i);
+            if (lua_pcall(L, 1, 1, 0) == 0)
+            {
+                size_t len = 0;
+                const char* s = lua_tolstring(L, -1, &len);
+                if (s != nullptr)
+                {
+                    out.append(s, len);
+                }
+            }
+            lua_pop(L, 1);
+        }
+        else if (const char* s = lua_tostring(L, i))
+        {
+            out.append(s);
+        }
+    }
+    lua_pop(L, 1); // pop tostring
+
+    devcon::AppendConsoleIO(out);
+    if (alsoLog)
+    {
+        std::string dbg = "FlyWithLua Console: " + out + "\n";
+        XPLMDebugString(dbg.c_str());
+    }
+    if (autoOpen)
+    {
+        devcon::OpenWindow();
+    }
+    return 0;
+}
+
 void RegisterCoreCFunctionsToLua(lua_State* L)
 {
     // Wrap Lua's built-in dofile() so sub-scripts loaded from Scripts/<Subfolder>/...
@@ -7563,6 +7687,10 @@ void RegisterCoreCFunctionsToLua(lua_State* L)
     }
 
     lua_register(L, "_fwl_legacy_enter_code_notice", LuaDevConLegacyEnterCodeNotice);
+    lua_register(L, "open_console_window", LuaOpenConsoleWindow);
+    lua_register(L, "close_console_window", LuaCloseConsoleWindow);
+    lua_register(L, "is_console_window_open", LuaIsConsoleWindowOpen);
+    lua_register(L, "console_print", LuaConsolePrint);
     lua_register(L, "logMsg", LualogMsg);
     lua_register(L, "XPLMSpeakString", LuaSpeakString);
     lua_register(L, "DataRef", LuaDataRef);

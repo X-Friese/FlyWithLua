@@ -620,13 +620,18 @@ std::string CollapseNewlinesToSpaces(const std::string& s) {
     std::string out;
     out.reserve(s.size());
     bool prevSpace = false;
+    bool skipIndent = false;
     for (char c : s) {
         if (c == '\n' || c == '\r') {
             if (!prevSpace) {
                 out.push_back(' ');
                 prevSpace = true;
             }
+            skipIndent = true;
+        } else if (skipIndent && (c == ' ' || c == '\t')) {
+            continue;
         } else {
+            skipIndent = false;
             out.push_back(c);
             prevSpace = (c == ' ');
         }
@@ -2255,7 +2260,11 @@ protected:
                         ImGui::SetClipboardText(cleanCmd.c_str());
                         mCopiedToastTimer = 1.5f;
                         // Also recall straight into the lua> prompt (great on Wayland/VR without clipboard!)
-                        const std::string recallText = mMultilineRepl ? cleanCmd : CollapseNewlinesToSpaces(cleanCmd);
+                        if (!mMultilineRepl && cleanCmd.find('\n') != std::string::npos) {
+                            mMultilineRepl = true;
+                        }
+                        std::string recallText = mMultilineRepl ? cleanCmd : CollapseNewlinesToSpaces(cleanCmd);
+                        recallText.erase(std::remove(recallText.begin(), recallText.end(), '\r'), recallText.end());
                         std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", recallText.c_str());
                         mHistoryPos = -1;
                         mHistoryPopupOpen = false;
@@ -2619,6 +2628,29 @@ protected:
         }
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.60f, 0.66f, 0.76f, 0.85f));
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.14f, 0.17f, 0.22f, 0.94f));
+        if (!mMultilineRepl && mReplBuf[0] == '\0' && mReplItemId != 0 && ImGui::GetActiveID() == mReplItemId) {
+            const ImGuiIO& io = ImGui::GetIO();
+            if ((io.KeyCtrl || io.KeySuper) && ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+                if (const char* clip = ImGui::GetClipboardText()) {
+                    if (std::strchr(clip, '\n') != nullptr) {
+                        std::string pasted(clip);
+                        pasted.erase(std::remove(pasted.begin(), pasted.end(), '\r'), pasted.end());
+                        std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", pasted.c_str());
+                        mMultilineRepl = true;
+                        mAcLastText = mReplBuf;
+                        mAcLastCursor = static_cast<int>(std::strlen(mReplBuf));
+                        mHistoryPos = -1;
+                        mHistoryPopupOpen = false;
+                        CloseAutocomplete(true);
+                        ImGui::ClearActiveID();
+                        if (!inVR) {
+                            mRefocusRepl = true;
+                            mPendingCursorMove = 2;
+                        }
+                    }
+                }
+            }
+        }
         if (mRefocusRepl) {
             if (!inVR) {
                 ImGui::SetKeyboardFocusHere();
@@ -2974,6 +3006,13 @@ protected:
         auto drawMultiAndHelpRow = [&]() {
             if (ImGui::ToggleButton("Multi##ToggleMulti", &mMultilineRepl)) {
                 flywithlua::scu::UpdatePrefInIniFile("DevConMultiline", mMultilineRepl ? "1" : "0");
+                if (mMultilineRepl && mHistoryPos >= 0 && mHistoryPos < static_cast<int>(mHistory.size())) {
+                    std::string raw = mHistory[static_cast<size_t>(mHistoryPos)];
+                    raw.erase(std::remove(raw.begin(), raw.end(), '\r'), raw.end());
+                    std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", raw.c_str());
+                    mAcLastText = mReplBuf;
+                    mAcLastCursor = 0;
+                }
                 if (!inVR) {
                     mRefocusRepl = true;
                 }
@@ -3615,6 +3654,9 @@ private:
                 }
             } else {
                 mHistoryPos = clickedIdx;
+                if (!mMultilineRepl && raw.find('\n') != std::string::npos) {
+                    mMultilineRepl = true;
+                }
                 std::string text = mMultilineRepl ? raw : CollapseNewlinesToSpaces(raw);
                 text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
                 std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", text.c_str());
@@ -3890,8 +3932,14 @@ void OnPluginEnable() {
     SyncMenuCheckmark();
 }
 
+void AppendConsoleIO(const std::string& message) {
+    AppendMultilineInternal(message, LogSeverity::ReplOutput, false);
+}
+
 void OpenWindow() {
     if (!ImgWindow::sFontAtlas) {
+        std::lock_guard<std::mutex> lock(gLogMutex);
+        gPendingAutoOpen = true;
         return;
     }
     RefreshQuarantinedFiles(true);

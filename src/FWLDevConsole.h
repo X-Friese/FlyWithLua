@@ -10,6 +10,10 @@ namespace devcon {
 // diagnostic, error, warning, and info messages into the in-memory ring buffer.
 void AppendLog(const std::string& message);
 
+// Thread-safe append directly into the Developer Console's Console I/O stream
+// (never hidden by the Info filter and never automatically written to Log.txt).
+void AppendConsoleIO(const std::string& message);
+
 // Inserts a full-width visual divider banner in the Developer Console log
 // viewport (visible regardless of Info/Warning/Error filter checkboxes, and
 // without polluting Log.txt) whenever Lua scripts are reloaded.

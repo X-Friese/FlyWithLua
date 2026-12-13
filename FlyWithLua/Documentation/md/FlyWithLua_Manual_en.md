@@ -623,6 +623,9 @@ Use the set function to fill DataRefs during startup (typically config files) or
 
 Does the same as the `set()` function, but to be used for array DataRefs.
 
+> [!WARNING]
+> **Active Joystick Profile Override (Sections 2.2.24-2.2.27):** `set_button_assignment()`, `set_axis_assignment()`, `clear_all_axis_assignments()`, and `clear_all_button_assignments()` programmatically overwrite X-Plane's active Joystick Profile in memory. Never call them from scripts you intend to share with other users -- for per-aircraft hardware setups, most pilots should use X-Plane's built-in Joystick Profiles instead.
+
 #### 2.2.24 `set_button_assignment( button number, "simulator function")`
 1. *button number* = Number of the button (starting with 0).
 2. *simulator function* = Name of the function you want to assign. You can copy&paste the name from X-Plane's advanced button setting menu. Must be a string, don't forget the brackets.
@@ -689,32 +692,46 @@ Write a string into the `Log.txt` file in X-Plane's main directory and the FlyWi
 
 Speaks the string if text-to-speak is enabled. This function will return immediately, the string will be spoken asynchronously. If you fire up multiple strings at once, you will get a confusing mix. So take care of timing. The text will be in the dev console, Log.txt file and it the ATC window if it is open.
 
-#### 2.2.35 `print( "string" )`
-1. *string* = What you want to print.
+#### 2.2.35 `print( ... )`
+Prints one or more tab-separated values to both the Developer Console and X-Plane's `Log.txt` file.
 
-Prints the string in the dev console and the Log.txt file.
+#### 2.2.36 `console_print( ... [, opts] )` *(v2.9.0+)*
+Prints one or more tab-separated values directly to the FlyWithLua Developer Console's **Console I/O** stream (so it is never hidden by the `Info` filter checkbox and does not spam X-Plane's `Log.txt` unless requested).
 
-#### 2.2.36 `do_sometimes( "Lua code string" )`
+You can optionally pass a trailing options table `{ log = true, open = true }` (aliases `log_to_file`, `auto_open`):
+- `log = true` -- Also mirrors the message to X-Plane's `Log.txt`.
+- `open = true` -- Automatically opens (or brings to front) the Developer Console window.
+
+```lua
+console_print("Button 320 pressed")
+console_print("Status:", "OK", { open = true })
+console_print("Saved config", { log = true, open = true })
+```
+
+#### 2.2.37 `open_console_window()` / `close_console_window()` / `is_console_window_open()` *(v2.9.0+)*
+Programmatically opens (or brings to front), closes, or queries the visibility of the native FlyWithLua **Developer Console** window, obeying all of the user's saved window preferences (theme, zoom, glass/opacity, and 2D/VR placement). Built-in diagnostic tools such as `Show joystick button numbers` and `Show keystroke numbers` use `open_console_window()` and `console_print()` so their output works cleanly in both 2D and VR.
+
+#### 2.2.38 `do_sometimes( "Lua code string" )`
 1. *Lua code string* = A string containing Lua code you want to be calculated every 10 sec.
 
 Calculates a string of Lua code from time to time.
 
-#### 2.2.37 `do_often( "Lua code string" )`
+#### 2.2.39 `do_often( "Lua code string" )`
 1. *Lua code string* = A string containing Lua code you want to be calculated every sec.
 
 Calculates a string of Lua code very often.
 
-#### 2.2.38 `do_every_frame( "Lua code string" )`
+#### 2.2.40 `do_every_frame( "Lua code string" )`
 1. *Lua code string* = A string containing Lua code you want to be calculated every single frame.
 
 Calculates a string of Lua code every single frame. Can slow down the simulator at a glance. Use this function carefully!
 
-#### 2.2.39 `do_every_frame_before( "Lua code string" )`
+#### 2.2.41 `do_every_frame_before( "Lua code string" )`
 1. *Lua code string* = A string containing Lua code you want to be calculated every single frame before flight loop.
 
 Calculates a string of Lua code every single frame before flight loop. Can slow down the simulator at a glance. Use this function carefully!
 
-#### 2.2.40 `do_every_frame_after( "Lua code string" )`
+#### 2.2.42 `do_every_frame_after( "Lua code string" )`
 1. *Lua code string* = A string containing Lua code you want to be calculated every single frame after flight loop.
 
 Calculates a string of Lua code every single frame after flight loop. Can slow down the simulator at a glance. Use this function carefully!
@@ -722,26 +739,26 @@ Calculates a string of Lua code every single frame after flight loop. Can slow d
 > [!WARNING]
 > **Legacy 2D Drawing, Bubbles & Global Input Functions Moved to Appendix A**<br/>
 > The legacy pre-XP11 2D screen-overlay and global input hooks (`do_every_draw()`, `do_on_keystroke()`, `do_on_mouse_wheel()`, `do_on_mouse_click()`, `draw_string*()`, `measure_string()`, and `*bubble()`) have been moved to **Appendix A** to keep this reference focused on modern APIs. They rely on deprecated OpenGL/GLUT calls or global simulator-wide input sniffing, **do not work in VR or popped-out windows**, and should **not** be used in new scripts.<br/>
-> **Use instead:** Build interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and expose user-bindable actions with **`create_command()`** (Section 2.2.45).
+> **Use instead:** Build interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and expose user-bindable actions with **`create_command()`** (Section 2.2.47).
 
-#### 2.2.41 `do_on_exit( "Lua code string" )`
+#### 2.2.43 `do_on_exit( "Lua code string" )`
 1. *Lua code string* = A string containing Lua code you want to be executed when Lua stops. This will be executed only on normal stops, like changing the airport or aircraft or shutting down X-Plane. The code can/will not be executed on errors.
 
 Use this function to collect code that is executed when Lua stops working because of a script reload. This is not for error handling, but can be useful if you want to store values to disk for the next time you start Lua.
 
-#### 2.2.42 `add_macro( "macro name", "Lua code string" )`
+#### 2.2.44 `add_macro( "macro name", "Lua code string" )`
 1. *macro name* = Name of the macro. This string is used for the menu entry.
 2. *Lua code string* = A string containing Lua code you want to be calculated when the user clicks on the menu entry.
 
 Make a menu entry to calculate a little piece of Lua code on demand.
 
-#### 2.2.43 `add_ATC_macro( "macro name", "Lua code string" )`
+#### 2.2.45 `add_ATC_macro( "macro name", "Lua code string" )`
 1. *macro name* = Name of the macro. This string is used for the menu entry.
 2. *Lua code string* = A string containing Lua code you want to be calculated when the user clicks on the menu entry.
 
 Make a menu entry to calculate a little piece of Lua code on demand. Menu entry will be created inside the ATC menu, instead of the macro menu. Nice to collect some radio settings for recurrent situations like flying home to your base airport. Can save a lot of clicks.
 
-#### 2.2.44 `add_macro( "macro name", "activation code string", "deactivation code string", "default state" )`
+#### 2.2.46 `add_macro( "macro name", "activation code string", "deactivation code string", "default state" )`
 1. *macro name* = Name of the macro. This string is used for the menu entry.
 2. *activation code string* = A string containing Lua code you want to be calculated when the user turns on the menu item.
 3. *deactivation code string* = A string containing Lua code you want to be calculated when the user turns off the menu item.
@@ -749,7 +766,7 @@ Make a menu entry to calculate a little piece of Lua code on demand. Menu entry 
 
 Creating a menu entry with a switch. Only possible for macro menu, not for the ATC menu. See the tutorial above for an example (auto setting the transponder).
 
-#### 2.2.45 `create_command( "command name", "command description", "begin code string", "continue code string", "end code string" )`
+#### 2.2.47 `create_command( "command name", "command description", "begin code string", "continue code string", "end code string" )`
 1. *command name* = Name of the command, as X-Plane wants it to be (slash separated).
 2. *command description* = A string describing your command. Can be found in X-Plane's keyboard and joystick menu.
 3. *begin code string* = A string containing Lua code you want to be calculated when the command begins.
@@ -765,18 +782,18 @@ If you want to distribute a custom command script to other users, prefer local `
 
 There is a demo script "`test command.lua`", showing how to use this powerful feature. And the QNH tool "`automatic set qnh.lua`" will also provide a custom command.
 
-#### 2.2.46 `table = directory_to_table( "path" )`
+#### 2.2.48 `table = directory_to_table( "path" )`
 1. *table* = A variable you want to be filled with a Lua table containing all filenames inside the given directory.
 2. *path* = A string with the path of the directory. The path can be written in Unix style, independent from the OS FlyWithLua is running on.
 
 Will return a simple table containing all filenames in alphabetical order. Only the filenames are returned, without the path.
 
-#### 2.2.47 `place_aircraft_at( "ICAO" )`
+#### 2.2.49 `place_aircraft_at( "ICAO" )`
 1. *ICAO* = A string with the ICAO code of the airport you want to place the user to.
 
 Lua will be stopped for a moment and the plane will be replaced. This can take some time, so please be patient. Please remember that all Lua scripts will be reloaded after this action!
 
-#### 2.2.48 `load_aircraft( "path and full filename" )`
+#### 2.2.50 `load_aircraft( "path and full filename" )`
 1. *path and full filename* = A string with the path of your file. The path can be written in Unix style, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
 
 Lua will be stopped for a moment and the plane will be changed. This can take some time, so please be patient. Please remember that all Lua scripts will be reloaded after this action!
@@ -787,26 +804,26 @@ This is an example:
 load_aircraft("Aircraft/General Aviation/Cessna 172SP/Cessna_172SP.acf")
 ```
 <!-- vspace-ui: 8 -->
-#### 2.2.49 `load_situation( "path and full filename" )`
+#### 2.2.51 `load_situation( "path and full filename" )`
 1. *path and full filename* = A string with the path of your file. The path can be written in Unix style, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
 
 Lua will be stopped for a moment and the situation file will be loaded. This can take some time, so please be patient. Please remember that all Lua scripts will be reloaded after this action!
 
 This does the same as the menu item `File > Load Situation`.
 
-#### 2.2.50 `save_situation( "path and full filename" )`
+#### 2.2.52 `save_situation( "path and full filename" )`
 1. *path and full filename* = A string with the path of your file. The path can be written in Unix style, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
 
 The current situation is written into a file. You will have to use the ending `.sit` for situation files, to make sure that you can load them with X-Plane's menu.
 
 This does the same as the menu item `File > Save Situation`.
 
-#### 2.2.51 `reload_scenery()`
+#### 2.2.53 `reload_scenery()`
 This will reload the scenery silently. But keep in mind that reloading the scenery will freeze the simulation for a moment, depending on the complexity of your scenery and the power of your CPU.
 
 Reloading the scenery with this function call will not reload the scripts.
 
-#### 2.2.52 `crash_the_sim()`
+#### 2.2.54 `crash_the_sim()`
 Believe me, you will never ever want to know what this function does to your simulator.
 
 <!-- pagebreak -->
@@ -1256,6 +1273,8 @@ This the dataref that FlyWithLua creates to mute the FlyWithLua Master channel g
 
 #### 6.17.1 `"FlyWithLua_MasterChannelGroup/Mute"`
 
+<img src="../images/manual/FMOD_Logo.png" align="center" width="200" alt="FMOD Logo" nocaption />
+
 <!-- pagebreak -->
 
 ## 7. OpenAL sound
@@ -1355,8 +1374,6 @@ This functions pause the sound at the given index. This is especially useful, if
 1. *table position* = The index value, where your sound is stored into the sound system table. Index values starts from 0 (Zero).
 
 This functions rewinds the sound at the given index. In other words, the sound will continue at the beginning position, if you restart playing.
-
-![FMOD Logo](../images/manual/FMOD_Logo.png)
 
 <!-- pagebreak -->
 
@@ -2492,65 +2509,20 @@ battery[0] = 1
 
 <!-- pagebreak -->
 
-## 16. FlyWithLua 2.7.x Added New Features
-Starting with version 2.7.0, FlyWithLua now supports creating native plugin windows. There are two ways to use them:
+## 16. Debugging
 
-- **graphics module:** You can use the existing graphics module of FlyWithLua to draw into the windows; see examples included in the `"Scripts (disabled)"` folder that start with `"floating_wnd"`.
-- **imgui:** FlyWithLua now supports creating ImGui GUIs. ImGui is an awesome 3rd party GUI library that makes it really easy to create stunning GUIs. See the examples included in the `"Scripts (disabled)"` folder that start with `"imgui"`.
-
-Why would you want to use these new capabilities instead of using existing GUI libraries written in Lua?
-
-- The windows can be moved and popped out to a native window.
-- The performance is better because the GUI isn't created by Lua (for ImGui windows).
-- ImGui is more powerful than the existing libraries -- for example, you can load an image file (even PNG and JPG) and use it as a background image or button or whatever.
-- Both window types automatically (!) work in VR.
-
-Here are a few teasing images to see what is now possible.
-
-![ImGui Demo Window](../images/manual/imgui_demo.jpg)
-
-![ImGui Plots Example](../images/manual/imgui_plots.jpg)
-
-![Radio Entry Window](../images/manual/Radio_Entry_Window.jpg)
-
-![Log Pilot Head Position](../images/manual/LogPilotHeadPosition.jpg)
-
-The following functions don't work with floating windows in VR anymore, no matter if using imgui or FWL: `do_every_frame`, `do_on_mouse_click`.
-
-Instead of using `do_every_frame`, you can register a drawing function that is called every time X-Plane draws the window. It gets passed the `x` and `y` coordinates of the window's lower left corner as absolute coordinates. This is required because FWL's graphics functions take absolute screen coordinates and you have to make sure that you actually draw into the window. For example, if you pass `(0, 0)` as coordinates to a Lua function that draws a dot, the pixel would always be in the lower left of the screen because they are absolute coordinates. But if the window doesn't cover that part of the screen, the pixel wouldn't be visible in the window. So if you want to put the pixel in the lower left of the window, pass `(x, y)` as coordinates to the Lua functions. If you want a button on top of the window with a padding of 10px from the borders, you would draw a rectangle with the first point at `(x + 10, y + height - 10)`. I attached a sketch to visualize this. `x` and `y` are passed as parameters to your drawing function by FlyWithLua and you must use them to place your pixels inside the window.
-
-And instead of `do_on_mouse_click`, you can register an onclick function with the floating window. That function is only called if the click actually happened inside the window, so it gets passed relative coordinates already. So if the user clicks on the upper left of your button's rectangle, it would get passed `(10, height - 10)`. You would then have to set a flag to remember that the user clicked somewhere so that you can then check this variable the next time the window is drawn.
-
-Using ImGui, you don't need to care about drawing the controls yourself or mapping the clicks back to the controls. In fact, you don't need to register an onclick function at all. ImGui is an immediate GUI, meaning the controls don't have any internal state. You can't ask a checkbox if it is currently checked and you can't set a callback function to a button. They just have no state at all. How does it work then? For ImGui windows, you register a builder function. That function is also called every time the window is drawn. If you want to place a button, you just call `imgui.Button("My Button")`.
-
-When you do that, ImGui does not only draw the button, it also checks if the mouse button was released over this area in the last frame. And if that's the case, the `Button` function returns `true`! It's a little weird to get used to in the beginning, but all ImGui functions actually return boolean values to indicate whether they were just being used. So if you want to react to the button, you just do something like this:
-
-```lua
-if imgui.Button("My Button") then
-    command_once("some x-plane command")
-end
-```
-
-In the next frame, the mouse will not have been released over this button again, so the button doesn't return `true` in the next frame, resulting in your action being called only once as desired. The same goes for other controls like sliders and checkboxes -- they return a boolean to indicate if you need to react to a change.
-
-![FlyWithLua Floating Window](../images/manual/FlyWithLuaFloatingWindow.jpg)
-
-<!-- pagebreak -->
-
-## 17. Debugging
-
-### 17.1 Built-In Developer Console and Macros Browser (v2.9.0+)
+### 16.1 Built-In Developer Console and Macros Browser (v2.9.0+)
 Starting with version 2.9.0, FlyWithLua ships with a native **Developer Console** (`Plugins > FlyWithLua > Developer Console`, command `FlyWithLua/dev_console/toggle`) that replaces both the legacy red windscreen crash text and the 2013 "Enter a line of code" overlay:
 
-- **Live Log & Filtering:** View FlyWithLua info, warnings, errors (with full `script:line` details), and `print()` output in real time with severity toggles, live text search, script-reload dividers, and selectable copy-to-clipboard lines.
-- **Interactive `lua>` Prompt:** Execute Lua expressions directly inside the running VM (command `FlyWithLua/dev_console/open_prompt`), inspect DataRefs or globals, use live as-you-type autocomplete (Lua globals, `table.member`, `:commands`, and XP12 DataRefs inside quotes), step through persistent command history (`Up`/`Down` in 1-line mode; clickable arrow buttons or `Alt+Up`/`Alt+Down` in **Multi** mode; or double-click any `> ...` log line to recall it), or run built-in console meta-commands such as `:reload`.
+- **Live Log & Filtering:** View FlyWithLua info, warnings, errors (with full `script:line` details), `print()` output, and direct `console_print()` output in real time with severity toggles, live text search, script-reload dividers, and selectable copy-to-clipboard lines. Scripts can also open or query the console programmatically with `open_console_window()`, `close_console_window()`, and `is_console_window_open()` (Sections 2.2.36-2.2.37).
+- **Interactive `lua>` Prompt:** Execute Lua expressions directly inside the running VM (command `FlyWithLua/dev_console/open_prompt`), inspect DataRefs or globals, use live as-you-type autocomplete (Lua globals, `table.member`, `obj:method` via metatable `__index`, `:commands`, and XP12 DataRefs inside quotes), step through persistent command history (`Up`/`Down` in 1-line mode; clickable arrow buttons or `Alt+Up`/`Alt+Down` in **Multi** mode; or double-click any `> ...` log line to recall it), or run built-in console meta-commands such as `:reload`.
 - **Quarantine Controls:** Toggle Developer Mode (disable auto-quarantine) and return quarantined scripts with one click directly from the console's Quarantine menu.
 
 Version 2.9.0 also adds a native **Searchable Macros Browser** (command `FlyWithLua/macros/browse`), offering live search, sorting, inline switch-macro toggles (with automatic checked-state synchronization), and automatic overflow pagination for legacy `Macros` and `ATC` menus when many scripts register items.
 
 ---
 
-### 17.2 FlyWithLua_debug.txt and Custom Debug Code
+### 16.2 FlyWithLua_debug.txt and Custom Debug Code
 To domesticate the beast is a hard job sometimes. If you are searching an error inside your code, FlyWithLua also gives you a classic diagnostic dump. Just click the menu entry `Write Debug file`. It writes a file `FlyWithLua_debug.txt` into X-Plane's main directory. You may observe the file with a text editor able to recognize changes.
 
 Inside the file you will find the content of Lua's stack, the list of DataRefs handled by the plugin and the content of the internal tables used by the plugin.
@@ -2591,7 +2563,7 @@ After you solved the problem, simply remove the debug code.
 
 <!-- pagebreak -->
 
-## 18. Integrate foreign libraries
+## 17. Integrate foreign libraries
 FlyWithLua provides a lot of features and functions, but there may be some function missing, and you want to integrate a foreign library filling the hole.
 
 Some libraries are easy to integrate. All you have to do is, to place the related files into the `Modules` folder. If you choose a binary file, it must be compiled with MinGW on Windows or GnuCC on Linux or Macintosh. Windows binaries end with `.dll`, Linux and Macintosh binaries end with `.so` (it is important on Linux, that you copy the files into the `Modules` folder, FlyWithLua will not search in your Linux library path).
@@ -2632,7 +2604,7 @@ The LuaXML library is included into FlyWithLua. If you want to use proteaAudio, 
 
 ---
 
-## 19. Statically linking lib's into FlyWithLua plugin binary.
+## 18. Statically linking lib's into FlyWithLua plugin binary.
 This is from the commit from Alexander Zhirov explaining the benifit of statically linking lib's.
 
 This is the safest way to ensure that the binary module is both compiled and linked against exactly the same version of LuaJIT as used by FlyWithLua.
@@ -2647,28 +2619,28 @@ All those considerations, however, don't impact normal, non-binary Lua modules, 
 
 ---
 
-## 20. LuaXML
+## 19. LuaXML
 There is a example script "test xml library LuaXML.lua" and its helper "test.xml" found in the "Resources/plugins/FlyWithLua/Scripts (disabled)" folder.
 
 [LuaXML - LuaRocks](https://luarocks.org/modules/djerius/luaxml)
 
 ---
 
-## 21. Luasocket
+## 20. Luasocket
 There is a example script "test_luasocket.lua"  found in the "Resources/plugins/FlyWithLua/Scripts (disabled)" folder.
 
 [LuaSocket](https://github.com/diegonehab/luasocket)
 
 ---
 
-## 22. Sol2
+## 21. Sol2
 There is two example scripts "floating_wnd_reference_test.lua" and "imgui_hello_world.lua" found in the "Resources/plugins/FlyWithLua/Scripts (disabled)" folder.
 
 [Sol2 GitHub](https://github.com/ThePhD/sol2)
 
 <!-- pagebreak -->
 
-## 23. Scripts (Quarantine) folder
+## 22. Scripts (Quarantine) folder
 To try to reduce the number of the red "Lua Stopped" posts we are using a new method to find and quarantine bad scripts. When FlyWithLua starts it looks at each script to see if any syntax or dataref issues and if it finds them it will move the script to the "Scripts (Quarantine)" folder.
 
 If it finds at least one it will say "bad fly with lua scripts have been quarantined look in Log dot text file for more information" and put an information line on the top of the screen. It also adds information to the Log.txt file in as much detail as FlyWithLua can find.
@@ -2699,7 +2671,7 @@ Lua will stop and also create a FlyWithLua_Debug.txt file that hopefully you can
 
 ---
 
-## 24. fwl_prefs.ini file
+## 23. fwl_prefs.ini file
 FlyWithLua reads `Resources/plugins/FlyWithLua/fwl_prefs.ini` at startup so users and developers can customize default plugin behavior without editing scripts. Any line starting with a semicolon (`;`) is treated as a comment.
 <!-- vspace-ui: 8 -->
 ```ini
@@ -2748,7 +2720,7 @@ Setting `DeveloperMode = 1` disables automatic movement of failing scripts into 
 
 ---
 
-## 25. 64-bit Architecture
+## 24. 64-bit Architecture
 FlyWithLua NG+ runs exclusively on 64-bit X-Plane 11 and X-Plane 12 (across macOS Universal 2 Apple Silicon/Intel, Linux x86_64, and Windows x64).
 
 - **Standard Script Extension:** Use `.lua` for all new scripts (`.lua64` is still recognized for backwards compatibility with legacy scripts).
@@ -2757,31 +2729,31 @@ FlyWithLua NG+ runs exclusively on 64-bit X-Plane 11 and X-Plane 12 (across macO
 
 <!-- pagebreak -->
 
-## 26. Q&A
+## 25. Q&A
 At the end of this little manual, I will answer to some popular questions.
 
-### 26.1 My script doesn't work. What can I do?
+### 25.1 My script doesn't work. What can I do?
 
-#### 26.1.1 Check the debug info file and Log.txt
+#### 25.1.1 Check the debug info file and Log.txt
 Take a look into the file Log.txt provided by X-Plane. The easy way is clicking on X-Plane's menu item "special -- >show dev console", the more complex way is to use a text editor or a command line tool like tail. Search the end of the file `Log.txt` for error reports generated by FlyWithLua.
 
 If FlyWithLua provides error or warning messages while loading or executing your script, pass the messages through your brain, take your conclusions and edit your script file to eliminate the problem.
 
 If Lua stops working, it will automatically write a debug file in X-Plane's main directory called `FlyWithLua_debug.txt`. This file will also help to understand what's going wrong. If it wasn't generated automatically, force a generation by clicking on "Plugins -- >FlyWithLua -- >Write Debug file".
 
-#### 26.1.2 Check for conflicts to other scripts
+#### 25.1.2 Check for conflicts to other scripts
 If the analysis made above didn't solve your problem, move all other scripts to the disabled folder and restart Lua. If the problem disappears, you might have a conflict to other scripts. Move the other scripts back to the active scripts folder one by one and restart Lua after each file movement.
 
 By this way, you will find out the scripts, who causes the conflict. Compare the code of all scripts causing the error. In most cases you will use a variable with a global scope in more than one script. Rename the variable in one of the scripts or make them local.
 
 Do this only for "normal" variables, not for variables connected to DataRefs. If a DataRef is connected to more than one variable, rename all variables of this DataRef to be unique. FlyWithLua prints a warning message into the `Log.txt` file, if a DataRef is connected to multiple variables.
 
-#### 26.1.3 I really can't solve it!
+#### 25.1.3 I really can't solve it!
 Then ask for assistance. Most X-Plane related forums in the Internet will provide a developer corner.
 
 ---
 
-### 26.2 How to ask the developer of FlyWithLua for help?
+### 25.2 How to ask the developer of FlyWithLua for help?
 If nobody can solve your problem, you may ask me for some help. Write a mail to:
 
 carsten.lynker@gmail.com
@@ -2798,12 +2770,12 @@ A reaction to a mail can take several days (or weeks if I am busy). Keep in mind
 
 ---
 
-### 26.3 Is the debug file privacy safe?
+### 25.3 Is the debug file privacy safe?
 `FlyWithLua_Debug.txt` dumps all simple global Lua variables, your joystick/HID configuration, and relevant lines from `Log.txt`. If any script stores personal credentials, API tokens, or private account details in global Lua variables, remove them manually from `FlyWithLua_Debug.txt` before sharing the file on a forum or with another developer.
 
 ---
 
-### 26.4 Where are the Splines?
+### 25.4 Where are the Splines?
 Splines are a nice feature of Button2DataRef, but FlyWithLua does not provide spline functions. Button2DataRef isn't able to calculate math expressions. So you must use splines. In most cases splines are slower than direct formulas.
 
 If you want to script a relationship defined by data points, take a look on this website:
@@ -2845,12 +2817,12 @@ y = 2*x - x^2
 
 ---
 
-### 26.5 Feature requests
+### 25.5 Feature requests
 If you need a feature FlyWithLua doesn't provide, you can start your own trunk of development, as this is allowed by the license we use *(See section "License" for detailed info.)*. But please first try to ask, if we implement your wish into the official FlyWithLua project. This can help to protect users getting confused by thousands of different flavors of Lua Scripting plugins.
 
 ---
 
-### 26.6 Can I store Lua files inside the aircraft's folder?
+### 25.6 Can I store Lua files inside the aircraft's folder?
 Not by default. You should leave an aircraft as it is, to avoid surprising behavior when you (or X-Plane) update the plane. But if you want to store all your joystick configuration inside the aircraft's folder, write a "loader" script into the script folder and fill it like this:
 <!-- vspace-ui: 8 -->
 ```lua
@@ -2861,7 +2833,7 @@ Then this script will load the other script, but make sure that every plane you 
 
 ---
 
-### 26.7 I want full access to X-Plane's plugin SDK!
+### 25.7 I want full access to X-Plane's plugin SDK!
 The plugin SDK is a complete interface to X-Plane from Delphi, C or C++, but not from Lua. FlyWithLua offers native Lua wrappers for the most common plugin SDK APIs -- including (since v2.9.0) reload-safe `XPLMMenus`, hardened `XPLMDataAccess` byte arrays and `XPLM 400` DataRef inspection, `XPLMPlugin` queries, `XPLMWeather`, `XPLM 410` multi-device FMS flight plans, and `XPLM 440` live modifier keys and Pro license status. For anything beyond the built-in wrappers, you may want direct C access.
 
 The nice side effect of choosing LuaJIT (unified on modern LuaJIT 2.1 across macOS, Linux, and Windows as of v2.9.0) as the Lua engine of FlyWithLua is that you can take advantage of the FFI library. It allows access to every C-function from Lua, and you can declare C-types to be used in Lua code. For documentation of FFI see:
@@ -2896,7 +2868,7 @@ If you want to use the FFI access to the plugin SDK in more than one script, you
 
 ---
 
-### 26.8 Using Lua For Windows
+### 25.8 Using Lua For Windows
 If you don't like the extreme fast LuaJIT engine, and you are using [Lua For Windows](http://code.google.com/p/luaforwindows/) on a Windows system, then you can replace the Lua engine of FlyWithLua. When you change the engine, you will loose the libraries included by LuaJIT (FFI and Bit).
 
 > [!CAUTION]
@@ -2914,10 +2886,10 @@ That's all. Now you are using the Lua interpreter provided by Lua For Windows, n
 
 <!-- pagebreak -->
 
-## 27. Credits
+## 26. Credits
 This plugin was made by Carsten Lynker (main developer, Windows code), [Snagar](http://www.snagar.org/) (early Macintosh and Linux code), William B. Good (Macintosh and Linux code) and Ingo Alm (lector and bughunter).
 
-Starting with Carsten's great plugin the following developers helped create and improve FlyWithLua NG and NG+: Folke Will (initial implementation of floating windows and imgui), Alexander Zhirov (adding Luaxml and Luasocket to binary and adding the use of sol2), IanQ (added more floating windows methods), William R. Good (NG/NG+ maintenance, FMOD support, custom fonts, manual updates, and release management), and Steven L. Goldberg (X-Plane 12 Panel Graphics rendering, `ImgWindow v2`, `ImGee`/`LuiGee`, `DynaXPLM`, native Developer Console and Macros Browser, script subfolders, SkunkCrafts Updater integration, and v2.9.0 modernization).
+Starting with Carsten's great plugin the following developers helped create and improve FlyWithLua NG and NG+: Folke Will (initial implementation of floating windows and imgui), Alexander Zhirov (adding Luaxml and Luasocket to binary and adding the use of sol2), IanQ (added more floating windows methods), William R. Good (NG/NG+ maintenance, FMOD support, custom fonts, manual updates, and release management), Steven L. Goldberg (X-Plane 12 Panel Graphics rendering, `ImgWindow v2`, `ImGee`/`LuiGee`, `DynaXPLM`, native Developer Console and Macros Browser, script subfolders, SkunkCrafts Updater integration, and v2.9.0 modernization), and BK (`@RandomUser`) (Linux testing, XPLM 4xx API verification, and v2.9.0 feedback).
 
 FlyWithLua uses source code from [HIDAPI](http://www.signal11.us/oss/hidapi/), created by Alan Ott, Signal 11 Software; from [The LuaJIT Project](http://luajit.org/), created by Mike Pall; and code snippets from Kein-Hong Man's [luahidapi](https://sites.google.com/site/rubblepiles/hardware-stuff).
 
@@ -2933,7 +2905,7 @@ Happy landings!
 
 ---
 
-## 28. License
+## 27. License
 Copyright (c) 2012 Carsten Lynker
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -2948,7 +2920,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 > [!CAUTION]
 > **Legacy Pre-XP11 APIs -- Do Not Use in New Scripts**<br/>
 > Everything in this appendix uses raw 2D OpenGL/GLUT screen-overlay drawing or global simulator-wide keyboard/mouse interception. None of these functions work in VR or popped-out OS windows, they cannot be moved, resized, or zoomed, they can interfere with X-Plane and other plugins, and they carry no guarantee of long-term platform support.<br/>
-> **Use instead:** Build interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and bind user keys or controller buttons with **`create_command()`** (Section 2.2.45). This appendix is kept solely for reading and maintaining older scripts.
+> **Use instead:** Build interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and bind user keys or controller buttons with **`create_command()`** (Section 2.2.47). This appendix is kept solely for reading and maintaining older scripts.
 
 ### A.1 Legacy 2D Draw & Global Input Hooks
 
@@ -2960,7 +2932,7 @@ Calculates a string of Lua code every single draw. Only inside this legacy drawi
 #### A.1.2 `do_on_keystroke( "Lua code string" )`
 1. *Lua code string* = A string containing Lua code you want to be calculated every time the user presses or releases a key.
 
-Intercepts raw keystroke events globally across the simulator. Prefer `create_command()` (Section 2.2.45) for new scripts. Lua provides these special variables (the last one is writable):
+Intercepts raw keystroke events globally across the simulator. Prefer `create_command()` (Section 2.2.47) for new scripts. Lua provides these special variables (the last one is writable):
 
 1. *VKEY* = An integer value representing the key pressed (not the ASCII value).
 2. *CKEY* = The key as a single-character string.
