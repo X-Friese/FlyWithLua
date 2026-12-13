@@ -4557,15 +4557,24 @@ static int LuaGetImGeeDemoZoom(lua_State* L) {
 #endif // IMGEE_DEMO_H
 
 // --- Live Hardware Modifier Key Query (ImgWindow::GetModifierKeys / XP 12.4.4+) ---
-// Returns: flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+// imgui.GetModifierKeys([fall_back]) -> flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+// Default fall_back = true (native XPLM 440 on XP 12.4.4+, OS live fallback on older X-Plane).
+// Pass false for strict XPLM 440-only behavior (returns nil on older X-Plane builds).
 static int LuaGetModifierKeys(lua_State* L) {
+    const bool allowFallback = lua_isnoneornil(L, 1) ? true : (lua_toboolean(L, 1) != 0);
+    if (!allowFallback && !dyna::Has_XPLMGetModifierKeys()) {
+        lua_pushnil(L);
+        return 1;
+    }
     bool isLive = false;
-    XPLMKeyFlags flags = ImgWindow::GetModifierKeys(&isLive);
+    const XPLMKeyFlags flags = allowFallback
+        ? ImgWindow::GetModifierKeys(&isLive)
+        : (isLive = true, dyna::XPLMGetModifierKeys());
     lua_pushinteger(L, static_cast<lua_Integer>(flags));
     lua_pushboolean(L, (flags & xplm_ShiftFlag) != 0);
     lua_pushboolean(L, (flags & xplm_ControlFlag) != 0);
     lua_pushboolean(L, (flags & xplm_OptionAltFlag) != 0);
-    lua_pushboolean(L, isLive);
+    lua_pushboolean(L, isLive ? 1 : 0);
     return 5;
 }
 

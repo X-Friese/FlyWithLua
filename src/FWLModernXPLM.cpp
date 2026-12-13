@@ -484,19 +484,36 @@ int LuaXPLMSaveFMSFlightPlan(lua_State* L) {
 }
 
 // ---------------------------------------------------------------------------
-// XPLMDisplay -- Live Hardware Modifier Keys (XPLM 440 via DynaXPLM + OS fallback)
+// XPLMDisplay -- Live Hardware Modifier Keys (XPLM 440 via DynaXPLM + optional OS fallback)
 // ---------------------------------------------------------------------------
 
-// XPLMGetModifierKeys() -> flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
-int LuaXPLMGetModifierKeys(lua_State* L) {
+// Shared helper:
+//   - XPLMGetModifierKeys([fall_back])  -> default fall_back = false (strict XPLM 440; nil if absent)
+//   - get_modifier_keys([fall_back])    -> default fall_back = true  (XPLM 440 + OS fallback)
+static int QueryModifierKeysImpl(lua_State* L, bool defaultFallback) {
+    const bool allowFallback = lua_isnoneornil(L, 1) ? defaultFallback : (lua_toboolean(L, 1) != 0);
+    if (!allowFallback && !dyna::Has_XPLMGetModifierKeys()) {
+        lua_pushnil(L);
+        return 1;
+    }
     bool isLive = false;
-    const XPLMKeyFlags flags = ImgWindow::GetModifierKeys(&isLive);
+    const XPLMKeyFlags flags = allowFallback
+        ? ImgWindow::GetModifierKeys(&isLive)
+        : (isLive = true, dyna::XPLMGetModifierKeys());
     lua_pushinteger(L, static_cast<lua_Integer>(flags));
     lua_pushboolean(L, (flags & xplm_ShiftFlag) != 0);
     lua_pushboolean(L, (flags & xplm_ControlFlag) != 0);
     lua_pushboolean(L, (flags & xplm_OptionAltFlag) != 0);
     lua_pushboolean(L, isLive ? 1 : 0);
     return 5;
+}
+
+int LuaXPLMGetModifierKeys(lua_State* L) {
+    return QueryModifierKeysImpl(L, false);
+}
+
+int LuaGetModifierKeysGlobal(lua_State* L) {
+    return QueryModifierKeysImpl(L, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -550,8 +567,9 @@ void RegisterModernXPLMAPI(lua_State* L) {
     lua_pushinteger(L, dyna::xplm_Fpl_Pilot_Temporary);  lua_setglobal(L, "xplm_Fpl_Pilot_Temporary");
     lua_pushinteger(L, dyna::xplm_Fpl_CoPilot_Temporary);lua_setglobal(L, "xplm_Fpl_CoPilot_Temporary");
 
-    // XPLMDisplay -- Live Modifier Keys (XPLM 440 + OS fallback)
+    // XPLMDisplay -- Live Modifier Keys (XPLM 440 + optional OS fallback)
     lua_register(L, "XPLMGetModifierKeys",                  LuaXPLMGetModifierKeys);
+    lua_register(L, "get_modifier_keys",                    LuaGetModifierKeysGlobal);
     lua_pushinteger(L, xplm_ShiftFlag);                   lua_setglobal(L, "xplm_ShiftFlag");
     lua_pushinteger(L, xplm_OptionAltFlag);               lua_setglobal(L, "xplm_OptionAltFlag");
     lua_pushinteger(L, xplm_ControlFlag);                 lua_setglobal(L, "xplm_ControlFlag");

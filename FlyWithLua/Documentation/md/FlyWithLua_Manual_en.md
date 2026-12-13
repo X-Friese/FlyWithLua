@@ -1221,8 +1221,11 @@ Returns a Lua table populated with X-Plane's atmospheric weather data at the giv
 
 ### 5.6 Live Modifier Keys & Pro License Status (XPSDK 4.4 / XPLM 440 -- X-Plane 12.4.4+)
 
-#### 5.6.1 `flags, shift, ctrl, alt, is_live = XPLMGetModifierKeys()`
-Queries the live hardware modifier keys at any time (inside flight loops, commands, or ImGui builders -- not limited to `do_on_keystroke`). Uses X-Plane's native `XPLMGetModifierKeys()` (`XPLM 440`) on X-Plane 12.4.4+ across macOS, Windows, and Linux, with automatic OS fallback on older X-Plane builds (`is_live` reports whether live polling is available on the current OS/sim). Returns the `XPLMKeyFlags` bitmask (`xplm_ShiftFlag` = `1`, `xplm_OptionAltFlag` = `2`, `xplm_ControlFlag` = `4`, `xplm_CapsLockFlag` = `32`) plus convenience booleans `shift`, `ctrl` (Ctrl or macOS Cmd), `alt`, and `is_live`. Also aliased as `imgui.GetModifierKeys()`.
+#### 5.6.1 `flags, shift, ctrl, alt, is_live = get_modifier_keys( [fall_back] )` / `XPLMGetModifierKeys( [fall_back] )`
+Queries the live hardware modifier keys at any time (inside flight loops, commands, or ImGui builders -- not limited to `do_on_keystroke`). Returns the `XPLMKeyFlags` bitmask (`xplm_ShiftFlag` = `1`, `xplm_OptionAltFlag` = `2`, `xplm_ControlFlag` = `4`, `xplm_CapsLockFlag` = `32`) plus convenience booleans `shift`, `ctrl` (Ctrl or macOS Cmd), `alt`, and `is_live`:
+
+- **`get_modifier_keys([fall_back])`** *(and `imgui.GetModifierKeys([fall_back])` / `imgui.get_modifier_keys([fall_back])`)* defaults to `fall_back = true`: uses X-Plane's native `XPLMGetModifierKeys()` (`XPLM 440`) on X-Plane 12.4.4+ across macOS, Windows, and Linux, and automatically falls back to live OS modifier polling on older X-Plane builds (`is_live` reports whether live polling is active). Pass `false` for strict XPLM 440-only behavior (`nil` when unavailable).
+- **`XPLMGetModifierKeys([fall_back])`** defaults to `fall_back = false` (strict XPLM 440 semantics: returns `nil` on pre-12.4.4 X-Plane unless you explicitly pass `true` to opt into OS fallback).
 
 #### 5.6.2 `status = XPLMGetProLicenseStatus()`
 Returns `xplm_ProLicense_Unknown` (0), `xplm_ProLicense_NotLicensed` (1), or `xplm_ProLicense_Licensed` (2) on X-Plane 12.4.4+ (returns `xplm_ProLicense_Unknown` on older X-Plane builds).
