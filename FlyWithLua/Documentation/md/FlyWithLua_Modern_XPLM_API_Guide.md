@@ -5,7 +5,7 @@
 
 # FlyWithLua Modern XPLM SDK API Guide
 
-**FlyWithLua 2.8.26+ -- Powered by DynaXPLM (XPLM 200 through XPLM 440+)**  
+**FlyWithLua 2.9.0+ -- Powered by DynaXPLM (XPLM 200 through XPLM 440+)**  
 *Developer Reference for Hardened DataRef Accessors, Reload-Safe Custom Menus, Plugin Queries, Live Weather, and Multi-Device FMS Flight Plans*
 
 > **December 2026**  
@@ -16,7 +16,7 @@
 
 ## 1. Overview & Single-Binary Compatibility
 
-FlyWithLua **v2.8.26+** hardens Carsten's classic `XPLMDataAccess` wrappers and adds direct, reload-safe Lua bindings for modern X-Plane SDK entrypoints -- eliminating the need for fragile LuaJIT `ffi` C declarations and raw pointer management for common tasks like custom `Plugins` menus, byte/string DataRefs, DataRef introspection, live METAR/weather queries, and XP12 FMS flight plans.
+FlyWithLua **v2.9.0+** hardens Carsten's classic `XPLMDataAccess` wrappers and adds direct, reload-safe Lua bindings for modern X-Plane SDK entrypoints -- eliminating the need for fragile LuaJIT `ffi` C declarations and raw pointer management for common tasks like custom `Plugins` menus, byte/string DataRefs, DataRef introspection, live METAR/weather queries, multi-device FMS flight plans, and live hardware modifier keys.
 
 All `XPLM 400 - 440+` APIs are resolved dynamically at runtime via **`DynaXPLM`** (`XPLMFindSymbol()`) with zero load-time import-table coupling and version-matched `structSize` handling:
 - **On X-Plane 12:** Every supported `XPLM 400 / 410 / 420 / 440` function activates automatically (including version-extended fields on XP 12.1.4+ and XP 12.4.4+).
@@ -213,7 +213,8 @@ All 13 XP12 multi-device FMS flight-plan functions are dynamically resolved via 
 
 ---
 
-## 7. Utilities (`XPLM 440`) & Reload Safety
+## 7. Live Modifier Keys, Utilities (`XPLM 440`) & Reload Safety
 
+- **`flags, shift, ctrl, alt, is_live = XPLMGetModifierKeys()`** -- Queries live hardware modifier keys at any time (flight loops, commands, ImGui callbacks -- not restricted to `do_on_keystroke`). Uses `XPLMGetModifierKeys()` (`XPLM 440`) natively on XP 12.4.4+ across macOS/Windows/Linux with transparent OS fallback on older X-Plane builds (`is_live` reports whether live polling is active). Returns the `XPLMKeyFlags` bitmask (`xplm_ShiftFlag` = `1`, `xplm_OptionAltFlag` = `2`, `xplm_ControlFlag` = `4`, `xplm_CapsLockFlag` = `32`) plus convenience booleans (`shift`, `ctrl`, `alt`, `is_live`). Also aliased as `imgui.GetModifierKeys()`.
 - **`status = XPLMGetProLicenseStatus()`** -- Returns `xplm_ProLicense_Unknown` (`0`), `xplm_ProLicense_NotLicensed` (`1`), or `xplm_ProLicense_Licensed` (`2`) (dynamically resolved via `DynaXPLM`; returns `xplm_ProLicense_Unknown` on older X-Plane builds).
 - **AI Aircraft / FFI Reload Hardening:** On `Reload Scripts` and plugin disable, FlyWithLua defensively calls `XPLMReleasePlanes()` before `lua_close()` so any third-party script that called `XPLMAcquirePlanes()` via LuaJIT FFI cannot leave a dangling C callback pointing into a closed Lua VM.

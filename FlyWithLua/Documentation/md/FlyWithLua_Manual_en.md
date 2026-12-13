@@ -7,7 +7,7 @@
 
 <img src="../images/manual/FlyWithLua_logo.jpg" align="right" width="270" alt="FlyWithLua Logo" nocaption />
 
-**Version:** FlyWithLua NG+ v2.8.26+ (X-Plane 12 & X-Plane 11 -- macOS, Linux, Windows)  
+**Version:** FlyWithLua NG+ v2.9.0 (X-Plane 12 & X-Plane 11 -- macOS, Linux, Windows)  
 **Updated:** December 10, 2026  
 **Authors:** Carsten Lynker & William R. Good *(with contributions from Steven L. Goldberg and the FlyWithLua community)*
 
@@ -63,7 +63,7 @@ When the plugin starts up, there must be a folder named
 
 with at least one file in it (no matter if it is a Lua script or not). When you copy the complete folder, you will start with two subfolders, `Scripts` and `Scripts (disabled)`. All scripts inside the `Scripts` folder will be run automatically by the plugin.
 
-Starting with version 2.8.20, FlyWithLua also supports **1-level script subfolders** inside `Scripts/` (for example `Scripts/MyAddon/MyAddon.lua`) so standalone add-ons and SkunkCrafts Updater packages can live in their own directories. This behavior is enabled by default and can be configured via `EnableScriptSubfolders` and `SubfolderSetsScriptDirectory` in `fwl_prefs.ini`. FlyWithLua also ships with built-in **SkunkCrafts Updater** support (`Stable` and `Latest` channels) and startup update notifications (`CheckForUpdates`). For full details, see:
+Starting with version 2.9.0, FlyWithLua also supports **1-level script subfolders** inside `Scripts/` (for example `Scripts/MyAddon/MyAddon.lua`) so standalone add-ons and SkunkCrafts Updater packages can live in their own directories. This behavior is enabled by default and can be configured via `EnableScriptSubfolders` and `SubfolderSetsScriptDirectory` in `fwl_prefs.ini`. FlyWithLua also ships with built-in **SkunkCrafts Updater** support (`Stable` and `Latest` channels) and startup update notifications (`CheckForUpdates`). For full details, see:
 
 [Documentation/Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf](../Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf)
 
@@ -82,7 +82,7 @@ I prefer the last way, so you find the folder `Scripts (disabled)` filled with e
 ---
 
 ### 1.4 How to interact with Lua
-Starting with version 2.8.24, FlyWithLua includes a built-in **Developer Console** (`Plugins > FlyWithLua > Developer Console`, or command `FlyWithLua/dev_console/toggle`) with an interactive `lua>` prompt at the bottom of the window. Simply open the Developer Console, click the `lua>` input box, and type any Lua statement (no special prefix needed). Try the following code:
+Starting with version 2.9.0, FlyWithLua includes a built-in **Developer Console** (`Plugins > FlyWithLua > Developer Console`, or command `FlyWithLua/dev_console/toggle`) with an interactive `lua>` prompt at the bottom of the window. Simply open the Developer Console, click the `lua>` input box, and type any Lua statement (no special prefix needed). Try the following code:
 <!-- vspace-ui: 8 -->
 ```lua
 print(2+3)
@@ -309,7 +309,7 @@ An integer value showing the X-Plane Plugin SDK (**XPSDK** / **XPLM**) version s
 | `420` | XPSDK 4.2 (`XPLM 420`) | X-Plane 12.1.4+ (Extended atmospheric weather layers) |
 | `430` / `440` | XPSDK 4.3 -- 4.4 | X-Plane 12.3+ / 12.4.4+ (Panel Graphics, Pro license) |
 
-Starting with FlyWithLua v2.8.26, all **XPLM 400-440+** APIs are resolved dynamically at runtime via `DynaXPLM` (`XPLMFindSymbol()`), so a single FlyWithLua binary runs safely on both X-Plane 11 (`SDK_VERSION = 303`) and X-Plane 12 (`SDK_VERSION >= 400`). Scripts can guard X-Plane 12-only calls using `if SDK_VERSION >= 410 then ... end` or `if XPLMHasSymbol("XPLMGetWeatherAtLocation") then ... end`.
+Starting with FlyWithLua v2.9.0, all **XPLM 400-440+** APIs are resolved dynamically at runtime via `DynaXPLM` (`XPLMFindSymbol()`), so a single FlyWithLua binary runs safely on both X-Plane 11 (`SDK_VERSION = 303`) and X-Plane 12 (`SDK_VERSION >= 400`). Scripts can guard X-Plane 12-only calls using `if SDK_VERSION >= 410 then ... end` or `if XPLMHasSymbol("XPLMGetWeatherAtLocation") then ... end`.
 
 #### 2.1.18 SYSTEM
 A string telling you on witch computer system FlyWithLua (the simulator) is running. It's value is `"IBM"` on Windows systems, `"APL"` on Apple Macintosh systems and `"LIN"` on Linux systems.
@@ -354,7 +354,7 @@ The complete OS-specific path to the X-Plane root directory with trailing slash.
 
 `infofile = io.open(SCRIPT_DIRECTORY .. "my_info.txt", "w")`
 
-Starting with version 2.8.20 (1-level script subfolders inside `Scripts/`), three companion globals are also predefined:
+Starting with version 2.9.0 (1-level script subfolders inside `Scripts/`), three companion globals are also predefined:
 
 - `ROOT_SCRIPT_DIRECTORY` -- Always points to the root `Resources/plugins/FlyWithLua/Scripts/` folder (with trailing separator).
 - `CURRENT_SCRIPT_DIRECTORY` -- Always points to the directory containing the currently loading script (either `Scripts/` or `Scripts/<Subfolder>/`).
@@ -1013,16 +1013,18 @@ While raw ImGui gives you everything you need to build a window from scratch, do
 ### 4.1 LuiGee Managed Windows and Extended Widgets
 **LuiGee** (a play on *Lua* + *ImGee*, FlyWithLua's underlying C++ ImGui toolkit) turns creating a polished X-Plane window from hundreds of lines of boilerplate into a single declarative Lua call: `create_luigee_window(...)`.
 
-![Default LuiGee "panel" window chrome (Charcoal theme): top drag bar with close and pop-out buttons, inline zoom / Fit / theme / Glass / cursor controls, and framed content area](<../images/imgee/fig_chrome_panel.png =470 center>)
+![Default LuiGee "panel" window chrome: top drag bar with close and pop-out buttons, inline zoom / Fit / theme / Glass / cursor controls, and framed content area](<../images/imgee/fig_chrome_panel.png =470 center>)
 
 Before looking at code, here is what every managed LuiGee window gives both you and your users out of the box -- all configurable, and all with sensible defaults:
 
 - **Draggable, resizable, Pop-Out, and VR-ready by default:** Every window has a monospace top title bar that you can drag anywhere on screen, with built-in `[X]` close and `[Pop-Out / Pop-In]` buttons. Windows are **resizable by default** (`resizable = true`); setting `resizable = false` locks a fixed layout size while still allowing zoom to scale the window proportionally. Moving a LuiGee window between an in-simulator 2D window, a popped-out OS window (such as on a second monitor), and a 3D VR window is seamless: your zoom setting (font and UI scale) carries across every switch, and if you adjust the zoom while popped out, popping back into X-Plane scales the restored window to match instead of snapping back to an outdated 100% size.
+![Compact "widget" chrome with its gear configurator popover open (Zoom, Fit, Theme, Glass, Tint, Dynamic Cursors)](<../images/imgee/fig_chrome_widget_open.png =205 float-right>)
+
 - **Two window chrome styles (`"panel"` and `"widget"`):** "Chrome" is the built-in frame and control bar around your content.
   - **`"panel"` (default):** A full top drag bar plus a fixed-`1.0x` inline control strip containing zoom, `[Fit]`, theme, Glass/Opacity/Saturation, and dynamic-cursor controls (shown above). If the user narrows the window, the control strip automatically collapses into a compact gear popover so your content stays usable.
   - **`"widget"`:** A tight, compact single-bar layout with the appearance controls tucked inside a top-left gear popover and zero extra toolbar height -- ideal for small instruments, mixers, and checklist strips.
 
-![Compact "widget" chrome with its gear configurator popover open (Zoom, Fit, Theme, Glass, Tint, and Dynamic Cursors)](<../images/imgee/fig_chrome_widget_open.png =240 center>)
+<br clear="all"/>
 
 - **Built-in zoom with proportional window scaling:** Users can scale text and controls (default range `75%`-`200%`, configurable) by clicking `-` or `+`, dragging or clicking directly on the zoom slider, rolling the mouse wheel over the slider (or using a thumbstick in VR), or clicking the reset button to toggle back to `100%` (with 1-click undo). The header chrome stays crisp at `1.0x` while your window body scales smoothly. By default (`scale_on_zoom = true`), the outer window resizes proportionally as zoom changes to preserve your intended layout; if the user manually resizes the window, the `[Fit]` button snaps it cleanly back to the scaled baseline (also with 1-click undo).
 
@@ -1059,7 +1061,7 @@ local my_wnd = create_luigee_window({
 For the full options table, handle methods (`wnd:show()`, `wnd:get_pref()`, etc.), `"widget"` examples, and every extended widget, see [Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) or browse it live inside X-Plane via `Plugins > FlyWithLua > LuiGee UX Guide`.
 
 ### 4.2 Fonts and the Named Font Registry (`imgui.PushFont` / `imgui.PopFont`)
-Starting with version 2.8.18 NG+, FlyWithLua ships bundled scalable TrueType fonts (`Roboto-Light`, `Roboto-Regular`, `Roboto-Medium`, `Roboto-Italic`, and `RobotoMono-Regular`), supports drop-in `.ttf`/`.otf` fonts in `Resources/plugins/FlyWithLua/Custom_Fonts/`, and supports live mid-flight font reloading. The recommended way to select fonts inside an ImGui builder callback is the **Named Font Registry**:
+Starting with version 2.9.0, FlyWithLua ships bundled scalable TrueType fonts (`Roboto-Light`, `Roboto-Regular`, `Roboto-Medium`, `Roboto-Italic`, and `RobotoMono-Regular`), supports drop-in `.ttf`/`.otf` fonts in `Resources/plugins/FlyWithLua/Custom_Fonts/`, and supports live mid-flight font reloading. The recommended way to select fonts inside an ImGui builder callback is the **Named Font Registry**:
 <!-- vspace-ui: 8 -->
 ```lua
 imgui.PushFont("Roboto-Medium-20")
@@ -1143,10 +1145,10 @@ text = ""
 
 <!-- pagebreak -->
 
-## 5. Modern XPLM SDK APIs (v2.8.26+)
-Starting with version 2.8.26, FlyWithLua adds reload-safe custom X-Plane menus (`XPLMMenus`), stateless plugin queries (`XPLMPlugin`), and modern X-Plane 12 SDK wrappers (**XPSDK 4.0-4.4+** / `XPLM 400-440+`; see the `SDK_VERSION` table in Section 2.1) covering DataRef enumeration/introspection, weather queries, multi-device FMS flight plans (also listed in Section 8.2), and Pro license status.
+## 5. Modern XPLM SDK APIs (v2.9.0+)
+Starting with version 2.9.0, FlyWithLua adds reload-safe custom X-Plane menus (`XPLMMenus`), stateless plugin queries (`XPLMPlugin`), and modern X-Plane 12 SDK wrappers (**XPSDK 4.0-4.4+** / `XPLM 400-440+`; see the `SDK_VERSION` table in Section 2.1) covering DataRef enumeration/introspection, weather queries, multi-device FMS flight plans (also listed in Section 8.2), live hardware modifier keys, and Pro license status.
 
-All `XPLM 400--440+` APIs are resolved dynamically at runtime via `DynaXPLM` (`XPLMFindSymbol()`), with zero load-time import dependencies on X-Plane 12 symbols. The same plugin binary loads cleanly on X-Plane 11 and older X-Plane 12 versions, returning `nil`, `false`, or performing a safe no-op whenever a newer symbol is absent. For full examples and return-table field references, see [Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf](../Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf) or open `Plugins > FlyWithLua > Modern XPLM API Guide` directly inside X-Plane.
+All `XPLM 400-440+` APIs are resolved dynamically at runtime via `DynaXPLM` (`XPLMFindSymbol()`), with zero load-time import dependencies on X-Plane 12 symbols. The same plugin binary loads cleanly on X-Plane 11 and older X-Plane 12 versions, returning `nil`, `false`, or performing a safe no-op whenever a newer symbol is absent. For full examples and return-table field references, see [Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf](../Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf) or open `Plugins > FlyWithLua > Modern XPLM API Guide` directly inside X-Plane.
 
 ### 5.1 Runtime Capability and Version Checks
 
@@ -1217,9 +1219,12 @@ Returns a Lua table populated with X-Plane's atmospheric weather data at the giv
 
 ---
 
-### 5.6 Pro License Status (XPSDK 4.4 / XPLM 440 -- X-Plane 12.4.4+)
+### 5.6 Live Modifier Keys & Pro License Status (XPSDK 4.4 / XPLM 440 -- X-Plane 12.4.4+)
 
-#### 5.6.1 `status = XPLMGetProLicenseStatus()`
+#### 5.6.1 `flags, shift, ctrl, alt, is_live = XPLMGetModifierKeys()`
+Queries the live hardware modifier keys at any time (inside flight loops, commands, or ImGui builders -- not limited to `do_on_keystroke`). Uses X-Plane's native `XPLMGetModifierKeys()` (`XPLM 440`) on X-Plane 12.4.4+ across macOS, Windows, and Linux, with automatic OS fallback on older X-Plane builds (`is_live` reports whether live polling is available on the current OS/sim). Returns the `XPLMKeyFlags` bitmask (`xplm_ShiftFlag` = `1`, `xplm_OptionAltFlag` = `2`, `xplm_ControlFlag` = `4`, `xplm_CapsLockFlag` = `32`) plus convenience booleans `shift`, `ctrl` (Ctrl or macOS Cmd), `alt`, and `is_live`. Also aliased as `imgui.GetModifierKeys()`.
+
+#### 5.6.2 `status = XPLMGetProLicenseStatus()`
 Returns `xplm_ProLicense_Unknown` (0), `xplm_ProLicense_NotLicensed` (1), or `xplm_ProLicense_Licensed` (2) on X-Plane 12.4.4+ (returns `xplm_ProLicense_Unknown` on older X-Plane builds).
 
 <!-- pagebreak -->
@@ -1499,7 +1504,7 @@ The value `outReg` from `XPLMGetNavAidInfo( inIndex )` will not be returned by L
 ---
 
 ### 8.2 Multi-Device FMS Flight Plans (XPSDK 4.1 / XPLM 410 -- X-Plane 12.1+)
-Starting with version 2.8.26, FlyWithLua exposes all 13 **XPSDK 4.1** (`XPLM 410`, X-Plane 12.1+; see the `SDK_VERSION` table in Section 2.1) multi-device FMS flight-plan functions. These are resolved dynamically at runtime via `DynaXPLM`, so scripts remain safe on X-Plane 11 and older X-Plane 12 builds (returning `nil`, `false`, or performing a safe no-op when unavailable).
+Starting with version 2.9.0, FlyWithLua exposes all 13 **XPSDK 4.1** (`XPLM 410`, X-Plane 12.1+; see the `SDK_VERSION` table in Section 2.1) multi-device FMS flight-plan functions. These are resolved dynamically at runtime via `DynaXPLM`, so scripts remain safe on X-Plane 11 and older X-Plane 12 builds (returning `nil`, `false`, or performing a safe no-op when unavailable).
 
 The first argument `inFlightPlan` selects which FMS/GPS flight plan to access using one of the global constants: `xplm_Fpl_Pilot_Primary` (0), `xplm_Fpl_CoPilot_Primary` (1), `xplm_Fpl_Pilot_Approach` (2), `xplm_Fpl_CoPilot_Approach` (3), `xplm_Fpl_Pilot_Temporary` (4), or `xplm_Fpl_CoPilot_Temporary` (5).
 
@@ -1812,7 +1817,7 @@ See the example script `little arcaze radio.lua` to see the usage of seven segme
 ## 10. Classic and modern mode
 *Definition:* All scripts are "modern type" scripts, until you use one of the functions `XPLMSetDatai()`, `XPLMSetDataf()`, `XPLMSetDatad()`, `XPLMSetDatavi()` or `XPLMSetDatavf()`. If a script uses one of these functions, in FlyWithLua version 2.1 the use of `dataref()`, `get()`, `set()` and `set_array()` is prohibited. Since version 2.2.1 you can mix them without any error.
 
-The command `XPLMSetDatab()` (along with `XPLMGetDatab()`, `XPLMCanWriteDataRef()`, `XPLMIsDataRefGood()`, and modern XPLM 400+ APIs) is now available directly in FlyWithLua v2.8.26+ -- see [Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf](../Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf) for the complete reference. For quick high-level access, you can also use `get()` and `set()`. Remember that common aircraft strings are already available in the predefined variables `PLANE_ICAO` and `PLANE_TAILNUMBER`.
+The command `XPLMSetDatab()` (along with `XPLMGetDatab()`, `XPLMCanWriteDataRef()`, `XPLMIsDataRefGood()`, and modern XPLM 400+ APIs) is now available directly in FlyWithLua v2.9.0+ -- see [Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf](../Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf) for the complete reference. For quick high-level access, you can also use `get()` and `set()`. Remember that common aircraft strings are already available in the predefined variables `PLANE_ICAO` and `PLANE_TAILNUMBER`.
 
 All modern script files work like a big PLC. You define the DataRefs you want as input and/or output, and FlyWithLua handles all the value transfer from/to the simulator. No worry about different types, clean code with perfect readability. But all the comfort you get will cost a little bit of performance. If you are a performance fetishist wanting to squeeze out your CPU, but you only have poor skills in C/C++, then you will probably want to write "classic mode" script files.
 
@@ -1825,35 +1830,35 @@ To pull a value out of the simulator, you must use one of the following function
 1. *variable* = The lua variable, you want the value to be pushed in.
 2. *DataRef* = The reference(!) of the DataRef you want to read out.
 
-Reading out an integer DataRef. Since v2.8.26, FlyWithLua checks the handle and DataRef type mask before reading and safely returns `0` on a type mismatch.
+Reading out an integer DataRef. Since v2.9.0, FlyWithLua checks the handle and DataRef type mask before reading and safely returns `0` on a type mismatch.
 
 #### 10.1.2 `variable = XPLMGetDataf( DataRef )`
 1. *variable* = The lua variable, you want the value to be pushed in.
 2. *DataRef* = The reference(!) of the DataRef you want to read out.
 
-Reading out a float DataRef. Since v2.8.26, FlyWithLua checks the handle and DataRef type mask before reading and safely returns `0.0` on a type mismatch.
+Reading out a float DataRef. Since v2.9.0, FlyWithLua checks the handle and DataRef type mask before reading and safely returns `0.0` on a type mismatch.
 
 #### 10.1.3 `variable = XPLMGetDatad( DataRef )`
 1. *variable* = The lua variable, you want the value to be pushed in.
 2. *DataRef* = The reference(!) of the DataRef you want to read out.
 
-Reading out a double DataRef. Since v2.8.26, FlyWithLua checks the handle and DataRef type mask before reading and safely returns `0.0` on a type mismatch.
+Reading out a double DataRef. Since v2.9.0, FlyWithLua checks the handle and DataRef type mask before reading and safely returns `0.0` on a type mismatch.
 
 #### 10.1.4 `table = XPLMGetDatavi( DataRef, inIndex, inMax [, one_based] )`
 1. *table* = The lua table, you want the value to be pushed in.
 2. *DataRef* = The reference(!) of the DataRef you want to read out.
 3. *inIndex* = The index where you want to start.
 4. *inMax* = The number of values you want to access.
-5. *one_based* = Optional boolean (v2.8.26+, default `false`). Pass `true` to populate a native 1-based Lua array (`table[1] .. table[count]`) compatible with `#table` and `ipairs()`.
+5. *one_based* = Optional boolean (v2.9.0+, default `false`). Pass `true` to populate a native 1-based Lua array (`table[1] .. table[count]`) compatible with `#table` and `ipairs()`.
 
-Reading out an integer DataRef array (pass just `DataRef` with 1 argument to query the total array length). Since v2.8.26, FlyWithLua clamps slices to the real array bounds and supports arrays larger than 100 elements. By default (`one_based` omitted or `false`), the Lua table stores values with the X-Plane index (`inIndex + i`), starting at `0` when `inIndex == 0` -- matching legacy FlyWithLua scripts, where `ipairs()` should be avoided. Pass `true` as the 4th argument in v2.8.26+ to get a standard 1-based Lua array instead.
+Reading out an integer DataRef array (pass just `DataRef` with 1 argument to query the total array length). Since v2.9.0, FlyWithLua clamps slices to the real array bounds and supports arrays larger than 100 elements. By default (`one_based` omitted or `false`), the Lua table stores values with the X-Plane index (`inIndex + i`), starting at `0` when `inIndex == 0` -- matching legacy FlyWithLua scripts, where `ipairs()` should be avoided. Pass `true` as the 4th argument in v2.9.0+ to get a standard 1-based Lua array instead.
 
 #### 10.1.5 `table = XPLMGetDatavf( DataRef, inIndex, inMax [, one_based] )`
 1. *table* = The lua table, you want the value to be pushed in.
 2. *DataRef* = The reference(!) of the DataRef you want to read out.
 3. *inIndex* = The index where you want to start.
 4. *inMax* = The number of values you want to access.
-5. *one_based* = Optional boolean (v2.8.26+, default `false`). Pass `true` for a native 1-based Lua array (`table[1] .. table[count]`).
+5. *one_based* = Optional boolean (v2.9.0+, default `false`). Pass `true` for a native 1-based Lua array (`table[1] .. table[count]`).
 
 The same as above, but for float array DataRefs (pass just `DataRef` with 1 argument to query the total array length).
 
@@ -1862,13 +1867,13 @@ The same as above, but for float array DataRefs (pass just `DataRef` with 1 argu
 2. *inOffset* = Optional byte offset (default `0`).
 3. *inMax* = Optional maximum byte count.
 
-Added in v2.8.26. With 1 argument, returns the total byte length of the DataRef as an integer. With 2 or 3 arguments (or pass `inOffset = 0` to read from the start), returns a Lua string containing the raw bytes read (may contain embedded NUL bytes). Returns `nil` if the handle is invalid or not a byte-array DataRef.
+Added in v2.9.0. With 1 argument, returns the total byte length of the DataRef as an integer. With 2 or 3 arguments (or pass `inOffset = 0` to read from the start), returns a Lua string containing the raw bytes read (may contain embedded NUL bytes). Returns `nil` if the handle is invalid or not a byte-array DataRef.
 
 #### 10.1.7 `writable = XPLMCanWriteDataRef( DataRef )`
-Added in v2.8.26. Returns `true` if the DataRef handle is valid and writable, or `false` otherwise.
+Added in v2.9.0. Returns `true` if the DataRef handle is valid and writable, or `false` otherwise.
 
 #### 10.1.8 `valid = XPLMIsDataRefGood( DataRef )`
-Added in v2.8.26. Returns `true` if the DataRef handle is still valid in X-Plane, or `false` if it is `nil` or stale.
+Added in v2.9.0. Returns `true` if the DataRef handle is still valid in X-Plane, or `false` if it is `nil` or stale.
 
 #### 10.1.9 `userdata variable = XPLMFindDataRef( DataRef Name )`
 1. *userdata variable* = The lua variable, you want the reference to be pushed in.
@@ -1886,7 +1891,7 @@ The Lua variable will be filled with a "userdata". This means, that you can't do
 1. *datatype variable* = The lua variable, you want the DataRef type to be pushed in.
 2. *DataRef reference* = The reference of the DataRef you want to know its type.
 
-The Lua variable will be filled with an integer bitmask showing the type(s) of the DataRef. The DataRef must be given by its reference, not by its name. Since v2.8.26, the following global type-mask constants are predefined for use with `bit.band()`: `xplmType_Unknown` (0), `xplmType_Int` (1), `xplmType_Float` (2), `xplmType_Double` (4), `xplmType_FloatArray` (8), `xplmType_IntArray` (16), and `xplmType_Data` (32).
+The Lua variable will be filled with an integer bitmask showing the type(s) of the DataRef. The DataRef must be given by its reference, not by its name. Since v2.9.0, the following global type-mask constants are predefined for use with `bit.band()`: `xplmType_Unknown` (0), `xplmType_Int` (1), `xplmType_Float` (2), `xplmType_Double` (4), `xplmType_FloatArray` (8), `xplmType_IntArray` (16), and `xplmType_Data` (32).
 
 This is a little example:
 
@@ -1898,7 +1903,7 @@ As you can see in line 8, the following functions will read references instead o
 
 `t = XPLMGetDatavi("sim/cockpit/electrical/battery_array_on", 0, 4)`
 
-You should not pass a DataRef name string directly -- since v2.8.26 FlyWithLua rejects invalid or non-userdata handles safely instead of crashing, but you still need to call `XPLMFindDataRef()` first (and cache the handle rather than calling it every frame).
+You should not pass a DataRef name string directly -- since v2.9.0 FlyWithLua rejects invalid or non-userdata handles safely instead of crashing, but you still need to call `XPLMFindDataRef()` first (and cache the handle rather than calling it every frame).
 
 In line no. 9 you force Lua to print `batref`, the variable holding the reference to the battery DataRef. Lua says "`FlyWithLua Error: nothing to say.`" because a reference is stored as a userdata, and can not be converted into a string, so the automatic converter results in `nil` and the `print()` function can't print it.
 
@@ -1930,7 +1935,7 @@ Use this for double DataRefs.
 2. *table* = The lua table, carrying the values you want to write, with matching indexes (`table[inIndex + i]` by default, or `table[1 + i]` when `one_based = true`).
 3. *inIndex* = The X-Plane array index where you want to start writing.
 4. *inMax* = The number of values you want to write.
-5. *one_based* = Optional boolean (v2.8.26+, default `false`). Pass `true` to read elements from a standard 1-based Lua array (`table[1] .. table[inMax]`) and write them to X-Plane starting at `inIndex`.
+5. *one_based* = Optional boolean (v2.9.0+, default `false`). Pass `true` to read elements from a standard 1-based Lua array (`table[1] .. table[inMax]`) and write them to X-Plane starting at `inIndex`.
 
 Use this for integer array DataRefs.
 
@@ -1939,7 +1944,7 @@ Use this for integer array DataRefs.
 2. *table* = The lua table, carrying the values you want to write, with matching indexes (`table[inIndex + i]` by default, or `table[1 + i]` when `one_based = true`).
 3. *inIndex* = The X-Plane array index where you want to start writing.
 4. *inMax* = The number of values you want to write.
-5. *one_based* = Optional boolean (v2.8.26+, default `false`). Pass `true` to read elements from a standard 1-based Lua array (`table[1] .. table[inMax]`) and write them to X-Plane starting at `inIndex`.
+5. *one_based* = Optional boolean (v2.9.0+, default `false`). Pass `true` to read elements from a standard 1-based Lua array (`table[1] .. table[inMax]`) and write them to X-Plane starting at `inIndex`.
 
 Use this for float array DataRefs.
 
@@ -1949,7 +1954,7 @@ Use this for float array DataRefs.
 3. *inOffset* = Optional byte offset (default `0`).
 4. *inCount* = Optional byte count (defaults to the full length of *string*).
 
-Added in v2.8.26. Writes raw bytes to a writable `xplmType_Data` DataRef. Since v2.8.26, all `XPLMSetData*` functions validate the DataRef handle, type bitmask, and writability (`XPLMCanWriteDataRef`) before writing, safely ignoring invalid or read-only writes instead of crashing.
+Added in v2.9.0. Writes raw bytes to a writable `xplmType_Data` DataRef. Since v2.9.0, all `XPLMSetData*` functions validate the DataRef handle, type bitmask, and writability (`XPLMCanWriteDataRef`) before writing, safely ignoring invalid or read-only writes instead of crashing.
 
 <!-- pagebreak -->
 
@@ -2632,14 +2637,14 @@ In the next frame, the mouse will not have been released over this button again,
 
 ## 17. Debugging
 
-### 17.1 Built-In Developer Console and Macros Browser (v2.8.24+)
-Starting with version 2.8.24, FlyWithLua ships with a native **Developer Console** (`Plugins > FlyWithLua > Developer Console`, command `FlyWithLua/dev_console/toggle`) that replaces both the legacy red windscreen crash text and the 2013 "Enter a line of code" overlay:
+### 17.1 Built-In Developer Console and Macros Browser (v2.9.0+)
+Starting with version 2.9.0, FlyWithLua ships with a native **Developer Console** (`Plugins > FlyWithLua > Developer Console`, command `FlyWithLua/dev_console/toggle`) that replaces both the legacy red windscreen crash text and the 2013 "Enter a line of code" overlay:
 
 - **Live Log & Filtering:** View FlyWithLua info, warnings, errors (with full `script:line` details), and `print()` output in real time with severity toggles, live text search, script-reload dividers, and selectable copy-to-clipboard lines.
 - **Interactive `lua>` Prompt:** Execute Lua expressions directly inside the running VM (command `FlyWithLua/dev_console/open_prompt`), inspect DataRefs or globals, use live as-you-type autocomplete (Lua globals, `table.member`, `:commands`, and XP12 DataRefs inside quotes), step through persistent command history (`Up`/`Down` in 1-line mode; clickable arrow buttons or `Alt+Up`/`Alt+Down` in **Multi** mode; or double-click any `> ...` log line to recall it), or run built-in console meta-commands such as `:reload`.
 - **Quarantine Controls:** Toggle Developer Mode (disable auto-quarantine) and return quarantined scripts with one click directly from the console's Quarantine menu.
 
-Version 2.8.24 also adds a native **Searchable Macros Browser** (command `FlyWithLua/macros/browse`), offering live search, sorting, inline switch-macro toggles (with automatic checked-state synchronization in v2.8.25+), and automatic overflow pagination for legacy `Macros` and `ATC` menus when many scripts register items.
+Version 2.9.0 also adds a native **Searchable Macros Browser** (command `FlyWithLua/macros/browse`), offering live search, sorting, inline switch-macro toggles (with automatic checked-state synchronization), and automatic overflow pagination for legacy `Macros` and `ATC` menus when many scripts register items.
 
 ---
 
@@ -2955,9 +2960,9 @@ Then this script will load the other script, but make sure that every plane you 
 ---
 
 ### 26.7 I want full access to X-Plane's plugin SDK!
-The plugin SDK is a complete interface to X-Plane from Delphi, C or C++, but not from Lua. FlyWithLua offers native Lua wrappers for the most common plugin SDK APIs -- including (since v2.8.26) reload-safe `XPLMMenus`, hardened `XPLMDataAccess` byte arrays and `XPLM 400` DataRef inspection, `XPLMPlugin` queries, `XPLMWeather`, and `XPLM 410` multi-device FMS flight plans. For anything beyond the built-in wrappers, you may want direct C access.
+The plugin SDK is a complete interface to X-Plane from Delphi, C or C++, but not from Lua. FlyWithLua offers native Lua wrappers for the most common plugin SDK APIs -- including (since v2.9.0) reload-safe `XPLMMenus`, hardened `XPLMDataAccess` byte arrays and `XPLM 400` DataRef inspection, `XPLMPlugin` queries, `XPLMWeather`, `XPLM 410` multi-device FMS flight plans, and `XPLM 440` live modifier keys and Pro license status. For anything beyond the built-in wrappers, you may want direct C access.
 
-The nice side effect of choosing LuaJIT (unified on modern LuaJIT 2.1 across macOS, Linux, and Windows as of v2.8.26) as the Lua engine of FlyWithLua is that you can take advantage of the FFI library. It allows access to every C-function from Lua, and you can declare C-types to be used in Lua code. For documentation of FFI see:
+The nice side effect of choosing LuaJIT (unified on modern LuaJIT 2.1 across macOS, Linux, and Windows as of v2.9.0) as the Lua engine of FlyWithLua is that you can take advantage of the FFI library. It allows access to every C-function from Lua, and you can declare C-types to be used in Lua code. For documentation of FFI see:
 
 [http://luajit.org/ext_ffi.html](http://luajit.org/ext_ffi.html)
 
@@ -3009,7 +3014,7 @@ That's all. Now you are using the Lua interpreter provided by Lua For Windows, n
 ## 27. Credits
 This plugin was made by Carsten Lynker (main developer, Windows code), [Snagar](http://www.snagar.org/) (early Macintosh and Linux code), William B. Good (Macintosh and Linux code) and Ingo Alm (lector and bughunter).
 
-Starting with Carsten's great plugin the following developers helped create and improve FlyWithLua NG and NG+: Folke Will (initial implementation of floating windows and imgui), Alexander Zhirov (adding Luaxml and Luasocket to binary and adding the use of sol2), IanQ (added more floating windows methods), William R. Good (NG/NG+ maintenance, FMOD support, custom fonts, manual updates, and release management), and Steven L. Goldberg (X-Plane 12 Panel Graphics rendering, `ImgWindow v2`, `ImGee`/`LuiGee`, `DynaXPLM`, native Developer Console and Macros Browser, script subfolders, SkunkCrafts Updater integration, and v2.8.17-v2.8.26 modernization).
+Starting with Carsten's great plugin the following developers helped create and improve FlyWithLua NG and NG+: Folke Will (initial implementation of floating windows and imgui), Alexander Zhirov (adding Luaxml and Luasocket to binary and adding the use of sol2), IanQ (added more floating windows methods), William R. Good (NG/NG+ maintenance, FMOD support, custom fonts, manual updates, and release management), and Steven L. Goldberg (X-Plane 12 Panel Graphics rendering, `ImgWindow v2`, `ImGee`/`LuiGee`, `DynaXPLM`, native Developer Console and Macros Browser, script subfolders, SkunkCrafts Updater integration, and v2.9.0 modernization).
 
 FlyWithLua uses source code from [HIDAPI](http://www.signal11.us/oss/hidapi/), created by Alan Ott, Signal 11 Software; from [The LuaJIT Project](http://luajit.org/), created by Mike Pall; and code snippets from Kein-Hong Man's [luahidapi](https://sites.google.com/site/rubblepiles/hardware-stuff).
 

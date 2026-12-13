@@ -1,7 +1,9 @@
 #include "FWLModernXPLM.h"
 #include "FlyWithLua.h"
+#include "ImgWindow.h"
 
 #include "ImgWindow/contrib/DynaXPLM/dyna_XPLMDataAccess.h"
+#include "ImgWindow/contrib/DynaXPLM/dyna_XPLMDisplay.h"
 #include "ImgWindow/contrib/DynaXPLM/dyna_XPLMNavigation.h"
 #include "ImgWindow/contrib/DynaXPLM/dyna_XPLMUtilities.h"
 #include "ImgWindow/contrib/DynaXPLM/dyna_XPLMWeather.h"
@@ -482,6 +484,22 @@ int LuaXPLMSaveFMSFlightPlan(lua_State* L) {
 }
 
 // ---------------------------------------------------------------------------
+// XPLMDisplay -- Live Hardware Modifier Keys (XPLM 440 via DynaXPLM + OS fallback)
+// ---------------------------------------------------------------------------
+
+// XPLMGetModifierKeys() -> flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+int LuaXPLMGetModifierKeys(lua_State* L) {
+    bool isLive = false;
+    const XPLMKeyFlags flags = ImgWindow::GetModifierKeys(&isLive);
+    lua_pushinteger(L, static_cast<lua_Integer>(flags));
+    lua_pushboolean(L, (flags & xplm_ShiftFlag) != 0);
+    lua_pushboolean(L, (flags & xplm_ControlFlag) != 0);
+    lua_pushboolean(L, (flags & xplm_OptionAltFlag) != 0);
+    lua_pushboolean(L, isLive ? 1 : 0);
+    return 5;
+}
+
+// ---------------------------------------------------------------------------
 // XPLMUtilities (XPLM 440 via DynaXPLM)
 // ---------------------------------------------------------------------------
 
@@ -531,6 +549,13 @@ void RegisterModernXPLMAPI(lua_State* L) {
     lua_pushinteger(L, dyna::xplm_Fpl_CoPilot_Approach); lua_setglobal(L, "xplm_Fpl_CoPilot_Approach");
     lua_pushinteger(L, dyna::xplm_Fpl_Pilot_Temporary);  lua_setglobal(L, "xplm_Fpl_Pilot_Temporary");
     lua_pushinteger(L, dyna::xplm_Fpl_CoPilot_Temporary);lua_setglobal(L, "xplm_Fpl_CoPilot_Temporary");
+
+    // XPLMDisplay -- Live Modifier Keys (XPLM 440 + OS fallback)
+    lua_register(L, "XPLMGetModifierKeys",                  LuaXPLMGetModifierKeys);
+    lua_pushinteger(L, xplm_ShiftFlag);                   lua_setglobal(L, "xplm_ShiftFlag");
+    lua_pushinteger(L, xplm_OptionAltFlag);               lua_setglobal(L, "xplm_OptionAltFlag");
+    lua_pushinteger(L, xplm_ControlFlag);                 lua_setglobal(L, "xplm_ControlFlag");
+    lua_pushinteger(L, dyna::xplm_CapsLockFlag);          lua_setglobal(L, "xplm_CapsLockFlag");
 
     // XPLMUtilities (XPLM 440)
     lua_register(L, "XPLMGetProLicenseStatus",              LuaXPLMGetProLicenseStatus);
