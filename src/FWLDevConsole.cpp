@@ -31,6 +31,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace flywithlua {
@@ -74,6 +75,7 @@ struct AcQueryContext {
     int                      tokenEnd = 0;
     std::string              query;
     std::vector<std::string> tableChain;
+    bool                     isMethodCall = false;
 };
 
 struct CachedDataRefEntry {
@@ -256,6 +258,7 @@ AcQueryContext ParseAutocompleteContext(const char* buf, int cursorPos, bool for
     const std::string ident(buf + identStart, static_cast<size_t>(cursorPos - identStart));
 
     if (identStart > lineStart && (buf[identStart - 1] == '.' || buf[identStart - 1] == ':')) {
+        const bool isMethodSep = (buf[identStart - 1] == ':');
         // Walk backward to gather dot-separated table chain before the separator
         std::vector<std::string> revChain;
         int pos = identStart - 1;
@@ -282,6 +285,7 @@ AcQueryContext ParseAutocompleteContext(const char* buf, int cursorPos, bool for
             ctx.tokenEnd = cursorPos;
             ctx.query = ident;
             ctx.tableChain = std::move(revChain);
+            ctx.isMethodCall = isMethodSep;
             return ctx;
         }
     }
@@ -350,6 +354,111 @@ const char* LuaTypeBadge(int luaType) {
     }
 }
 
+// Safely check if a Lua value at `idx` is callable (function, or has a metatable `__call` entry)
+// without executing any Lua code. Leaves the Lua stack unchanged.
+bool IsLuaValueCallable(lua_State* L, int idx) {
+    if (lua_type(L, idx) == LUA_TFUNCTION) {
+        return true;
+    }
+    if (!lua_getmetatable(L, idx)) {
+        return false;
+    }
+    lua_pushliteral(L, "__call");
+    lua_rawget(L, -2);
+    const bool callable = !lua_isnil(L, -1);
+    lua_pop(L, 2); // pop __call value + metatable
+    return callable;
+}
+
+// Safely resolve a string field `key` on the Lua object at `objIdx`, following raw table keys
+// and table-only metatable `__index` chains (up to 4 hops, cycle-safe, never invoking `__index`
+// functions). On success, pushes the resolved value onto the stack and returns true.
+bool SafeResolveLuaField(lua_State* L, int objIdx, const std::string& key) {
+    constexpr int kMaxMetaDepth = 4;
+    lua_pushvalue(L, objIdx);
+    std::vector<const void*> visited;
+    visited.reserve(kMaxMetaDepth + 1);
+
+    for (int depth = 0; depth <= kMaxMetaDepth; ++depth) {
+        if (lua_istable(L, -1)) {
+            const void* ptr = lua_topointer(L, -1);
+            if (std::find(visited.begin(), visited.end(), ptr) != visited.end()) {
+                lua_pop(L, 1);
+                return false;
+            }
+            visited.push_back(ptr);
+
+            lua_pushlstring(L, key.c_str(), key.size());
+            lua_rawget(L, -2);
+            if (!lua_isnil(L, -1)) {
+                lua_remove(L, -2); // drop table, keep resolved value
+                return true;
+            }
+            lua_pop(L, 1); // pop nil
+        }
+
+        if (!lua_getmetatable(L, -1)) {
+            lua_pop(L, 1);
+            return false;
+        }
+        lua_pushliteral(L, "__index");
+        lua_rawget(L, -2);
+        lua_remove(L, -2); // pop metatable
+        lua_remove(L, -2); // pop previous object
+
+        if (!lua_istable(L, -1)) {
+            lua_pop(L, 1);
+            return false;
+        }
+    }
+    lua_pop(L, 1);
+    return false;
+}
+
+void CollectLuaTableMembers(
+    lua_State* L,
+    int tableIdx,
+    const AcQueryContext& ctx,
+    const std::string& lowerQuery,
+    bool showLeadingUnderscore,
+    std::unordered_set<std::string>& seenKeys,
+    std::vector<AcCandidate>& out) {
+    if (tableIdx < 0) {
+        tableIdx = lua_gettop(L) + 1 + tableIdx;
+    }
+    lua_pushnil(L);
+    while (lua_next(L, tableIdx) != 0) {
+        if (lua_type(L, -2) == LUA_TSTRING) {
+            size_t keyLen = 0;
+            const char* keyStr = lua_tolstring(L, -2, &keyLen);
+            if (keyStr != nullptr && keyLen > 0) {
+                if (showLeadingUnderscore || keyStr[0] != '_') {
+                    const std::string key(keyStr, keyLen);
+                    if (seenKeys.insert(key).second) {
+                        if (!ctx.isMethodCall || IsLuaValueCallable(L, -1)) {
+                            const std::string lowerKey = ToLowerAscii(key);
+                            int rank = 0, mStart = 0, mLen = 0;
+                            if (TryScoreCandidate(key, lowerKey, ctx.query, lowerQuery, true, rank, mStart, mLen)) {
+                                const int valType = lua_type(L, -1);
+                                out.push_back(AcCandidate{
+                                    key,
+                                    LuaTypeBadge(valType),
+                                    rank,
+                                    mStart,
+                                    mLen,
+                                    (valType == LUA_TTABLE),
+                                    false
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        lua_pop(L, 1); // pop value, keep key
+    }
+}
+
 void CollectAutocompleteCandidates(
     const AcQueryContext& ctx,
     bool forced,
@@ -384,46 +493,48 @@ void CollectAutocompleteCandidates(
         if (L != nullptr && flywithlua::LuaIsRunning) {
             const int savedTop = lua_gettop(L);
             lua_pushvalue(L, LUA_GLOBALSINDEX);
-            bool validTable = lua_istable(L, -1);
+            bool validObj = lua_istable(L, -1);
 
             if (ctx.kind == AcKind::LuaMember) {
                 for (const std::string& seg : ctx.tableChain) {
-                    if (!validTable) break;
-                    lua_pushlstring(L, seg.c_str(), seg.size());
-                    lua_rawget(L, -2);
-                    lua_remove(L, -2); // pop parent table
-                    validTable = lua_istable(L, -1);
+                    if (!validObj) break;
+                    if (!SafeResolveLuaField(L, -1, seg)) {
+                        validObj = false;
+                        break;
+                    }
+                    lua_remove(L, -2); // drop parent, keep resolved child
+                    validObj = !lua_isnil(L, -1);
                 }
             }
 
-            if (validTable) {
+            if (validObj) {
                 const bool showLeadingUnderscore = (!ctx.query.empty() && ctx.query[0] == '_');
-                lua_pushnil(L);
-                while (lua_next(L, -2) != 0) {
-                    if (lua_type(L, -2) == LUA_TSTRING) {
-                        size_t keyLen = 0;
-                        const char* keyStr = lua_tolstring(L, -2, &keyLen);
-                        if (keyStr != nullptr && keyLen > 0) {
-                            if (showLeadingUnderscore || keyStr[0] != '_') {
-                                const std::string key(keyStr, keyLen);
-                                const std::string lowerKey = ToLowerAscii(key);
-                                int rank = 0, mStart = 0, mLen = 0;
-                                if (TryScoreCandidate(key, lowerKey, ctx.query, lowerQuery, true, rank, mStart, mLen)) {
-                                    const int valType = lua_type(L, -1);
-                                    out.push_back(AcCandidate{
-                                        key,
-                                        LuaTypeBadge(valType),
-                                        rank,
-                                        mStart,
-                                        mLen,
-                                        (valType == LUA_TTABLE),
-                                        false
-                                    });
-                                }
-                            }
+                std::unordered_set<std::string> seenKeys;
+                std::vector<const void*> visitedTables;
+                constexpr int kMaxMetaDepth = 4;
+
+                // Walk own table (if table) + table-only metatable `__index` chain (handles
+                // LuiGee window handles, LuaSocket/LuaXML objects, Lua strings, OOP tables, etc.)
+                lua_pushvalue(L, -1);
+                for (int depth = 0; depth <= kMaxMetaDepth; ++depth) {
+                    if (lua_istable(L, -1)) {
+                        const void* ptr = lua_topointer(L, -1);
+                        if (std::find(visitedTables.begin(), visitedTables.end(), ptr) != visitedTables.end()) {
+                            break;
                         }
+                        visitedTables.push_back(ptr);
+                        CollectLuaTableMembers(L, -1, ctx, lowerQuery, showLeadingUnderscore, seenKeys, out);
                     }
-                    lua_pop(L, 1); // pop value, keep key
+                    if (!lua_getmetatable(L, -1)) {
+                        break;
+                    }
+                    lua_pushliteral(L, "__index");
+                    lua_rawget(L, -2);
+                    lua_remove(L, -2); // pop metatable
+                    lua_remove(L, -2); // pop previous object
+                    if (!lua_istable(L, -1)) {
+                        break;
+                    }
                 }
             }
             lua_settop(L, savedTop);

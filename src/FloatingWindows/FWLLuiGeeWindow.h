@@ -29,7 +29,7 @@ struct LuiGeeWindowConfig {
     std::string id;                       // Slug for Output/preferences/FlyWithLua/<id>_prefs.ini
     std::string title;                    // Window title (monospace drag bar + OS popped-out title)
     std::string scriptDir;                // Owning Lua script directory (auto Markdown image/link base)
-    int width = 560;
+    int width = 740;
     int height = 420;
     int minWidth = 0;                     // 0 -> auto based on chrome style & initial size
     int minHeight = 0;

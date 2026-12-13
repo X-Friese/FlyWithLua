@@ -1308,7 +1308,7 @@ int LuaCreateLuiGeeWindow(lua_State* L) {
         }
 
         if (!explicitSize) {
-            cfg.width  = (cfg.chromeStyle == LuiGeeChromeStyle::Widget) ? 320 : 560;
+            cfg.width  = (cfg.chromeStyle == LuiGeeChromeStyle::Widget) ? 320 : 740;
             cfg.height = (cfg.chromeStyle == LuiGeeChromeStyle::Widget) ? 260 : 420;
         }
         readInt("width", "w", cfg.width);

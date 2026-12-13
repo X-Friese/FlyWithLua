@@ -989,7 +989,7 @@ create_luigee_window({
 
 ## 9. Managed LuiGee Windows (`create_luigee_window`) & VR Ergonomics
 
-New in **FlyWithLua 2.8.25+**, `create_luigee_window(...)` replaces hundreds of lines of manual window boilerplate (decoration setup, drag bar, pop-out/dock button, zoom scaling, glass/opacity toggling, 5-theme switching, prefs `.ini` saving, and command/macro plumbing) with a single declarative call.
+New in **FlyWithLua 2.9.0**, `create_luigee_window(...)` replaces hundreds of lines of manual window boilerplate (decoration setup, drag bar, pop-out/dock button, zoom scaling, glass/opacity toggling, 5-theme switching, prefs `.ini` saving, and command/macro plumbing) with a single declarative call.
 
 ### 1. Creating a Managed Window (`create_luigee_window`)
 Also aliased as `luigee_wnd_create`, `imgui.CreateWindow`, and `imgui.create_window`. Supports five flexible call signatures:
@@ -1000,7 +1000,7 @@ Also aliased as `luigee_wnd_create`, `imgui.CreateWindow`, and `imgui.create_win
 - `wnd = create_luigee_window()` *(auto-derives title and prefs ID slug from the calling `.lua` script filename)*
 
 #### Two Chrome Styles (`chrome = "panel"` vs `"widget"`)
-- **`"panel"` (default, 560x420):** Full Row-1 monospace drag bar (`[X]`, Title, `[Pop-Out/Pop-In]`) plus a fixed-`1.0x` Row-2 control strip (`Zoom`, `[Fit]`, `Theme`, `Glass` with split `Opacity` / `Saturation`, and dynamic cursor toggle). Automatically collapses appearance controls into a compact `[gear]` popover (with ~16 px hysteresis) whenever the user narrows the window.
+- **`"panel"` (default, 740x420):** Full Row-1 monospace drag bar (`[X]`, Title, `[Pop-Out/Pop-In]`) plus a fixed-`1.0x` Row-2 control strip (`Zoom`, `[Fit]`, `Theme`, `Glass` with split `Opacity` / `Saturation`, and dynamic cursor toggle). Automatically collapses appearance controls into a compact `[gear]` popover (with ~16 px hysteresis) whenever the user narrows the window.
 - **`"widget"` (compact, 320x260):** Tight floating-instrument chrome with a Row-1 monospace drag bar and a top-left `[gear]` appearance popover (`Zoom`, `Theme`, `Glass`, `Opacity` / `Tint`, cursors), leaving zero Row-2 toolbar overhead. Ideal for rotary audio mixers, checklist strips, and mini HUDs.
 
 ![Full "panel" window chrome (shown in Rusty; defaults to Charcoal): drag bar, inline control strip with right-aligned appearance controls, and inset content frame](<../images/imgee/themes/rusty/fig_chrome_panel.png =520 center>)
@@ -1020,7 +1020,7 @@ Also aliased as `luigee_wnd_create`, `imgui.CreateWindow`, and `imgui.create_win
 | `id` | `prefs_id` | *script stem* | Slug used for `Output/preferences/FlyWithLua/<id>_prefs.ini`. |
 | `title` | -- | *prettified stem* | Title shown in the monospace drag bar and popped-out OS window bar. |
 | `chrome` | `style` | `"panel"` | `"panel"` (full toolbar) or `"widget"` (`"compact"` / `"tight"` gear popover). |
-| `width`, `height` | `w`, `h` | `560x420` / `320x260` | Baseline `1.0x` window dimensions in pixels. |
+| `width`, `height` | `w`, `h` | `740x420` / `320x260` | Baseline `1.0x` window dimensions in pixels. |
 | `min_width`, `min_height` | `minWidth`, `minHeight` | `0` (auto) | Minimum resize limits; `0` selects sensible chrome-aware minimums. |
 | `placement` | `position`, `anchor` | `"top_left"` | First-run screen anchor (`"top_left"`, `"top_center"`, `"top_right"`, `"center"`, `"bottom_left"`, `"bottom_center"`, `"bottom_right"`). |
 | `x`, `y` | `offset_x`, `offset_y` | `0`, `0` | Optional pixel offset from the chosen `placement` anchor. |
