@@ -1281,7 +1281,7 @@ endobj
 endobj
 116 0 obj
 <<
-/Author (\(anonymous\)) /CreationDate (D:20261212233445-08'00') /Creator (\(unspecified\)) /Keywords () /ModDate (D:20261212233445-08'00') /Producer (ReportLab PDF Library - \(opensource\)) 
+/Author (\(anonymous\)) /CreationDate (D:20261213011455-08'00') /Creator (\(unspecified\)) /Keywords () /ModDate (D:20261213011455-08'00') /Producer (ReportLab PDF Library - \(opensource\)) 
   /Subject (\(unspecified\)) /Title (\(anonymous\)) /Trapped /False
 >>
 endobj
@@ -1292,449 +1292,449 @@ endobj
 endobj
 118 0 obj
 <<
-/Count 2 /Dest [ 61 0 R /Fit ] /First 119 0 R /Last 120 0 R /Next 121 0 R /Parent 117 0 R 
+/Count 2 /Dest [ 61 0 R /XYZ null 201.256 null ] /First 119 0 R /Last 120 0 R /Next 121 0 R /Parent 117 0 R 
   /Title (1. Overview & Architecture)
 >>
 endobj
 119 0 obj
 <<
-/Dest [ 62 0 R /Fit ] /Next 120 0 R /Parent 118 0 R /Title (Key Capabilities)
+/Dest [ 62 0 R /XYZ null 640 null ] /Next 120 0 R /Parent 118 0 R /Title (Key Capabilities)
 >>
 endobj
 120 0 obj
 <<
-/Dest [ 63 0 R /Fit ] /Parent 118 0 R /Prev 119 0 R /Title (Orientation Roadmap)
+/Dest [ 63 0 R /XYZ null 428.8685 null ] /Parent 118 0 R /Prev 119 0 R /Title (Orientation Roadmap)
 >>
 endobj
 121 0 obj
 <<
-/Count 2 /Dest [ 63 0 R /Fit ] /First 122 0 R /Last 123 0 R /Next 132 0 R /Parent 117 0 R 
+/Count 2 /Dest [ 63 0 R /XYZ null 120.7785 null ] /First 122 0 R /Last 123 0 R /Next 132 0 R /Parent 117 0 R 
   /Prev 118 0 R /Title (2. Markdown Extension \(imgui.Markdown / MD\))
 >>
 endobj
 122 0 obj
 <<
-/Dest [ 64 0 R /Fit ] /Next 123 0 R /Parent 121 0 R /Title (Semantic Font Auto-Wiring)
+/Dest [ 64 0 R /XYZ null 740 null ] /Next 123 0 R /Parent 121 0 R /Title (Semantic Font Auto-Wiring)
 >>
 endobj
 123 0 obj
 <<
-/Count -8 /Dest [ 64 0 R /Fit ] /First 124 0 R /Last 131 0 R /Parent 121 0 R /Prev 122 0 R 
+/Count -8 /Dest [ 64 0 R /XYZ null 504.41 null ] /First 124 0 R /Last 131 0 R /Parent 121 0 R /Prev 122 0 R 
   /Title (Markdown Functions)
 >>
 endobj
 124 0 obj
 <<
-/Dest [ 64 0 R /Fit ] /Next 125 0 R /Parent 123 0 R /Title (imgui.Markdown.Text\(format_string, ...\))
+/Dest [ 64 0 R /XYZ null 484.82 null ] /Next 125 0 R /Parent 123 0 R /Title (imgui.Markdown.Text\(format_string, ...\))
 >>
 endobj
 125 0 obj
 <<
-/Dest [ 64 0 R /Fit ] /Next 126 0 R /Parent 123 0 R /Prev 124 0 R /Title (imgui.Markdown.TextWrapped\(format_string, ...\))
+/Dest [ 64 0 R /XYZ null 392.1 null ] /Next 126 0 R /Parent 123 0 R /Prev 124 0 R /Title (imgui.Markdown.TextWrapped\(format_string, ...\))
 >>
 endobj
 126 0 obj
 <<
-/Dest [ 64 0 R /Fit ] /Next 127 0 R /Parent 123 0 R /Prev 125 0 R /Title (imgui.Markdown.TextUnformatted\(string\))
+/Dest [ 64 0 R /XYZ null 299.16 null ] /Next 127 0 R /Parent 123 0 R /Prev 125 0 R /Title (imgui.Markdown.TextUnformatted\(string\))
 >>
 endobj
 127 0 obj
 <<
-/Dest [ 64 0 R /Fit ] /Next 128 0 R /Parent 123 0 R /Prev 126 0 R /Title (imgui.Markdown.ButtonMD\(label, [tooltip], [wrap_width]\))
+/Dest [ 64 0 R /XYZ null 216.26 null ] /Next 128 0 R /Parent 123 0 R /Prev 126 0 R /Title (imgui.Markdown.ButtonMD\(label, [tooltip], [wrap_width]\))
 >>
 endobj
 128 0 obj
 <<
-/Dest [ 65 0 R /Fit ] /Next 129 0 R /Parent 123 0 R /Prev 127 0 R /Title (Dedicated Vector Icons & Icon Buttons)
+/Dest [ 65 0 R /XYZ null 597.9 null ] /Next 129 0 R /Parent 123 0 R /Prev 127 0 R /Title (Dedicated Vector Icons & Icon Buttons)
 >>
 endobj
 129 0 obj
 <<
-/Dest [ 65 0 R /Fit ] /Next 130 0 R /Parent 123 0 R /Prev 128 0 R /Title (Interactive GFM Tables \(Tristate Sorting, Resizable Columns & Tooltip Overrides\))
+/Dest [ 65 0 R /XYZ null 244.6 null ] /Next 130 0 R /Parent 123 0 R /Prev 128 0 R /Title (Interactive GFM Tables \(Tristate Sorting, Resizable Columns & Tooltip Overrides\))
 >>
 endobj
 130 0 obj
 <<
-/Dest [ 66 0 R /Fit ] /Next 131 0 R /Parent 123 0 R /Prev 129 0 R /Title (imgui.Markdown.DelayedTooltipMD\(markdown_str, [wrap_width]\) and clicked = imgui.Markdown.TextLink\(format_string, ...\))
+/Dest [ 66 0 R /XYZ null 461.5877 null ] /Next 131 0 R /Parent 123 0 R /Prev 129 0 R /Title (imgui.Markdown.DelayedTooltipMD\(markdown_str, [wrap_width]\) and clicked = imgui.Markdown.TextLink\(format_string, ...\))
 >>
 endobj
 131 0 obj
 <<
-/Dest [ 66 0 R /Fit ] /Parent 123 0 R /Prev 130 0 R /Title (width, height = imgui.Markdown.CalcTextSize\(text, [wrap_width], [font_scale]\))
+/Dest [ 66 0 R /XYZ null 372.3877 null ] /Parent 123 0 R /Prev 130 0 R /Title (width, height = imgui.Markdown.CalcTextSize\(text, [wrap_width], [font_scale]\))
 >>
 endobj
 132 0 obj
 <<
-/Count 8 /Dest [ 66 0 R /Fit ] /First 133 0 R /Last 144 0 R /Next 145 0 R /Parent 117 0 R 
+/Count 8 /Dest [ 66 0 R /XYZ null 252.9877 null ] /First 133 0 R /Last 144 0 R /Next 145 0 R /Parent 117 0 R 
   /Prev 121 0 R /Title (3. Inline Styling: Pills, Badges, Keys & Colors)
 >>
 endobj
 133 0 obj
 <<
-/Dest [ 66 0 R /Fit ] /Next 134 0 R /Parent 132 0 R /Title (1. Status Pills \(<pill color>TEXT</pill>\))
+/Dest [ 66 0 R /XYZ null 128.8983 null ] /Next 134 0 R /Parent 132 0 R /Title (1. Status Pills \(<pill color>TEXT</pill>\))
 >>
 endobj
 134 0 obj
 <<
-/Dest [ 67 0 R /Fit ] /Next 135 0 R /Parent 132 0 R /Prev 133 0 R /Title (2. Version & Topic Badges \(<badge color>TEXT</badge>\))
+/Dest [ 67 0 R /XYZ null 561.2 null ] /Next 135 0 R /Parent 132 0 R /Prev 133 0 R /Title (2. Version & Topic Badges \(<badge color>TEXT</badge>\))
 >>
 endobj
 135 0 obj
 <<
-/Dest [ 67 0 R /Fit ] /Next 136 0 R /Parent 132 0 R /Prev 134 0 R /Title (3. Keyboard Shortcut Tags \(<kbd>Key</kbd>\))
+/Dest [ 67 0 R /XYZ null 453.21 null ] /Next 136 0 R /Parent 132 0 R /Prev 134 0 R /Title (3. Keyboard Shortcut Tags \(<kbd>Key</kbd>\))
 >>
 endobj
 136 0 obj
 <<
-/Count -1 /Dest [ 67 0 R /Fit ] /First 137 0 R /Last 137 0 R /Next 138 0 R /Parent 132 0 R 
+/Count -1 /Dest [ 67 0 R /XYZ null 366.82 null ] /First 137 0 R /Last 137 0 R /Next 138 0 R /Parent 132 0 R 
   /Prev 135 0 R /Title (4. Custom Hex Colors & Alpha Transparency \(#rgb, #rgba, #rrggbb, #rrggbbaa\))
 >>
 endobj
 137 0 obj
 <<
-/Dest [ 67 0 R /Fit ] /Parent 136 0 R /Title (Smart Capsule Auto-Contrast & Decoupled Backgrounds)
+/Dest [ 67 0 R /XYZ null 184.83 null ] /Parent 136 0 R /Title (Smart Capsule Auto-Contrast & Decoupled Backgrounds)
 >>
 endobj
 138 0 obj
 <<
-/Count -3 /Dest [ 68 0 R /Fit ] /First 139 0 R /Last 141 0 R /Next 142 0 R /Parent 132 0 R 
+/Count -3 /Dest [ 68 0 R /XYZ null 740 null ] /First 139 0 R /Last 141 0 R /Next 142 0 R /Parent 132 0 R 
   /Prev 136 0 R /Title (5. Declarative Semantic Style Tags & Macro Aliases)
 >>
 endobj
 139 0 obj
 <<
-/Dest [ 68 0 R /Fit ] /Next 140 0 R /Parent 138 0 R /Title (1. Semantic Style Tags \(imgui.RegisterStyleTag\))
+/Dest [ 68 0 R /XYZ null 688.41 null ] /Next 140 0 R /Parent 138 0 R /Title (1. Semantic Style Tags \(imgui.RegisterStyleTag\))
 >>
 endobj
 140 0 obj
 <<
-/Dest [ 68 0 R /Fit ] /Next 141 0 R /Parent 138 0 R /Prev 139 0 R /Title (2. Declarative Tag Aliases \(imgui.RegisterTagAlias\))
+/Dest [ 68 0 R /XYZ null 522.91 null ] /Next 141 0 R /Parent 138 0 R /Prev 139 0 R /Title (2. Declarative Tag Aliases \(imgui.RegisterTagAlias\))
 >>
 endobj
 141 0 obj
 <<
-/Dest [ 68 0 R /Fit ] /Parent 138 0 R /Prev 140 0 R /Title (3. Smart Tag Registration \(imgui.RegisterTag\))
+/Dest [ 68 0 R /XYZ null 356.21 null ] /Parent 138 0 R /Prev 140 0 R /Title (3. Smart Tag Registration \(imgui.RegisterTag\))
 >>
 endobj
 142 0 obj
 <<
-/Dest [ 68 0 R /Fit ] /Next 143 0 R /Parent 132 0 R /Prev 138 0 R /Title (6. Multi-Line Fenced Code Blocks \(lang\))
+/Dest [ 68 0 R /XYZ null 145.63 null ] /Next 143 0 R /Parent 132 0 R /Prev 138 0 R /Title (6. Multi-Line Fenced Code Blocks \(lang\))
 >>
 endobj
 143 0 obj
 <<
-/Dest [ 69 0 R /Fit ] /Next 144 0 R /Parent 132 0 R /Prev 142 0 R /Title (7. Native Blockquotes & GFM Callout Cards)
+/Dest [ 69 0 R /XYZ null 367.4937 null ] /Next 144 0 R /Parent 132 0 R /Prev 142 0 R /Title (7. Native Blockquotes & GFM Callout Cards)
 >>
 endobj
 144 0 obj
 <<
-/Dest [ 70 0 R /Fit ] /Parent 132 0 R /Prev 143 0 R /Title (8. Clickable Hyperlinks, Floated Figures, Lightboxes & Smart baseDir)
+/Dest [ 70 0 R /XYZ null 395.5 null ] /Parent 132 0 R /Prev 143 0 R /Title (8. Clickable Hyperlinks, Floated Figures, Lightboxes & Smart baseDir)
 >>
 endobj
 145 0 obj
 <<
-/Count 1 /Dest [ 71 0 R /Fit ] /First 146 0 R /Last 146 0 R /Next 150 0 R /Parent 117 0 R 
+/Count 1 /Dest [ 71 0 R /XYZ null 281.4333 null ] /First 146 0 R /Last 146 0 R /Next 150 0 R /Parent 117 0 R 
   /Prev 132 0 R /Title (4. TimedTooltip Extension \(imgui.TimedTooltip / TimedTooltip\))
 >>
 endobj
 146 0 obj
 <<
-/Count -3 /Dest [ 72 0 R /Fit ] /First 147 0 R /Last 149 0 R /Parent 145 0 R /Title (TimedTooltip Functions)
+/Count -3 /Dest [ 72 0 R /XYZ null 646 null ] /First 147 0 R /Last 149 0 R /Parent 145 0 R /Title (TimedTooltip Functions)
 >>
 endobj
 147 0 obj
 <<
-/Dest [ 72 0 R /Fit ] /Next 148 0 R /Parent 146 0 R /Title (shown = imgui.TimedTooltip.Text\(format_string, ...\) and imgui.TimedTooltip.MD.Text\(format_string, ...\))
+/Dest [ 72 0 R /XYZ null 626.41 null ] /Next 148 0 R /Parent 146 0 R /Title (shown = imgui.TimedTooltip.Text\(format_string, ...\) and imgui.TimedTooltip.MD.Text\(format_string, ...\))
 >>
 endobj
 148 0 obj
 <<
-/Dest [ 72 0 R /Fit ] /Next 149 0 R /Parent 146 0 R /Prev 147 0 R /Title (Click-to-Toggle Links, Read-Only Indicators & Proxy Tooltips)
+/Dest [ 72 0 R /XYZ null 465.41 null ] /Next 149 0 R /Parent 146 0 R /Prev 147 0 R /Title (Click-to-Toggle Links, Read-Only Indicators & Proxy Tooltips)
 >>
 endobj
 149 0 obj
 <<
-/Dest [ 72 0 R /Fit ] /Parent 146 0 R /Prev 148 0 R /Title (Dwell, Dimension, Color & Font-Scale Controls)
+/Dest [ 72 0 R /XYZ null 171.31 null ] /Parent 146 0 R /Prev 148 0 R /Title (Dwell, Dimension, Color & Font-Scale Controls)
 >>
 endobj
 150 0 obj
 <<
-/Count 14 /Dest [ 73 0 R /Fit ] /First 151 0 R /Last 169 0 R /Next 173 0 R /Parent 117 0 R 
+/Count 14 /Dest [ 73 0 R /XYZ null 468.5 null ] /First 151 0 R /Last 169 0 R /Next 173 0 R /Parent 117 0 R 
   /Prev 145 0 R /Title (5. Modern LuiGee Widgets)
 >>
 endobj
 151 0 obj
 <<
-/Dest [ 73 0 R /Fit ] /Next 152 0 R /Parent 150 0 R /Title (Tactile Animated Toggle Switches \(ToggleButton & ToggleButtons\))
+/Dest [ 73 0 R /XYZ null 412.37 null ] /Next 152 0 R /Parent 150 0 R /Title (Tactile Animated Toggle Switches \(ToggleButton & ToggleButtons\))
 >>
 endobj
 152 0 obj
 <<
-/Dest [ 74 0 R /Fit ] /Next 153 0 R /Parent 150 0 R /Prev 151 0 R /Title (Mouse-Wheel Sliders, Drags, Combos & Resettable Controls)
+/Dest [ 74 0 R /XYZ null 740 null ] /Next 153 0 R /Parent 150 0 R /Prev 151 0 R /Title (Mouse-Wheel Sliders, Drags, Combos & Resettable Controls)
 >>
 endobj
 153 0 obj
 <<
-/Count -5 /Dest [ 75 0 R /Fit ] /First 154 0 R /Last 158 0 R /Next 159 0 R /Parent 150 0 R 
+/Count -5 /Dest [ 75 0 R /XYZ null 593.9 null ] /First 154 0 R /Last 158 0 R /Next 159 0 R /Parent 150 0 R 
   /Prev 152 0 R /Title (Avionics Rotary Knobs & Dimmer Dials \(imgui.Knob, imgui.KnobWithReset, imgui.DimmerKnob\))
 >>
 endobj
 154 0 obj
 <<
-/Dest [ 75 0 R /Fit ] /Next 155 0 R /Parent 153 0 R /Title (changed, new_val = imgui.Knob\(label, val, [min], [max], [format], [radius], [wheel_step], [flags]\))
+/Dest [ 75 0 R /XYZ null 374.72 null ] /Next 155 0 R /Parent 153 0 R /Title (changed, new_val = imgui.Knob\(label, val, [min], [max], [format], [radius], [wheel_step], [flags]\))
 >>
 endobj
 155 0 obj
 <<
-/Dest [ 75 0 R /Fit ] /Next 156 0 R /Parent 153 0 R /Prev 154 0 R /Title (changed, new_val = imgui.KnobWithReset\(label, val, min, max, default_val, [format], [radius], [wheel_step], [reset_tooltip], [flags]\))
+/Dest [ 75 0 R /XYZ null 324.52 null ] /Next 156 0 R /Parent 153 0 R /Prev 154 0 R /Title (changed, new_val = imgui.KnobWithReset\(label, val, min, max, default_val, [format], [radius], [wheel_step], [reset_tooltip], [flags]\))
 >>
 endobj
 156 0 obj
 <<
-/Dest [ 75 0 R /Fit ] /Next 157 0 R /Parent 153 0 R /Prev 155 0 R /Title (changed, new_val = imgui.DimmerKnob\(label, val, [min_active], [max], [default_val], [format], [radius], [wheel_step], [has_off_detente], [v_off], [flags]\))
+/Dest [ 75 0 R /XYZ null 261.32 null ] /Next 157 0 R /Parent 153 0 R /Prev 155 0 R /Title (changed, new_val = imgui.DimmerKnob\(label, val, [min_active], [max], [default_val], [format], [radius], [wheel_step], [has_off_detente], [v_off], [flags]\))
 >>
 endobj
 157 0 obj
 <<
-/Dest [ 75 0 R /Fit ] /Next 158 0 R /Parent 153 0 R /Prev 156 0 R /Title (changed, new_val = imgui.KnobPercent\(label, val, [default_val], [min], [max], [format], [radius], [wheel_step], [flags]\))
+/Dest [ 75 0 R /XYZ null 148.12 null ] /Next 158 0 R /Parent 153 0 R /Prev 156 0 R /Title (changed, new_val = imgui.KnobPercent\(label, val, [default_val], [min], [max], [format], [radius], [wheel_step], [flags]\))
 >>
 endobj
 158 0 obj
 <<
-/Dest [ 76 0 R /Fit ] /Parent 153 0 R /Prev 157 0 R /Title (Layout & Behavior Flags \(imgui.KnobFlags\))
+/Dest [ 76 0 R /XYZ null 741 null ] /Parent 153 0 R /Prev 157 0 R /Title (Layout & Behavior Flags \(imgui.KnobFlags\))
 >>
 endobj
 159 0 obj
 <<
-/Dest [ 76 0 R /Fit ] /Next 160 0 R /Parent 150 0 R /Prev 153 0 R /Title (changed, new_val = imgui.AdjustItemOnMouseWheel\(val, min, max, [step]\))
+/Dest [ 76 0 R /XYZ null 290.9 null ] /Next 160 0 R /Parent 150 0 R /Prev 153 0 R /Title (changed, new_val = imgui.AdjustItemOnMouseWheel\(val, min, max, [step]\))
 >>
 endobj
 160 0 obj
 <<
-/Dest [ 77 0 R /Fit ] /Next 161 0 R /Parent 150 0 R /Prev 159 0 R /Title (changed, new_idx = imgui.CycleItemOnMouseWheel\(idx, count, [wrap], [natural_list_order], [set_cursor]\))
+/Dest [ 77 0 R /XYZ null 740 null ] /Next 161 0 R /Parent 150 0 R /Prev 159 0 R /Title (changed, new_idx = imgui.CycleItemOnMouseWheel\(idx, count, [wrap], [natural_list_order], [set_cursor]\))
 >>
 endobj
 161 0 obj
 <<
-/Dest [ 77 0 R /Fit ] /Next 162 0 R /Parent 150 0 R /Prev 160 0 R /Title (Clickable Links & Active Cursor Affordances \(imgui.ButtonLink, TextLink, ExternalTextLink, CheckboxLink, ...\))
+/Dest [ 77 0 R /XYZ null 453.02 null ] /Next 162 0 R /Parent 150 0 R /Prev 160 0 R /Title (Clickable Links & Active Cursor Affordances \(imgui.ButtonLink, TextLink, ExternalTextLink, CheckboxLink, ...\))
 >>
 endobj
 162 0 obj
 <<
-/Dest [ 78 0 R /Fit ] /Next 163 0 R /Parent 150 0 R /Prev 161 0 R /Title (Activity Spinners & Radial Countdown Dials \(Spinner, RadialTimer, CountdownTimer\))
+/Dest [ 78 0 R /XYZ null 740 null ] /Next 163 0 R /Parent 150 0 R /Prev 161 0 R /Title (Activity Spinners & Radial Countdown Dials \(Spinner, RadialTimer, CountdownTimer\))
 >>
 endobj
 163 0 obj
 <<
-/Dest [ 78 0 R /Fit ] /Next 164 0 R /Parent 150 0 R /Prev 162 0 R /Title (clicked = imgui.ResetButton\(str_id, [is_modified], [width], [abutting], [tooltip], [is_restore_mode]\))
+/Dest [ 78 0 R /XYZ null 466.01 null ] /Next 164 0 R /Parent 150 0 R /Prev 162 0 R /Title (clicked = imgui.ResetButton\(str_id, [is_modified], [width], [abutting], [tooltip], [is_restore_mode]\))
 >>
 endobj
 164 0 obj
 <<
-/Dest [ 78 0 R /Fit ] /Next 165 0 R /Parent 150 0 R /Prev 163 0 R /Title (Clipboard Copy Buttons \(CopyButton & CopyLastItemButton\))
+/Dest [ 78 0 R /XYZ null 250.83 null ] /Next 165 0 R /Parent 150 0 R /Prev 163 0 R /Title (Clipboard Copy Buttons \(CopyButton & CopyLastItemButton\))
 >>
 endobj
 165 0 obj
 <<
-/Dest [ 79 0 R /Fit ] /Next 166 0 R /Parent 150 0 R /Prev 164 0 R /Title (start_idx, end_idx, cur_pos = imgui.GetInputTextSelection\(\))
+/Dest [ 79 0 R /XYZ null 643 null ] /Next 166 0 R /Parent 150 0 R /Prev 164 0 R /Title (start_idx, end_idx, cur_pos = imgui.GetInputTextSelection\(\))
 >>
 endobj
 166 0 obj
 <<
-/Dest [ 79 0 R /Fit ] /Next 167 0 R /Parent 150 0 R /Prev 165 0 R /Title (imgui.SetInputTextSelection\(start_idx, end_idx\))
+/Dest [ 79 0 R /XYZ null 566.41 null ] /Next 167 0 R /Parent 150 0 R /Prev 165 0 R /Title (imgui.SetInputTextSelection\(start_idx, end_idx\))
 >>
 endobj
 167 0 obj
 <<
-/Dest [ 79 0 R /Fit ] /Next 168 0 R /Parent 150 0 R /Prev 166 0 R /Title (delta = imgui.GetMouseWheel\([consume]\), GetMouseWheelH\([consume]\), and GetMouseWheelEither\([consume]\))
+/Dest [ 79 0 R /XYZ null 401.38 null ] /Next 168 0 R /Parent 150 0 R /Prev 166 0 R /Title (delta = imgui.GetMouseWheel\([consume]\), GetMouseWheelH\([consume]\), and GetMouseWheelEither\([consume]\))
 >>
 endobj
 168 0 obj
 <<
-/Dest [ 79 0 R /Fit ] /Next 169 0 R /Parent 150 0 R /Prev 167 0 R /Title (Standalone Procedural Badges, Pills & Keycaps)
+/Dest [ 79 0 R /XYZ null 253.2 null ] /Next 169 0 R /Parent 150 0 R /Prev 167 0 R /Title (Standalone Procedural Badges, Pills & Keycaps)
 >>
 endobj
 169 0 obj
 <<
-/Count -3 /Dest [ 80 0 R /Fit ] /First 170 0 R /Last 172 0 R /Parent 150 0 R /Prev 168 0 R 
+/Count -3 /Dest [ 80 0 R /XYZ null 643 null ] /First 170 0 R /Last 172 0 R /Parent 150 0 R /Prev 168 0 R 
   /Title (In-Cockpit File Dialogs & File Picker Suite)
 >>
 endobj
 170 0 obj
 <<
-/Dest [ 80 0 R /Fit ] /Next 171 0 R /Parent 169 0 R /Title (changed, chosen_file = imgui.FilePickerCombo\(label, current_file, directory, [extensions], [flags]\))
+/Dest [ 80 0 R /XYZ null 531.41 null ] /Next 171 0 R /Parent 169 0 R /Title (changed, chosen_file = imgui.FilePickerCombo\(label, current_file, directory, [extensions], [flags]\))
 >>
 endobj
 171 0 obj
 <<
-/Dest [ 80 0 R /Fit ] /Next 172 0 R /Parent 169 0 R /Prev 170 0 R /Title (confirmed, chosen_path, still_open = imgui.OpenFileDialog\(title, is_open, [starting_dir], [extensions]\))
+/Dest [ 80 0 R /XYZ null 383.41 null ] /Next 172 0 R /Parent 169 0 R /Prev 170 0 R /Title (confirmed, chosen_path, still_open = imgui.OpenFileDialog\(title, is_open, [starting_dir], [extensions]\))
 >>
 endobj
 172 0 obj
 <<
-/Dest [ 80 0 R /Fit ] /Parent 169 0 R /Prev 171 0 R /Title (confirmed, save_path, still_open = imgui.SaveFileDialog\(title, is_open, [starting_dir], [default_filename], [extensions]\))
+/Dest [ 80 0 R /XYZ null 222.35 null ] /Parent 169 0 R /Prev 171 0 R /Title (confirmed, save_path, still_open = imgui.SaveFileDialog\(title, is_open, [starting_dir], [default_filename], [extensions]\))
 >>
 endobj
 173 0 obj
 <<
-/Count 1 /Dest [ 81 0 R /Fit ] /First 174 0 R /Last 174 0 R /Next 175 0 R /Parent 117 0 R 
+/Count 1 /Dest [ 81 0 R /XYZ null 277.2 null ] /First 174 0 R /Last 174 0 R /Next 175 0 R /Parent 117 0 R 
   /Prev 150 0 R /Title (6. Dynamic ImGui Mouse Cursors)
 >>
 endobj
 174 0 obj
 <<
-/Dest [ 81 0 R /Fit ] /Parent 173 0 R /Title (Disabling or Customizing Cursors)
+/Dest [ 81 0 R /XYZ null 129.07 null ] /Parent 173 0 R /Title (Disabling or Customizing Cursors)
 >>
 endobj
 175 0 obj
 <<
-/Count 10 /Dest [ 82 0 R /Fit ] /First 176 0 R /Last 186 0 R /Next 187 0 R /Parent 117 0 R 
+/Count 10 /Dest [ 82 0 R /XYZ null 474.3 null ] /First 176 0 R /Last 186 0 R /Next 187 0 R /Parent 117 0 R 
   /Prev 173 0 R /Title (7. Directional Popups, Pulldowns, Typography & Themes)
 >>
 endobj
 176 0 obj
 <<
-/Count -1 /Dest [ 82 0 R /Fit ] /First 177 0 R /Last 177 0 R /Next 178 0 R /Parent 175 0 R 
+/Count -1 /Dest [ 82 0 R /XYZ null 418.17 null ] /First 177 0 R /Last 177 0 R /Next 178 0 R /Parent 175 0 R 
   /Title (1. imgui.SelectPulldown\(label, current_item, items, [tooltips], [width], [anchor], [align], [wrap], [natural_list_order]\) -> changed, new_item)
 >>
 endobj
 177 0 obj
 <<
-/Dest [ 83 0 R /Fit ] /Parent 176 0 R /Title (Global Caret Configuration)
+/Dest [ 83 0 R /XYZ null 487.2 null ] /Parent 176 0 R /Title (Global Caret Configuration)
 >>
 endobj
 178 0 obj
 <<
-/Dest [ 83 0 R /Fit ] /Next 179 0 R /Parent 175 0 R /Prev 176 0 R /Title (2. Directional Popup Item Anchoring)
+/Dest [ 83 0 R /XYZ null 435.1 null ] /Next 179 0 R /Parent 175 0 R /Prev 176 0 R /Title (2. Directional Popup Item Anchoring)
 >>
 endobj
 179 0 obj
 <<
-/Dest [ 84 0 R /Fit ] /Next 180 0 R /Parent 175 0 R /Prev 178 0 R /Title (2b. Hover-Latching Menu Strip \(BeginMenuStrip / BeginStripMenu\))
+/Dest [ 84 0 R /XYZ null 518.4 null ] /Next 180 0 R /Parent 175 0 R /Prev 178 0 R /Title (2b. Hover-Latching Menu Strip \(BeginMenuStrip / BeginStripMenu\))
 >>
 endobj
 180 0 obj
 <<
-/Dest [ 85 0 R /Fit ] /Next 181 0 R /Parent 175 0 R /Prev 179 0 R /Title (3. Standalone Inline StyledText \(imgui.TextStyled / imgui.StyledText\))
+/Dest [ 85 0 R /XYZ null 437.3 null ] /Next 181 0 R /Parent 175 0 R /Prev 179 0 R /Title (3. Standalone Inline StyledText \(imgui.TextStyled / imgui.StyledText\))
 >>
 endobj
 181 0 obj
 <<
-/Dest [ 86 0 R /Fit ] /Next 182 0 R /Parent 175 0 R /Prev 180 0 R /Title (4. Semantic Font Role Direct Text Helpers)
+/Dest [ 86 0 R /XYZ null 342.5079 null ] /Next 182 0 R /Parent 175 0 R /Prev 180 0 R /Title (4. Semantic Font Role Direct Text Helpers)
 >>
 endobj
 182 0 obj
 <<
-/Dest [ 86 0 R /Fit ] /Next 183 0 R /Parent 175 0 R /Prev 181 0 R /Title (5. Semantic Font Roles \(imgui.PushFontRole / PopFontRole / SetFontRole\))
+/Dest [ 86 0 R /XYZ null 217.9179 null ] /Next 183 0 R /Parent 175 0 R /Prev 181 0 R /Title (5. Semantic Font Roles \(imgui.PushFontRole / PopFontRole / SetFontRole\))
 >>
 endobj
 183 0 obj
 <<
-/Dest [ 87 0 R /Fit ] /Next 184 0 R /Parent 175 0 R /Prev 182 0 R /Title (6. First-Class Named Badges & Pills \(imgui.BadgeNamed / imgui.PillNamed\))
+/Dest [ 87 0 R /XYZ null 666.6 null ] /Next 184 0 R /Parent 175 0 R /Prev 182 0 R /Title (6. First-Class Named Badges & Pills \(imgui.BadgeNamed / imgui.PillNamed\))
 >>
 endobj
 184 0 obj
 <<
-/Dest [ 87 0 R /Fit ] /Next 185 0 R /Parent 175 0 R /Prev 183 0 R /Title (7. In-Memory Image Service \(imgui.RegisterMemoryImage\))
+/Dest [ 87 0 R /XYZ null 567.41 null ] /Next 185 0 R /Parent 175 0 R /Prev 183 0 R /Title (7. In-Memory Image Service \(imgui.RegisterMemoryImage\))
 >>
 endobj
 185 0 obj
 <<
-/Dest [ 87 0 R /Fit ] /Next 186 0 R /Parent 175 0 R /Prev 184 0 R /Title (8. Cockpit Themes & OS URL / Document Launchers)
+/Dest [ 87 0 R /XYZ null 188.82 null ] /Next 186 0 R /Parent 175 0 R /Prev 184 0 R /Title (8. Cockpit Themes & OS URL / Document Launchers)
 >>
 endobj
 186 0 obj
 <<
-/Dest [ 88 0 R /Fit ] /Parent 175 0 R /Prev 185 0 R /Title (9. Two-Layer Zoomable Viewport \(imgui.BeginZoomedViewport / ZoomViewportControls\))
+/Dest [ 88 0 R /XYZ null 307.9633 null ] /Parent 175 0 R /Prev 185 0 R /Title (9. Two-Layer Zoomable Viewport \(imgui.BeginZoomedViewport / ZoomViewportControls\))
 >>
 endobj
 187 0 obj
 <<
-/Count 3 /Dest [ 89 0 R /Fit ] /First 188 0 R /Last 190 0 R /Next 191 0 R /Parent 117 0 R 
+/Count 3 /Dest [ 89 0 R /XYZ null 540.9 null ] /First 188 0 R /Last 190 0 R /Next 191 0 R /Parent 117 0 R 
   /Prev 175 0 R /Title (8. Turnkey In-Sim Manual Viewers \(imgui.DocWindow & imgui.DocumentViewer\))
 >>
 endobj
 188 0 obj
 <<
-/Dest [ 89 0 R /Fit ] /Next 189 0 R /Parent 187 0 R /Title (1. Prefab X-Plane Manual Window \(imgui.DocWindow / float_wnd_create_doc\))
+/Dest [ 89 0 R /XYZ null 406.77 null ] /Next 189 0 R /Parent 187 0 R /Title (1. Prefab X-Plane Manual Window \(imgui.DocWindow / float_wnd_create_doc\))
 >>
 endobj
 189 0 obj
 <<
-/Dest [ 90 0 R /Fit ] /Next 190 0 R /Parent 187 0 R /Prev 188 0 R /Title (2. Standalone Embedded Viewer \(imgui.DocumentViewer / imgui.DocViewer\))
+/Dest [ 90 0 R /XYZ null 304.4 null ] /Next 190 0 R /Parent 187 0 R /Prev 188 0 R /Title (2. Standalone Embedded Viewer \(imgui.DocumentViewer / imgui.DocViewer\))
 >>
 endobj
 190 0 obj
 <<
-/Dest [ 91 0 R /Fit ] /Parent 187 0 R /Prev 189 0 R /Title (3. Built-In ImGee Interactive Showcase \(ShowImGeeDemoContent & ShowImGeeDemoWindow\))
+/Dest [ 91 0 R /XYZ null 588 null ] /Parent 187 0 R /Prev 189 0 R /Title (3. Built-In ImGee Interactive Showcase \(ShowImGeeDemoContent & ShowImGeeDemoWindow\))
 >>
 endobj
 191 0 obj
 <<
-/Count 2 /Dest [ 91 0 R /Fit ] /First 192 0 R /Last 197 0 R /Next 198 0 R /Parent 117 0 R 
+/Count 2 /Dest [ 91 0 R /XYZ null 221.91 null ] /First 192 0 R /Last 197 0 R /Next 198 0 R /Parent 117 0 R 
   /Prev 187 0 R /Title (9. Managed LuiGee Windows \(create_luigee_window\) & VR Ergonomics)
 >>
 endobj
 192 0 obj
 <<
-/Count -4 /Dest [ 91 0 R /Fit ] /First 193 0 R /Last 196 0 R /Next 197 0 R /Parent 191 0 R 
+/Count -4 /Dest [ 91 0 R /XYZ null 152.78 null ] /First 193 0 R /Last 196 0 R /Next 197 0 R /Parent 191 0 R 
   /Title (1. Creating a Managed Window \(create_luigee_window\))
 >>
 endobj
 193 0 obj
 <<
-/Dest [ 92 0 R /Fit ] /Next 194 0 R /Parent 192 0 R /Title (Two Chrome Styles \(chrome = "panel" vs "widget"\))
+/Dest [ 92 0 R /XYZ null 689 null ] /Next 194 0 R /Parent 192 0 R /Title (Two Chrome Styles \(chrome = "panel" vs "widget"\))
 >>
 endobj
 194 0 obj
 <<
-/Dest [ 93 0 R /Fit ] /Next 195 0 R /Parent 192 0 R /Prev 193 0 R /Title (Options Table Reference)
+/Dest [ 93 0 R /XYZ null 154.1792 null ] /Next 195 0 R /Parent 192 0 R /Prev 193 0 R /Title (Options Table Reference)
 >>
 endobj
 195 0 obj
 <<
-/Dest [ 95 0 R /Fit ] /Next 196 0 R /Parent 192 0 R /Prev 194 0 R /Title (Handle Methods & Per-Window Custom Preferences)
+/Dest [ 95 0 R /XYZ null 597.5 null ] /Next 196 0 R /Parent 192 0 R /Prev 194 0 R /Title (Handle Methods & Per-Window Custom Preferences)
 >>
 endobj
 196 0 obj
 <<
-/Dest [ 95 0 R /Fit ] /Parent 192 0 R /Prev 195 0 R /Title (Low-Level Glass & Chrome Helpers \(for float_wnd_create Scripts\))
+/Dest [ 95 0 R /XYZ null 282.9 null ] /Parent 192 0 R /Prev 195 0 R /Title (Low-Level Glass & Chrome Helpers \(for float_wnd_create Scripts\))
 >>
 endobj
 197 0 obj
 <<
-/Dest [ 96 0 R /Fit ] /Parent 191 0 R /Prev 192 0 R /Title (2. VR Cockpit Ergonomics \(Automatic in ImgWindow v2.7.0 & ImGee v1.7.0\))
+/Dest [ 96 0 R /XYZ null 740 null ] /Parent 191 0 R /Prev 192 0 R /Title (2. VR Cockpit Ergonomics \(Automatic in ImgWindow v2.7.0 & ImGee v1.7.0\))
 >>
 endobj
 198 0 obj
 <<
-/Dest [ 96 0 R /Fit ] /Next 199 0 R /Parent 117 0 R /Prev 191 0 R /Title (10. Universal C++ & Lua Alias Matrix)
+/Dest [ 96 0 R /XYZ null 334.4206 null ] /Next 199 0 R /Parent 117 0 R /Prev 191 0 R /Title (10. Universal C++ & Lua Alias Matrix)
 >>
 endobj
 199 0 obj
 <<
-/Dest [ 100 0 R /Fit ] /Next 200 0 R /Parent 117 0 R /Prev 198 0 R /Title (11. Complete Interactive Script Recipe)
+/Dest [ 100 0 R /XYZ null 668 null ] /Next 200 0 R /Parent 117 0 R /Prev 198 0 R /Title (11. Complete Interactive Script Recipe)
 >>
 endobj
 200 0 obj
 <<
-/Count 3 /Dest [ 101 0 R /Fit ] /First 201 0 R /Last 203 0 R /Parent 117 0 R /Prev 199 0 R 
+/Count 3 /Dest [ 101 0 R /XYZ null 580.4 null ] /First 201 0 R /Last 203 0 R /Parent 117 0 R /Prev 199 0 R 
   /Title (12. Bundled Demonstration Scripts & Add-ons)
 >>
 endobj
 201 0 obj
 <<
-/Dest [ 101 0 R /Fit ] /Next 202 0 R /Parent 200 0 R /Title (1. ImGui_LuiGee_Demo.lua \(Visual Feature Showcase & Live Manual Launcher\))
+/Dest [ 101 0 R /XYZ null 537.27 null ] /Next 202 0 R /Parent 200 0 R /Title (1. ImGui_LuiGee_Demo.lua \(Visual Feature Showcase & Live Manual Launcher\))
 >>
 endobj
 202 0 obj
 <<
-/Dest [ 101 0 R /Fit ] /Next 203 0 R /Parent 200 0 R /Prev 201 0 R /Title (2. ImGui_LuiGee_sound_settings.lua \(Compact "widget"-Mode Rotary Audio Mixer\))
+/Dest [ 101 0 R /XYZ null 181.68 null ] /Next 203 0 R /Parent 200 0 R /Prev 201 0 R /Title (2. ImGui_LuiGee_sound_settings.lua \(Compact "widget"-Mode Rotary Audio Mixer\))
 >>
 endobj
 203 0 obj
 <<
-/Dest [ 102 0 R /Fit ] /Parent 200 0 R /Prev 202 0 R /Title (3. CockpitNotes Add-on \(CockpitNotes.lua\))
+/Dest [ 102 0 R /XYZ null 740 null ] /Parent 200 0 R /Prev 202 0 R /Title (3. CockpitNotes Add-on \(CockpitNotes.lua\))
 >>
 endobj
 204 0 obj
@@ -2161,138 +2161,138 @@ xref
 0003662913 00000 n 
 0003663195 00000 n 
 0003663273 00000 n 
-0003663425 00000 n 
-0003663526 00000 n 
-0003663630 00000 n 
-0003663815 00000 n 
-0003663925 00000 n 
-0003664070 00000 n 
-0003664196 00000 n 
-0003664343 00000 n 
-0003664482 00000 n 
-0003664638 00000 n 
-0003664774 00000 n 
-0003664955 00000 n 
-0003665175 00000 n 
-0003665339 00000 n 
-0003665526 00000 n 
-0003665654 00000 n 
-0003665808 00000 n 
-0003665951 00000 n 
-0003666169 00000 n 
-0003666291 00000 n 
-0003666482 00000 n 
-0003666616 00000 n 
-0003666768 00000 n 
-0003666900 00000 n 
-0003667040 00000 n 
-0003667180 00000 n 
-0003667333 00000 n 
-0003667536 00000 n 
-0003667668 00000 n 
-0003667859 00000 n 
-0003668018 00000 n 
-0003668148 00000 n 
-0003668313 00000 n 
-0003668463 00000 n 
-0003668618 00000 n 
-0003668849 00000 n 
-0003669034 00000 n 
-0003669268 00000 n 
-0003669523 00000 n 
-0003669744 00000 n 
-0003669872 00000 n 
-0003670043 00000 n 
-0003670246 00000 n 
-0003670456 00000 n 
-0003670638 00000 n 
-0003670840 00000 n 
-0003670997 00000 n 
-0003671157 00000 n 
-0003671305 00000 n 
-0003671511 00000 n 
-0003671655 00000 n 
-0003671825 00000 n 
-0003672011 00000 n 
-0003672215 00000 n 
-0003672423 00000 n 
-0003672593 00000 n 
-0003672696 00000 n 
+0003663443 00000 n 
+0003663558 00000 n 
+0003663681 00000 n 
+0003663885 00000 n 
+0003664009 00000 n 
+0003664171 00000 n 
+0003664314 00000 n 
+0003664477 00000 n 
+0003664633 00000 n 
+0003664806 00000 n 
+0003664958 00000 n 
+0003665155 00000 n 
+0003665394 00000 n 
+0003665577 00000 n 
+0003665783 00000 n 
+0003665930 00000 n 
+0003666100 00000 n 
+0003666260 00000 n 
+0003666495 00000 n 
+0003666634 00000 n 
+0003666839 00000 n 
+0003666990 00000 n 
+0003667159 00000 n 
+0003667308 00000 n 
+0003667465 00000 n 
+0003667624 00000 n 
+0003667793 00000 n 
+0003668015 00000 n 
+0003668161 00000 n 
+0003668369 00000 n 
+0003668545 00000 n 
+0003668692 00000 n 
+0003668873 00000 n 
+0003669040 00000 n 
+0003669209 00000 n 
+0003669456 00000 n 
+0003669658 00000 n 
+0003669909 00000 n 
+0003670181 00000 n 
+0003670419 00000 n 
+0003670561 00000 n 
+0003670748 00000 n 
+0003670965 00000 n 
+0003671192 00000 n 
+0003671388 00000 n 
+0003671607 00000 n 
+0003671781 00000 n 
+0003671955 00000 n 
+0003672120 00000 n 
+0003672343 00000 n 
+0003672503 00000 n 
+0003672687 00000 n 
 0003672890 00000 n 
-0003673161 00000 n 
-0003673258 00000 n 
-0003673392 00000 n 
-0003673556 00000 n 
-0003673726 00000 n 
-0003673866 00000 n 
-0003674038 00000 n 
-0003674211 00000 n 
-0003674366 00000 n 
-0003674512 00000 n 
-0003674680 00000 n 
-0003674895 00000 n 
-0003675054 00000 n 
-0003675225 00000 n 
-0003675395 00000 n 
-0003675601 00000 n 
-0003675781 00000 n 
-0003675916 00000 n 
-0003676038 00000 n 
-0003676183 00000 n 
-0003676333 00000 n 
-0003676491 00000 n 
-0003676626 00000 n 
-0003676764 00000 n 
-0003676934 00000 n 
-0003677095 00000 n 
-0003677274 00000 n 
-0003677403 00000 n 
-0003677768 00000 n 
-0003680041 00000 n 
-0003682943 00000 n 
-0003685508 00000 n 
-0003688815 00000 n 
-0003691847 00000 n 
-0003694346 00000 n 
-0003697589 00000 n 
-0003700553 00000 n 
-0003702583 00000 n 
-0003704900 00000 n 
-0003707318 00000 n 
-0003710756 00000 n 
-0003713769 00000 n 
-0003716201 00000 n 
-0003719494 00000 n 
-0003722251 00000 n 
-0003725709 00000 n 
-0003728979 00000 n 
-0003731779 00000 n 
-0003734392 00000 n 
-0003736501 00000 n 
-0003739581 00000 n 
-0003742318 00000 n 
-0003744561 00000 n 
-0003747875 00000 n 
-0003750198 00000 n 
-0003753102 00000 n 
-0003754990 00000 n 
-0003758433 00000 n 
-0003761188 00000 n 
-0003764226 00000 n 
-0003766093 00000 n 
-0003767512 00000 n 
-0003771194 00000 n 
-0003774662 00000 n 
-0003777894 00000 n 
-0003780917 00000 n 
-0003784049 00000 n 
-0003787218 00000 n 
-0003790088 00000 n 
-0003793538 00000 n 
+0003673111 00000 n 
+0003673336 00000 n 
+0003673522 00000 n 
+0003673642 00000 n 
+0003673852 00000 n 
+0003674140 00000 n 
+0003674253 00000 n 
+0003674403 00000 n 
+0003674583 00000 n 
+0003674769 00000 n 
+0003674928 00000 n 
+0003675119 00000 n 
+0003675308 00000 n 
+0003675480 00000 n 
+0003675643 00000 n 
+0003675830 00000 n 
+0003676061 00000 n 
+0003676237 00000 n 
+0003676424 00000 n 
+0003676608 00000 n 
+0003676831 00000 n 
+0003677028 00000 n 
+0003677177 00000 n 
+0003677318 00000 n 
+0003677479 00000 n 
+0003677645 00000 n 
+0003677817 00000 n 
+0003677971 00000 n 
+0003678123 00000 n 
+0003678309 00000 n 
+0003678487 00000 n 
+0003678683 00000 n 
+0003678826 00000 n 
+0003679191 00000 n 
+0003681464 00000 n 
+0003684366 00000 n 
+0003686931 00000 n 
+0003690238 00000 n 
+0003693270 00000 n 
+0003695769 00000 n 
+0003699012 00000 n 
+0003701976 00000 n 
+0003704006 00000 n 
+0003706323 00000 n 
+0003708741 00000 n 
+0003712179 00000 n 
+0003715192 00000 n 
+0003717624 00000 n 
+0003720917 00000 n 
+0003723674 00000 n 
+0003727132 00000 n 
+0003730402 00000 n 
+0003733202 00000 n 
+0003735815 00000 n 
+0003737924 00000 n 
+0003741004 00000 n 
+0003743741 00000 n 
+0003745984 00000 n 
+0003749298 00000 n 
+0003751621 00000 n 
+0003754525 00000 n 
+0003756413 00000 n 
+0003759856 00000 n 
+0003762611 00000 n 
+0003765649 00000 n 
+0003767516 00000 n 
+0003768935 00000 n 
+0003772617 00000 n 
+0003776085 00000 n 
+0003779317 00000 n 
+0003782340 00000 n 
+0003785472 00000 n 
+0003788641 00000 n 
+0003791511 00000 n 
+0003794961 00000 n 
 trailer
 <<
 /ID 
-[<a4436bf627cb21184b273b81d0e9dec5><a4436bf627cb21184b273b81d0e9dec5>]
+[<b945102a3da8d6a3903e54df25bef68e><b945102a3da8d6a3903e54df25bef68e>]
 % ReportLab generated PDF document -- digest (opensource)
 
 /Info 116 0 R
@@ -2300,5 +2300,5 @@ trailer
 /Size 247
 >>
 startxref
-3794892
+3796315
 %%EOF
