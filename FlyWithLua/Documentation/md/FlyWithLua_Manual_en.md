@@ -493,7 +493,8 @@ Returns the value of the actual state of a joystick button. `button(i)` will res
 
 Returns the value of the state of a joystick button, as it was during the last frame. `last_button(i)` will result in `true` if the button was pressed, else it gives back `false`. The argument `i` must be an integer, ranging from 0 to 1599. Check out the number in X-Plane's advanced buttons menu.
 
-**Advice:** Always use `button()` and `last_button()` to grab joystick values, instead of using `DataRef("MyButton", "sim/joystick/joystick_button_values", "readonly", 123)`, if you like super fast code execution. The functions `button()` and `last_button()` deliver values much more efficiently than user-defined DataRefs.
+> [!TIP]
+> Always use `button()` and `last_button()` to grab joystick values instead of `DataRef("MyButton", "sim/joystick/joystick_button_values", "readonly", 123)` if you want fast code execution -- `button()` and `last_button()` deliver values much more efficiently than user-defined DataRefs.
 
 #### 2.2.10 `create_switch( button number, DataRef name, index, off value, on value )`
 1. *button number* = Number of the button, starting at 0 (zero).
@@ -718,140 +719,29 @@ Calculates a string of Lua code every single frame before flight loop. Can slow 
 
 Calculates a string of Lua code every single frame after flight loop. Can slow down the simulator at a glance. Use this function carefully!
 
-#### 2.2.41 `do_every_draw( "Lua code string" )`
-1. *Lua code string* = A string containing Lua code you want to be calculated every single draw.
+> [!WARNING]
+> **Legacy 2D Drawing, Bubbles & Global Input Functions Moved to Appendix A**<br/>
+> The legacy pre-XP11 2D screen-overlay and global input hooks (`do_every_draw()`, `do_on_keystroke()`, `do_on_mouse_wheel()`, `do_on_mouse_click()`, `draw_string*()`, `measure_string()`, and `*bubble()`) have been moved to **Appendix A** to keep this reference focused on modern APIs. They rely on deprecated OpenGL/GLUT calls or global simulator-wide input sniffing, **do not work in VR or popped-out windows**, and should **not** be used in new scripts.<br/>
+> **Use instead:** Build interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and expose user-bindable actions with **`create_command()`** (Section 2.2.45).
 
-Calculates a string of Lua code every single draw. Seems to be the same as `do_every_frame()`, but it is different. Only in this drawing callback you are able to draw things like colored text. To save CPU time, the automatic DataRefs to variables transfer is disabled during a draw callback. So do not read or write DataRefs, use it only to draw your messages.
-
-Can slow down the simulator at a glance. Use this function carefully!
-
-#### 2.2.42 `do_on_keystroke( "Lua code string" )`
-1. *Lua code string* = A string containing Lua code you want to be calculated every time when the user presses or releases a key.
-
-When the user (pilot) presses or releases a key, a keystroke event starts your Lua code given by this function. Lua provides these special variables, the last one is writable:
-
-1. *VKEY* = An integer value representing the key you pressed. Play around with this value a little bit, it is not the ASCII value.
-2. *CKEY* = The key as a char (string with a single letter).
-3. *SHIFT_KEY* = A boolean value, representing the state of the shift key. If a shift key is pressed, the value is `true`, else `false`.
-4. *OPTION_KEY* = A boolean value, representing the state of the option or alt key. If an option or alt key is pressed, the value is `true`, else `false`.
-5. *CONTROL_KEY* = A boolean value, representing the state of the control key. If a control key is pressed, the value is `true`, else `false`.
-6. *KEY_ACTION* = A string either resulting in `"pressed"` or `"released"`, depending on the user action.
-7. *RESUME_KEY* = A boolean value. If it is set to `true` your script will resume the keystroke and X-Plane will not recognize it. Default value is `false`, to not disturb X-Plane or other plugins.
-
-#### 2.2.43 `do_on_mouse_wheel( "Lua code string" )`
-1. *Lua code string* = A string containing Lua code you want to be calculated every time when the user presses, holds down or releases the primary mouse button.
-
-When the user (pilot) moves a mouse wheel, an event handler starts your Lua code given by this function. Lua provides these special variables, the last one is writable:
-
-1. *MOUSE_WHEEL_NUMBER* = An positive integer value starting with 0 (zero), indicating what wheel causes the event. Some operating systems allow more than one mouse wheel. If not, it will be always 0.
-2. *MOUSE_WHEEL_CLICKS* = An integer value indicating the number of steps the user moved the wheel. Can be positive or negative depending on the moving direction.
-3. *RESUME_MOUSE_WHEEL* = A boolean value. If it is set to `true` your script will resume the mouse wheel movement and X-Plane will not recognize it. Default value is `false`, to not disturb X-Plane or other plugins.
-
-#### 2.2.44 `do_on_mouse_click( "Lua code string" )`
-1. *Lua code string* = A string containing Lua code you want to be calculated every time when the user presses, holds down or releases the primary mouse button.
-
-When the user (pilot) presses, holds or releases the primary mouse button, an event handler starts your Lua code given by this function. Lua provides these special variables, the last one is writable:
-
-1. *MOUSE_STATUS* = A string either `"down"`, `"drag"` or `"up"`. `"down"` says, the user just starts pressing the button, `"drag"` means, he holds down the mouse button and if he releases the button, you get `"up"`.
-2. *RESUME_MOUSE_CLICK* = A boolean value. If it is set to `true` your script will resume the mouse click and X-Plane will not recognize it. Default value is `false`, to not disturb X-Plane or other plugins.
-
-#### 2.2.45 `do_on_exit( "Lua code string" )`
-1. *Lua code string* = A string containing Lua code you want to be executed when Lua stops. The will be executed only on normal stops, like changing the airport or aircraft or shutting down X-Plane. The code can/will not be execuded on errors.
+#### 2.2.41 `do_on_exit( "Lua code string" )`
+1. *Lua code string* = A string containing Lua code you want to be executed when Lua stops. This will be executed only on normal stops, like changing the airport or aircraft or shutting down X-Plane. The code can/will not be executed on errors.
 
 Use this function to collect code that is executed when Lua stops working because of a script reload. This is not for error handling, but can be useful if you want to store values to disk for the next time you start Lua.
 
-#### 2.2.46 `draw_string( x, y, "string" )`
-1. *x* = Horizontally position where you want to draw. Starts on the left side from 0 (Zero).
-2. *y* = Vertically position where you want to draw. Starts from the bottom with value 0 (Zero).
-3. *string* = The string you want to see on top of the screen.
-
-Prints a string onto the screen. Will only work during draw callbacks. The color is set to white.
-
-The drawing system is for advanced users only!
-
-#### 2.2.47 `draw_string( x, y, "string", "color" )`
-1. *x* = Horizontally position where you want to draw. Starts on the left side from 0 (Zero).
-2. *y* = Vertically position where you want to draw. Starts from the bottom with value 0 (Zero).
-3. *string* = The string you want to see on top of the screen.
-4. *color* = A string describing the color you want to choose.
-
-Prints a string onto the screen. Will only work during draw callbacks. The color can be `"white"`, `"black"`, `"grey"`, `"red"`, `"green"`, `"blue"`, `"yellow"`, `"magenta"` or `"cyan"`.
-
-The drawing system is for advanced users only!
-
-#### 2.2.48 `draw_string( x, y, "string", red, green, blue )`
-1. *x* = Horizontally position where you want to draw. Starts on the left side from 0 (Zero).
-2. *y* = Vertically position where you want to draw. Starts from the bottom with value 0 (Zero).
-3. *string* = The string you want to see on top of the screen.
-4. *red* = A float value from 0.0 to 1.0 choosing the red part of a RGB color.
-5. *green* = A float value from 0.0 to 1.0 choosing the green part of a RGB color.
-6. *blue* = A float value from 0.0 to 1.0 choosing the blue part of a RGB color.
-
-If the predefined color don't fit your needs, choose a custom RGB value.
-
-The drawing system is for advanced users only!
-
-#### 2.2.49 `draw_string_Helvetica_10( x, y, "string" )`
-1. *x* = Horizontally position where you want to draw. Starts on the left side from 0 (Zero).
-2. *y* = Vertically position where you want to draw. Starts from the bottom with value 0 (Zero).
-3. *string* = The string you want to see on top of the screen.
-
-Prints a string onto the screen. Will only work during draw callbacks.
-
-This will print the text to screen using the GLUT library instead of the X-Plane SDK. So you will have to set the color first by `glColor4f(red, green, blue, alpha)`. It will print the text using the bitmap font `GLUT_BITMAP_HELVETICA_10`.
-
-#### 2.2.50 `draw_string_Helvetica_12( x, y, "string" )`
-The same as above, but using the bitmap font `GLUT_BITMAP_HELVETICA_12`.
-
-#### 2.2.51 `draw_string_Helvetica_18( x, y, "string" )`
-The same as above, but using the bitmap font `GLUT_BITMAP_HELVETICA_18`.
-
-#### 2.2.52 `draw_string_Times_Roman_10( x, y, "string" )`
-The same as above, but using the bitmap font `GLUT_BITMAP_TIMES_ROMAN_10`.
-
-#### 2.2.53 `draw_string_Times_Roman_24( x, y, "string" )`
-The same as above, but using the bitmap font `GLUT_BITMAP_TIMES_ROMAN_24`.
-
-#### 2.2.54 `measure_string( "string" )`
-1. *string* = The string you want to measure.
-
-Returns the length of a given string in screen pixel as a float number. Calculation is based on the standard proportional font used by `draw_string()`.
-
-#### 2.2.55 `measure_string( "string", "font name" )`
-1. *string* = The string you want to measure.
-2. *font name* = The name of the font for use with GLUT.
-
-Returns the length of a given string in screen pixel as an integer number. Calculation is based on the font given by the second argument. It can be `Helvetica_10`, `Helvetica_12`, `Helvetica_18`, `Times_Roman_10` or `Times_Roman_24`.
-
-#### 2.2.56 `hight, width = bubble( x, y, "title", ... )`
-1. *x* = Horizontally position where you want to draw the bubble. Starts on the left side from 0 (Zero).
-2. *y* = Vertically position where you want to draw the bubble. Starts from the bottom with value 0 (Zero).
-3. *title* = The string you want to see on top of the bubble in a slightly bigger font size.
-4. . . . = An optional set of strings for the text lines. Each line must be a single string argument without an CR/LF in it.
-
-The function `bubble()` is only allowed inside the drawing loop callback. So only use it with `do_every_draw()` -- or you will see no result. The two returned arguments will give you the maximum x and y screen coordinate the bubble will use.
-
-The scripts `QNH_helper.lua` and `bubble copilot.lua` will show you some examples how to use bubbles.
-
-#### 2.2.57 `hight, width = big_bubble( x, y, "title", ... )`
-The same as `bubble()`, but with a bigger font size.
-
-#### 2.2.58 `hight, width = huge_bubble( x, y, "title", ... )`
-The same as `bubble()`, but with a much bigger font size.
-
-#### 2.2.59 `add_macro( "macro name", "Lua code string" )`
+#### 2.2.42 `add_macro( "macro name", "Lua code string" )`
 1. *macro name* = Name of the macro. This string is used for the menu entry.
 2. *Lua code string* = A string containing Lua code you want to be calculated when the user clicks on the menu entry.
 
 Make a menu entry to calculate a little piece of Lua code on demand.
 
-#### 2.2.60 `add_ATC_macro( "macro name", "Lua code string" )`
+#### 2.2.43 `add_ATC_macro( "macro name", "Lua code string" )`
 1. *macro name* = Name of the macro. This string is used for the menu entry.
 2. *Lua code string* = A string containing Lua code you want to be calculated when the user clicks on the menu entry.
 
 Make a menu entry to calculate a little piece of Lua code on demand. Menu entry will be created inside the ATC menu, instead of the macro menu. Nice to collect some radio settings for recurrent situations like flying home to your base airport. Can save a lot of clicks.
 
-#### 2.2.61 `add_macro( "macro name", "activation code string", "deactivation code string", "default state" )`
+#### 2.2.44 `add_macro( "macro name", "activation code string", "deactivation code string", "default state" )`
 1. *macro name* = Name of the macro. This string is used for the menu entry.
 2. *activation code string* = A string containing Lua code you want to be calculated when the user turns on the menu item.
 3. *deactivation code string* = A string containing Lua code you want to be calculated when the user turns off the menu item.
@@ -859,34 +749,35 @@ Make a menu entry to calculate a little piece of Lua code on demand. Menu entry 
 
 Creating a menu entry with a switch. Only possible for macro menu, not for the ATC menu. See the tutorial above for an example (auto setting the transponder).
 
-#### 2.2.62 `create_command( "command name", "command description", "begin code string", "continue code string", "end code string" )`
+#### 2.2.45 `create_command( "command name", "command description", "begin code string", "continue code string", "end code string" )`
 1. *command name* = Name of the command, as X-Plane wants it to be (slash separated).
 2. *command description* = A string describing your command. Can be found in X-Plane's keyboard and joystick menu.
 3. *begin code string* = A string containing Lua code you want to be calculated when the command begins.
 4. *continue code string* = A string containing Lua code you want to be calculated when the command continues (one per frame).
 5. *end code string* = A string containing Lua code you want to be calculated when the command ends.
 
-Creates a classic custom command. As you can check button states and call Lua functions direct in every frame loops, custom commands are pretty useless.
+Creates a custom X-Plane command that users can bind directly in X-Plane's Keyboard and Joystick settings -- the recommended, zero-polling way to expose script actions without using legacy global keystroke hooks.
 
-If you want to script a classic command to provide a nice new feature to the X-Plane universe, keep in mind that all of your little script have to contain classic code. Do not use modern code (variables connected to DataRefs). You will never know if the user, who downloaded your custom command script file, will use the same writable DataRef with a different variable name. If so, FlyWithLua will stop working and presents an error message.
+If you want to distribute a custom command script to other users, prefer local `dataref_table()` or `XPLMFindDataRef()` / `XPLMGetData*()` calls rather than global `DataRef()` variable bindings, so your script will never collide with another script that binds the same writable DataRef under a different global variable name.
 
-**Attention:** Never use a custom command name like "sim/...", or Austin will kill you.
+> [!WARNING]
+> Never use a custom command name starting with `"sim/..."`, or Austin will kill you.
 
 There is a demo script "`test command.lua`", showing how to use this powerful feature. And the QNH tool "`automatic set qnh.lua`" will also provide a custom command.
 
-#### 2.2.63 `table = directory_to_table( "path" )`
+#### 2.2.46 `table = directory_to_table( "path" )`
 1. *table* = A variable you want to be filled with a Lua table containing all filenames inside the given directory.
-2. *path* = A string with the path of the directory. The path can be written in Unix stile, independent from the OS FlyWithLua is running on.
+2. *path* = A string with the path of the directory. The path can be written in Unix style, independent from the OS FlyWithLua is running on.
 
 Will return a simple table containing all filenames in alphabetical order. Only the filenames are returned, without the path.
 
-#### 2.2.64 `place_aircraft_at( "ICAO" )`
+#### 2.2.47 `place_aircraft_at( "ICAO" )`
 1. *ICAO* = A string with the ICAO code of the airport you want to place the user to.
 
 Lua will be stopped for a moment and the plane will be replaced. This can take some time, so please be patient. Please remember that all Lua scripts will be reloaded after this action!
 
-#### 2.2.65 `load_aircraft( "path and full filename" )`
-1. *path and full filename* = A string with the path of your file. The path can be written in Unix stile, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
+#### 2.2.48 `load_aircraft( "path and full filename" )`
+1. *path and full filename* = A string with the path of your file. The path can be written in Unix style, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
 
 Lua will be stopped for a moment and the plane will be changed. This can take some time, so please be patient. Please remember that all Lua scripts will be reloaded after this action!
 
@@ -896,26 +787,26 @@ This is an example:
 load_aircraft("Aircraft/General Aviation/Cessna 172SP/Cessna_172SP.acf")
 ```
 <!-- vspace-ui: 8 -->
-#### 2.2.66 `load_situation( "path and full filename" )`
-1. *path and full filename* = A string with the path of your file. The path can be written in Unix stile, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
+#### 2.2.49 `load_situation( "path and full filename" )`
+1. *path and full filename* = A string with the path of your file. The path can be written in Unix style, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
 
 Lua will be stopped for a moment and the situation file will be loaded. This can take some time, so please be patient. Please remember that all Lua scripts will be reloaded after this action!
 
 This does the same as the menu item `File > Load Situation`.
 
-#### 2.2.67 `save_situation( "path and full filename" )`
-1. *path and full filename* = A string with the path of your file. The path can be written in Unix stile, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
+#### 2.2.50 `save_situation( "path and full filename" )`
+1. *path and full filename* = A string with the path of your file. The path can be written in Unix style, independent from the OS FlyWithLua is running on. You will need the full filename including the ending.
 
-The current situation is written into a file. You will have to use the ending ".sit" for situation files, to make sure that you can load them with X-Plane's menu.
+The current situation is written into a file. You will have to use the ending `.sit` for situation files, to make sure that you can load them with X-Plane's menu.
 
 This does the same as the menu item `File > Save Situation`.
 
-#### 2.2.68 `reload_scenery()`
-This will reload the scenery silently. But keep in mind that reloading the scenery will freeze the simulation for a couple of time, depending on the complexity of your scenery and the power of your CPU.
+#### 2.2.51 `reload_scenery()`
+This will reload the scenery silently. But keep in mind that reloading the scenery will freeze the simulation for a moment, depending on the complexity of your scenery and the power of your CPU.
 
 Reloading the scenery with this function call will not reload the scripts.
 
-#### 2.2.69 `crash_the_sim()`
+#### 2.2.52 `crash_the_sim()`
 Believe me, you will never ever want to know what this function does to your simulator.
 
 <!-- pagebreak -->
@@ -2028,9 +1919,9 @@ To shorten the code, FlyWithLua provides a function to declare a magic table in 
 
 Creating a new magic table to access the given DataRef, auto detecting the type of the DataRef.
 
-**The function dataref_table() initializes a direct access to the DataRef. This causes a conflict to the PLC *(See section "Understanding PLCs" for more info.)* behavior of FlyWithLua. As a consequence dataref_table() always forces the script to be classic code.**
-
-**Never use dataref() and dataref_table() together in the same script file!**
+> [!WARNING]
+> `dataref_table()` initializes direct access to the DataRef, which conflicts with FlyWithLua's automatic PLC syncing *(see Section 14, "Understanding PLCs")* and therefore forces the script into classic mode.<br/>
+> **Never mix `DataRef()` / `dataref()` and `dataref_table()` in the same script file!**
 
 <!-- pagebreak -->
 
@@ -2575,7 +2466,8 @@ The functions `do_sometimes()`, `do_often()` and `do-every_frame()` behave the s
 
 The trick in `BETA.lua` is, that we call a function `beta_print_xyz()` from the `do_every_draw()` command block. Lua jumps into the function `beta_print_xyz()`. This is a jump into the block automatically created by the file `BETA.lua`.
 
-**Important info:** A jump from one block into another block (as made by a function call) changes the view onto the variables (if local variables are declared)!
+> [!IMPORTANT]
+> A jump from one block into another block (as made by a function call) changes the scope of visible variables when `local` variables are declared!
 
 **Conclusion:** If you want to write code that does not make unwanted side-effects to other scripts, keep all variables local and mask everything you want to be done continuously in a function.
 
@@ -3007,7 +2899,8 @@ If you want to use the FFI access to the plugin SDK in more than one script, you
 ### 26.8 Using Lua For Windows
 If you don't like the extreme fast LuaJIT engine, and you are using [Lua For Windows](http://code.google.com/p/luaforwindows/) on a Windows system, then you can replace the Lua engine of FlyWithLua. When you change the engine, you will loose the libraries included by LuaJIT (FFI and Bit).
 
-**Doing the following steps changes the Lua engine of FlyWithLua. Every change on basic binary files is not supported by the FlyWithLua developer team! If you get problems after an engine change, solve it on your own or come back to the official FlyWithLua.**
+> [!CAUTION]
+> Following the steps below replaces FlyWithLua's Lua engine binary. Modifying core plugin binaries is **not supported** by the FlyWithLua developer team -- if you encounter problems after swapping the engine, revert to the official FlyWithLua build.
 
 This has to be done:
 
@@ -3050,12 +2943,102 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 <!-- pagebreak -->
 
-## Appendix A: Legacy 2D OpenGL Graphics
+## Appendix A: Legacy 2D OpenGL Drawing, Text, Bubbles & Global Input
 
-### A.1 Legacy OpenGL Graphics Functions
+> [!CAUTION]
+> **Legacy Pre-XP11 APIs -- Do Not Use in New Scripts**<br/>
+> Everything in this appendix uses raw 2D OpenGL/GLUT screen-overlay drawing or global simulator-wide keyboard/mouse interception. None of these functions work in VR or popped-out OS windows, they cannot be moved, resized, or zoomed, they can interfere with X-Plane and other plugins, and they carry no guarantee of long-term platform support.<br/>
+> **Use instead:** Build interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and bind user keys or controller buttons with **`create_command()`** (Section 2.2.45). This appendix is kept solely for reading and maintaining older scripts.
+
+### A.1 Legacy 2D Draw & Global Input Hooks
+
+#### A.1.1 `do_every_draw( "Lua code string" )`
+1. *Lua code string* = A string containing Lua code you want to be calculated every single draw.
+
+Calculates a string of Lua code every single draw. Only inside this legacy drawing callback can you call the 2D screen-drawing functions in Sections A.2 and A.3. To save CPU time, automatic DataRef-to-variable syncing is disabled during a draw callback, so do not read or write DataRefs here. Can slow down the simulator significantly.
+
+#### A.1.2 `do_on_keystroke( "Lua code string" )`
+1. *Lua code string* = A string containing Lua code you want to be calculated every time the user presses or releases a key.
+
+Intercepts raw keystroke events globally across the simulator. Prefer `create_command()` (Section 2.2.45) for new scripts. Lua provides these special variables (the last one is writable):
+
+1. *VKEY* = An integer value representing the key pressed (not the ASCII value).
+2. *CKEY* = The key as a single-character string.
+3. *SHIFT_KEY* = Boolean state of the Shift key (`true` / `false`).
+4. *OPTION_KEY* = Boolean state of the Option/Alt key (`true` / `false`).
+5. *CONTROL_KEY* = Boolean state of the Control key (`true` / `false`).
+6. *KEY_ACTION* = Either `"pressed"` or `"released"`.
+7. *RESUME_KEY* = Boolean; setting it to `true` consumes the keystroke so X-Plane will not see it (default `false`).
+
+#### A.1.3 `do_on_mouse_wheel( "Lua code string" )`
+1. *Lua code string* = A string containing Lua code you want to be calculated every time the user moves the mouse wheel.
+
+Intercepts mouse-wheel events globally across the simulator. Prefer ImGui / LuiGee window widgets (Chapter 4) for new scripts. Lua provides these special variables (the last one is writable):
+
+1. *MOUSE_WHEEL_NUMBER* = Non-negative integer identifying which wheel moved (always `0` on most systems).
+2. *MOUSE_WHEEL_CLICKS* = Positive or negative integer step count depending on wheel direction.
+3. *RESUME_MOUSE_WHEEL* = Boolean; setting it to `true` consumes the wheel event so X-Plane will not see it (default `false`).
+
+#### A.1.4 `do_on_mouse_click( "Lua code string" )`
+1. *Lua code string* = A string containing Lua code you want to be calculated every time the user presses, holds, or releases the primary mouse button.
+
+Intercepts primary mouse button clicks globally across the simulator. Prefer ImGui / LuiGee window widgets (Chapter 4) for new scripts. Lua provides these special variables (the last one is writable):
+
+1. *MOUSE_STATUS* = `"down"`, `"drag"`, or `"up"`.
+2. *RESUME_MOUSE_CLICK* = Boolean; setting it to `true` consumes the click so X-Plane will not see it (default `false`).
+
+### A.2 Legacy 2D Screen-Overlay Text & Bubbles
+
+#### A.2.1 `draw_string( x, y, "string" )`
+1. *x* = Horizontal screen position starting from `0` on the left.
+2. *y* = Vertical screen position starting from `0` at the bottom.
+3. *string* = The string to draw onto the raw 2D screen in white (only valid inside `do_every_draw()`).
+
+#### A.2.2 `draw_string( x, y, "string", "color" )`
+Same as above, with named color `"white"`, `"black"`, `"grey"`, `"red"`, `"green"`, `"blue"`, `"yellow"`, `"magenta"`, or `"cyan"`.
+
+#### A.2.3 `draw_string( x, y, "string", red, green, blue )`
+Same as above, with custom RGB floats from `0.0` to `1.0`.
+
+#### A.2.4 `draw_string_Helvetica_10( x, y, "string" )`
+Draws text onto the raw 2D screen using the legacy GLUT bitmap font `GLUT_BITMAP_HELVETICA_10` inside `do_every_draw()`. Set color first via `glColor4f(red, green, blue, alpha)`.
+
+#### A.2.5 `draw_string_Helvetica_12( x, y, "string" )`
+Same as above, using `GLUT_BITMAP_HELVETICA_12`.
+
+#### A.2.6 `draw_string_Helvetica_18( x, y, "string" )`
+Same as above, using `GLUT_BITMAP_HELVETICA_18`.
+
+#### A.2.7 `draw_string_Times_Roman_10( x, y, "string" )`
+Same as above, using `GLUT_BITMAP_TIMES_ROMAN_10`.
+
+#### A.2.8 `draw_string_Times_Roman_24( x, y, "string" )`
+Same as above, using `GLUT_BITMAP_TIMES_ROMAN_24`.
+
+#### A.2.9 `measure_string( "string" )`
+Returns the width of `string` in screen pixels (float) using the proportional font of `draw_string()`.
+
+#### A.2.10 `measure_string( "string", "font name" )`
+Returns the width of `string` in screen pixels (integer) for GLUT font `Helvetica_10`, `Helvetica_12`, `Helvetica_18`, `Times_Roman_10`, or `Times_Roman_24`.
+
+#### A.2.11 `height, width = bubble( x, y, "title", ... )`
+1. *x*, *y* = Screen coordinates (origin at bottom-left).
+2. *title* = Header line drawn in a slightly larger font.
+3. `...` = Optional single-line text strings (no CR/LF).
+
+Only works inside `do_every_draw()`. Returns the maximum x and y screen coordinates used by the bubble. Historical examples: `QNH_helper.lua` and `bubble copilot.lua`. For new status overlays, use a compact **LuiGee `"widget"` window** (Chapter 4).
+
+#### A.2.12 `height, width = big_bubble( x, y, "title", ... )`
+Same as `bubble()`, with a bigger font size.
+
+#### A.2.13 `height, width = huge_bubble( x, y, "title", ... )`
+Same as `bubble()`, with a much bigger font size.
+
+### A.3 Legacy OpenGL Graphics Functions
 *(Legacy 2D OpenGL -- retained for backwards compatibility with existing `do_every_draw()` scripts.)*
 
-**All OpenGL functions provided by FlyWithLua do not check their arguments!** This is a performance trade-off: passing `nil` or a non-number directly into OpenGL can crash or corrupt rendering.
+> [!CAUTION]
+> **All OpenGL functions provided by FlyWithLua do not check their arguments!** This is a performance trade-off: passing `nil` or a non-number directly into OpenGL can crash or corrupt rendering.
 
 | Function | Arguments | Purpose |
 | :--- | :--- | :--- |
@@ -3077,9 +3060,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 | `glColor4f(r, g, b, a)` | `r, g, b, a` (`0.0`..`1.0`) | Set active RGBA draw color with alpha |
 | `glRectf(x1, y1, x2, y2)` | `x1, y1, x2, y2` (numbers) | Draw a filled axis-aligned 2D rectangle |
 
-**Important:** FlyWithLua draws during X-Plane's 2D window draw phase using bottom-left screen coordinates (`x` increases right, `y` increases up, `z = 0`). Do not mutate raw OpenGL states directly -- call [XPLMSetGraphicsState()](https://developer.x-plane.com/sdk/XPLMGraphics/) instead.
+> [!IMPORTANT]
+> FlyWithLua draws during X-Plane's 2D window draw phase using bottom-left screen coordinates (`x` increases right, `y` increases up, `z = 0`). Do not mutate raw OpenGL states directly -- call [XPLMSetGraphicsState()](https://developer.x-plane.com/sdk/XPLMGraphics/) instead.
 
-#### A.1.1 `XPLMSetGraphicsState(EnableFog, NumberTexUnits, EnableLighting, EnableAlphaTesting, EnableAlphaBlending, EnableDepthTesting, EnableDepthWriting)`
+#### A.3.1 `XPLMSetGraphicsState(EnableFog, NumberTexUnits, EnableLighting, EnableAlphaTesting, EnableAlphaBlending, EnableDepthTesting, EnableDepthWriting)`
 Sets the OpenGL graphics state. All arguments are integers, 1 is on, 0 is off.
 
 FlyWithLua starts every drawing with
@@ -3232,7 +3216,8 @@ The first lines of code are loading the module "HUD" and define a DataRef variab
 
 The parameters of the next function are relative to the HUD container. So `0, 30, 80, 15` meens a screen area from 100/230 to 180/245, as this is 0/30 to 80/45 inside the HUD container.
 
-**We always define elements by there lower left corner. If we have to define an area instead of only a point, we add width and hight, not an upper right corner!**
+> [!NOTE]
+> Elements in the legacy `HUD` module are always defined by their **lower-left corner**, and areas are specified by adding **width and height** (not an upper-right corner).
 
 The same in line 8, the parameters `12, 20` points to 112/233 on the screen, as all sub-elements are relative to there "mother" element or container.
 
