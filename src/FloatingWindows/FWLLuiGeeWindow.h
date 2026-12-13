@@ -39,6 +39,7 @@ struct LuiGeeWindowConfig {
     int offsetY = 0;
     LuiGeePlacement placement = LuiGeePlacement::TopLeft;
     LuiGeeChromeStyle chromeStyle = LuiGeeChromeStyle::Panel;
+    bool adaptiveCollapse = false;        // false -> MinWidthLock (ImGee default); true -> narrow panels fold Row 2 into [gear]
     bool resizable = true;                // false -> fixed aspect (decoration=2), Zoom still scales proportionally!
     bool visible = true;
     bool persist = true;                  // true -> read/write <id>_prefs.ini

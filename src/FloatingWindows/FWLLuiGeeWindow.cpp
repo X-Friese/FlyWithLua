@@ -375,7 +375,9 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
     mChromeConfig.tier                  = (cfg.chromeStyle == LuiGeeChromeStyle::Widget)
         ? ImGui::WindowChromeTier::Widget
         : ImGui::WindowChromeTier::Panel;
-    mChromeConfig.width_policy          = ImGui::WindowChromeWidthPolicy::AdaptiveCollapse;
+    mChromeConfig.width_policy          = cfg.adaptiveCollapse
+        ? ImGui::WindowChromeWidthPolicy::AdaptiveCollapse
+        : ImGui::WindowChromeWidthPolicy::MinWidthLock;
     mChromeConfig.title                 = mSavedTitle.empty() ? nullptr : mSavedTitle.c_str();
     mChromeConfig.id_prefix             = "##FWLLuiGeeChrome";
     mChromeConfig.min_zoom              = cfg.minZoom;
@@ -1328,6 +1330,7 @@ int LuaCreateLuiGeeWindow(lua_State* L) {
         }
 
         readBool("resizable", nullptr, cfg.resizable);
+        readBool("adaptive_collapse", "collapse", cfg.adaptiveCollapse);
         readBool("visible", nullptr, cfg.visible);
         readBool("persist", "save_prefs", cfg.persist);
         readBool("destroy_on_close", nullptr, cfg.destroyOnClose);
