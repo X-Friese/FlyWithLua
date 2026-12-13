@@ -48,7 +48,7 @@ lin_x64/lin.xpl
 32/lua51.dll
 32/luajit.dylib
 
-# Obsolete / retired Documentation files (removed in v2.8.26+)
+# Obsolete / retired Documentation files (removed in v2.9.0+)
 Documentation/Ein_Arcaze_USB_ansteuern.epub
 Documentation/First_Steps_Programming_FlyWithLua.epub
 Documentation/FlyWithLua_Manual_en.epub
@@ -60,7 +60,7 @@ Documentation/FlyWithLua_FloatingWindows_Imgui_Info.pdf
 Documentation/FlyWithLua_NG_en_Manual.odt
 Documentation/FlyWithLua_NG_en_Manual.pdf
 
-# Companion guides moved to Documentation/Guides/ (PDF) and Documentation/md/ (Markdown) (v2.8.26+)
+# Companion guides moved to Documentation/Guides/ (PDF) and Documentation/md/ (Markdown) (v2.9.0+)
 Documentation/FlyWithLua_Manual_en.md
 Documentation/FlyWithLua_Dear_ImGui_Font_Guide.md
 Documentation/FlyWithLua_Dear_ImGui_Font_Guide.pdf
@@ -75,7 +75,7 @@ Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.md
 Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.md
 Documentation/Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.md
 
-# Legacy tutorials & specialty manuals moved to Documentation/Examples/ (PDF) and Documentation/md/ (Markdown) (v2.8.26+)
+# Legacy tutorials & specialty manuals moved to Documentation/Examples/ (PDF) and Documentation/md/ (Markdown) (v2.9.0+)
 Documentation/Creating a digital instrument.pdf
 Documentation/Ein_Arcaze_USB_ansteuern.md
 Documentation/First_Steps_Programming_FlyWithLua.md
@@ -86,7 +86,7 @@ Documentation/HeliTrim_Manual_en.pdf
 Documentation/Examples/Ein_Arcaze_USB_ansteuern.md
 Documentation/Examples/First_Steps_Programming_FlyWithLua.md
 
-# ImGee / LuiGee gallery figures moved to Documentation/images/imgee/ (v2.8.26+)
+# ImGee / LuiGee gallery figures moved to Documentation/images/imgee/ (v2.9.0+)
 Documentation/images/fig_callout_cards.png
 Documentation/images/fig_clickable_links.png
 Documentation/images/fig_cockpit_scratchpad.png

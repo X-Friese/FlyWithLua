@@ -37,7 +37,7 @@ end
 
 ## 2. Hardened `XPLMDataAccess` APIs (Classic + XPLM 400)
 
-### Safety & Array Improvements in v2.8.26+
+### Safety & Array Improvements in v2.9.0+
 All classic `XPLMGetData*` and `XPLMSetData*` wrappers have been hardened while preserving 100% backwards compatibility with existing Lua scripts:
 - **Null-Handle & Type Guards:** Every getter and setter validates non-null `XPLMDataRef` handles and checks `XPLMGetDataRefTypes(ref)` before reading (and `XPLMCanWriteDataRef(ref)` before writing), returning `0` / `{}` / no-op on mismatched or read-only DataRefs instead of invoking missing callbacks on third-party plugins.
 - **No More 100-Element Limit:** `XPLMGetDatavi`, `XPLMGetDatavf`, `XPLMSetDatavi`, and `XPLMSetDatavf` now use dynamic buffers (up to 1,048,576 elements) instead of the legacy 100-element cap.
@@ -52,7 +52,7 @@ All classic `XPLMGetData*` and `XPLMSetData*` wrappers have been hardened while 
 local ref = XPLMFindDataRef("sim/cockpit2/engine/actuators/throttle_ratio")
 local len = XPLMGetDatavf(ref)                  -- 1-arg form returns total array length
 
--- 1) Recommended (v2.8.26+): native 1-based Lua arrays (one_based = true)
+-- 1) Recommended (v2.9.0+): native 1-based Lua arrays (one_based = true)
 --    Works directly with #t, ipairs(t), and plain Lua literals like { 0.25, 0.75 }!
 local t = XPLMGetDatavf(ref, 0, 2, true)        -- X-Plane [0..1] -> Lua { [1]=eng0, [2]=eng1 }
 for i = 1, #t do

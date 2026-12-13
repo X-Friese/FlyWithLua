@@ -90,7 +90,7 @@ If an immediate subfolder contains `skunkcrafts_updater.cfg` (case-insensitive):
 * **Sub-subfolders Are Strictly Protected:** Files located in nested subdirectories (e.g., `Scripts/SGES/Simple_Ground_Equipment_and_Services/Front_Line.lua` or `Scripts/MyAddon/modules/extra.lua`) are **never** auto-loaded, ensuring companion and private libraries remain isolated.
 
 ### Shared Library Subfolders in `Modules/`
-Starting with FlyWithLua v2.8.26+, Lua's module loader (`package.path` in `Internals/FlyWithLua.ini`) also searches `Modules/<LibraryName>/<LibraryName>.lua` (in addition to `Modules/<LibraryName>.lua` and `Modules/<LibraryName>/init.lua`). This lets third-party shared libraries live cleanly in their own `Modules/<LibraryName>/` subfolder alongside helper files and updater manifests while scripts continue to call `require("LibraryName")`.
+Starting with FlyWithLua v2.9.0+, Lua's module loader (`package.path` in `Internals/FlyWithLua.ini`) also searches `Modules/<LibraryName>/<LibraryName>.lua` (in addition to `Modules/<LibraryName>.lua` and `Modules/<LibraryName>/init.lua`). This lets third-party shared libraries live cleanly in their own `Modules/<LibraryName>/` subfolder alongside helper files and updater manifests while scripts continue to call `require("LibraryName")`.
 
 ---
 
