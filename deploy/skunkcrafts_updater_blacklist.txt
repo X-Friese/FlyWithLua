@@ -133,3 +133,77 @@ Scripts (disabled)/XSB_helper.lua
 Scripts (disabled)/XSB_text_message_bubbles.lua
 Scripts (disabled)/call ATC on airport.lua
 Scripts (disabled)/show last metar and next airport.lua
+
+# Obsolete / duplicate / FFI / OpenAL scripts removed from Scripts (disabled)/ in v2.9.0
+Scripts (disabled)/3D head positions.lua
+Scripts (disabled)/ATC_debug_logging.lua
+Scripts (disabled)/DataRefAccessSpeed.lua
+Scripts (disabled)/DoEveryFrameAfterDemo.lua
+Scripts (disabled)/FFI test (Windows only).lua
+Scripts (disabled)/Flip_Squawk_Code_for_VFR.lua
+Scripts (disabled)/HeliTrim_XP10.lua
+Scripts (disabled)/Instrumententest.lua
+Scripts (disabled)/OpenAL_Test.lua
+Scripts (disabled)/OpenDoors.lua
+Scripts (disabled)/Set_LOD_bias_rat_using_ffi.lua
+Scripts (disabled)/Set_fog_be_gone_using_ffi.lua
+Scripts (disabled)/SpeakNoText.lua
+Scripts (disabled)/alt_set_1000.lua
+Scripts (disabled)/anti rollover brake.lua
+Scripts (disabled)/automatic set qnh.lua
+Scripts (disabled)/autopilot infoline.lua
+Scripts (disabled)/command_begin_example.lua
+Scripts (disabled)/coolie hat radio.lua
+Scripts (disabled)/directory test.lua
+Scripts (disabled)/flip boolean.lua
+Scripts (disabled)/floating_wnd_demo_SCREEN_HEIGHT.lua
+Scripts (disabled)/floating_wnd_get_handle_ffi_test-IanQ.lua
+Scripts (disabled)/floating_wnd_graphics_test.lua
+Scripts (disabled)/floating_wnd_hasi.lua
+Scripts (disabled)/floating_wnd_new_XPLM_methods.lua
+Scripts (disabled)/floating_wnd_show gear deployment.lua
+Scripts (disabled)/floating_wnd_test.lua
+Scripts (disabled)/floating_wnd_text_font_color_test.lua
+Scripts (disabled)/gpu.lua
+Scripts (disabled)/graphics test.lua
+Scripts (disabled)/imgui_child_window.lua
+Scripts (disabled)/imgui_custom_font_demo_window.lua
+Scripts (disabled)/imgui_fonts_demo_window.lua
+Scripts (disabled)/imgui_fonts_demo_window_macro.lua
+Scripts (disabled)/imgui_fps.lua
+Scripts (disabled)/imgui_frame_time_info.lua
+Scripts (disabled)/imgui_show_plugin_info_in_vr.lua
+Scripts (disabled)/keep monitor alive on Windows.lua
+Scripts (disabled)/lean_helper.lua
+Scripts (disabled)/lfs_testscript.lua
+Scripts (disabled)/mixture_spline.lua
+Scripts (disabled)/play_sound_with_dataref.lua
+Scripts (disabled)/reload scenery.lua
+Scripts (disabled)/show pilots head info.lua
+Scripts (disabled)/stupid bubble test.lua
+Scripts (disabled)/test 32-bit.lua32.txt
+Scripts (disabled)/test 64-bit.lua64
+Scripts (disabled)/test GLUT fonts.lua
+Scripts (disabled)/test commands.lua
+Scripts (disabled)/test draw_string_with_non_standard_coordinates.lua
+Scripts (disabled)/test mouse wheel handler.lua
+Scripts (disabled)/transponder_helper.lua
+Scripts (disabled)/visual_trim_system.lua
+Scripts (disabled)/zzzz_SetMyButtonsAndAxis (will kill your assignments).lua
+
+# Legacy OpenGL & plain floating-window demos moved to Scripts (disabled)/Legacy_OpenGL/ in v2.9.0
+Scripts (disabled)/HID test.lua
+Scripts (disabled)/HUD module example.lua
+Scripts (disabled)/HUD module test.lua
+Scripts (disabled)/Heading_helper.lua
+Scripts (disabled)/HeliTrim.lua
+Scripts (disabled)/WaitForCommandToBeCreated.lua
+Scripts (disabled)/XPLMFindCommand_Test.lua
+Scripts (disabled)/display clist.lua
+Scripts (disabled)/floating_wnd_demo.lua
+Scripts (disabled)/floating_wnd_reference_test.lua
+Scripts (disabled)/heading speed altitude instrument.lua
+Scripts (disabled)/quick settings.lua
+Scripts (disabled)/show gear deployment.lua
+Scripts (disabled)/simple mouse driven radio.lua
+Scripts (disabled)/smooth example.lua
