@@ -202,9 +202,7 @@ As the code of your macro needs more than one line, you use the double brackets 
 ### 1.10 Menu switches
 If you want to toggle a special behavior of your simulator, defined in a script, but you do not want to rename or move the file and reload all scripts to use it or not, you can use menu entry switches.
 
-It's just as easy as giving Lua's `add_macro` function two additional string parameters. Write a file like this and name it "`transponder_helper.lua`".
-
-If you don't want to copy&paste the code, just take a look into the `Scripts (disabled)` folder.
+It's just as easy as giving Lua's `add_macro` function two additional string parameters. Write a file like this and save it in `Scripts/` (for example as "`transponder_helper.lua`"):
 <!-- vspace-ui: 8 -->
 ```lua
 -- The groundspeed is in m/s (meter per second), not kn (knots), and always readonly
@@ -783,7 +781,7 @@ If you want to distribute a custom command script to other users, prefer local `
 > [!WARNING]
 > Never use a custom command name starting with `"sim/..."`, or Austin will kill you.
 
-There is a demo script "`test command.lua`", showing how to use this powerful feature. And the QNH tool "`automatic set qnh.lua`" will also provide a custom command.
+There is a demo script "`test command.lua`" in `Scripts (disabled)/`, showing how to use this powerful feature.
 
 #### 2.2.48 `table = directory_to_table( "path" )`
 1. *table* = A variable you want to be filled with a Lua table containing all filenames inside the given directory.
@@ -2556,6 +2554,7 @@ Starting with version 2.9.0, FlyWithLua ships with a native **Developer Console*
 - **Live Log & Filtering:** View FlyWithLua info, warnings, errors (with full `script:line` details), `print()` output, and direct `console_print()` output in real time with severity toggles, live text search, script-reload dividers, and selectable copy-to-clipboard lines. Scripts can also open or query the console programmatically with `open_console_window()`, `close_console_window()`, and `is_console_window_open()` (Sections 2.2.36-2.2.37).
 - **Interactive `lua>` Prompt:** Execute Lua expressions directly inside the running VM (command `FlyWithLua/dev_console/open_prompt`), inspect DataRefs or globals, use live as-you-type autocomplete (Lua globals, `table.member`, `obj:method` via metatable `__index`, `:commands`, and XP12 DataRefs inside quotes), step through persistent command history (`Up`/`Down` in 1-line mode; clickable arrow buttons or `Alt+Up`/`Alt+Down` in **Multi** mode; or double-click any `> ...` log line to recall it), or run built-in console meta-commands such as `:reload`.
 - **Quarantine Controls:** Toggle Developer Mode (disable auto-quarantine) and return quarantined scripts with one click directly from the console's Quarantine menu.
+- **Run File Browser (`Run File`):** Open an in-cockpit modal Lua file browser (with 1-click folder presets for `Scripts (disabled)/`, `Scripts/`, `Legacy_OpenGL/`, and the FlyWithLua root) to pick and execute any `.lua` or `.fwl` script directly via `dofile()` without moving files -- works cleanly in both 2D and VR.
 
 Version 2.9.0 also adds a native **Searchable Macros Browser** (command `FlyWithLua/macros/browse`), offering live search, sorting, inline switch-macro toggles (with automatic checked-state synchronization), and automatic overflow pagination for legacy `Macros` and `ATC` menus when many scripts register items.
 
@@ -2673,7 +2672,7 @@ There is a example script "test_luasocket.lua"  found in the "Resources/plugins/
 ---
 
 ## 21. Sol2
-There is two example scripts "floating_wnd_reference_test.lua" and "imgui_hello_world.lua" found in the "Resources/plugins/FlyWithLua/Scripts (disabled)" folder.
+There are two example scripts: `imgui_hello_world.lua` in `Resources/plugins/FlyWithLua/Scripts (disabled)/` and `floating_wnd_reference_test.lua` in `Resources/plugins/FlyWithLua/Scripts (disabled)/Legacy_OpenGL/`.
 
 [Sol2 GitHub](https://github.com/ThePhD/sol2)
 
@@ -3320,7 +3319,7 @@ HUD.end_HUD()
 <!-- vspace-ui: 8 -->
 Lines 19 to 24 define another HUD container. The additional container is defined as `"always"`, so it will appear if the mouse hovers over it, no matter of the view mode.
 
-You find the example file as `HUD module example.lua` and an even more complex script `HUD module test.lua` in the `Scripts (disabled)` folder.
+You can find the example files `HUD module example.lua` and `HUD module test.lua` in the `Scripts (disabled)/Legacy_OpenGL/` folder.
 
 ---
 

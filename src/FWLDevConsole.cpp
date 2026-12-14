@@ -1657,6 +1657,36 @@ protected:
                         "*Also available via `Plugins > FlyWithLua > Reference Manual` or typing `:manual` in the prompt below.*");
                 })) {
             flywithlua::EndWindowChromeBody();
+
+        // Modal Lua Script File Picker (called unconditionally so ImGee's FileDialogState resets cleanly
+        // when closed, guaranteeing each preset folder opens in its requested directory).
+        if (ImGui::OpenFileDialog("Run Lua Script##DevConRunFile",
+                                  &mRunFileDialogOpen,
+                                  &mRunFileChosenPath,
+                                  mRunFileStartDir.c_str(),
+                                  ".lua;.fwl"))
+        {
+            if (!mRunFileChosenPath.empty()) {
+                std::string safePath = mRunFileChosenPath;
+                std::replace(safePath.begin(), safePath.end(), '\\', '/');
+                std::string escaped;
+                escaped.reserve(safePath.size() + 4);
+                for (char ch : safePath) {
+                    if (ch == '"') escaped += "\\\"";
+                    else escaped.push_back(ch);
+                }
+                const std::string cmd = "dofile(\"" + escaped + "\")";
+                if (mHistory.empty() || mHistory.back() != cmd) {
+                    mHistory.push_back(cmd);
+                    if (mHistory.size() > kMaxReplHistory) {
+                        mHistory.erase(mHistory.begin());
+                    }
+                    SaveReplHistoryToDisk(mHistory);
+                }
+                mHistoryPos = -1;
+                gPendingReplCommand = cmd;
+            }
+        }
             if (bodyFont) ImGui::PopFont();
             return;
         }
@@ -1837,6 +1867,85 @@ protected:
 
                 ImGui::Separator();
                 ImGui::TextDisabled("Changes take effect and are saved immediately to fwl_prefs.ini.");
+                if (smallFont) ImGui::PopFont();
+                ImGui::EndPopup();
+            }
+        }
+
+        // Run File... dropdown button (opens ImGee's modal file picker in Scripts (disabled)/, Scripts/, etc.)
+        {
+            ImGui::SameLine();
+            if (ImGui::ButtonLink("Run File   ##RunFileMenuBtn")) {
+                ImGui::OpenPopup("##DevConRunFilePopup");
+            }
+            const ImVec2 rfBtnMin = ImGui::GetItemRectMin();
+            const ImVec2 rfBtnMax = ImGui::GetItemRectMax();
+            const bool rfBtnHov = ImGui::IsItemHovered();
+            {
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float cx = rfBtnMax.x - 9.0f;
+                const float cy = 0.5f * (rfBtnMin.y + rfBtnMax.y) + 0.5f;
+                const ImU32 caretCol = rfBtnHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 226, 234, 210);
+                dl->AddTriangleFilled(ImVec2(cx - 3.5f, cy - 2.0f),
+                                      ImVec2(cx + 3.5f, cy - 2.0f),
+                                      ImVec2(cx, cy + 2.5f),
+                                      caretCol);
+            }
+            ImGui::TimedTooltip::TextMD(
+                "**Run a Lua Script File**\n\n"
+                "Browse and execute any `.lua` or `.fwl` script directly inside the running Lua VM -- "
+                "great for trying demos in `Scripts (disabled)/` without moving files.");
+
+            if (ImGui::BeginPopup("##DevConRunFilePopup")) {
+                if (ImGui::IsWindowAppearing()) {
+                    ImGui::TimedTooltip::ClearActiveTooltip();
+                }
+                if (smallFont) ImGui::PushFont(smallFont);
+                ImGui::TextDisabled("Open Lua Script Browser In:");
+                ImGui::Separator();
+
+                auto openBrowserIn = [&](const std::filesystem::path& dirPath) {
+                    std::error_code ec;
+                    if (std::filesystem::exists(dirPath, ec) && std::filesystem::is_directory(dirPath, ec)) {
+                        mRunFileStartDir = dirPath.string();
+                    } else if (!flywithlua::pluginMainDir.empty()) {
+                        mRunFileStartDir = std::filesystem::path(flywithlua::pluginMainDir).string();
+                    } else {
+                        mRunFileStartDir = ".";
+                    }
+                    mRunFileDialogOpen = true;
+                    ImGui::CloseCurrentPopup();
+                };
+
+                const std::filesystem::path mainDir(flywithlua::pluginMainDir);
+                const std::filesystem::path disabledDir = mainDir / "Scripts (disabled)";
+                const std::filesystem::path legacyDir   = disabledDir / "Legacy_OpenGL";
+                const std::filesystem::path scriptsDir(flywithlua::scriptDir);
+
+                if (ImGui::ButtonLink("Scripts (disabled)/ ...##RunFileDisabled", ImVec2(210.0f, 0.0f))) {
+                    openBrowserIn(disabledDir);
+                }
+                ImGui::TimedTooltip::TextMD("Browse demo scripts in `Scripts (disabled)/` and run one immediately via `dofile()`.");
+
+                if (ImGui::ButtonLink("Scripts/ ...##RunFileScripts", ImVec2(210.0f, 0.0f))) {
+                    openBrowserIn(scriptsDir);
+                }
+                ImGui::TimedTooltip::TextMD("Browse active scripts in `Scripts/` (and subfolders) to re-run a single file.");
+
+                std::error_code ec;
+                if (std::filesystem::exists(legacyDir, ec) && std::filesystem::is_directory(legacyDir, ec)) {
+                    if (ImGui::ButtonLink("Scripts (disabled)/Legacy_OpenGL/ ...##RunFileLegacy", ImVec2(210.0f, 0.0f))) {
+                        openBrowserIn(legacyDir);
+                    }
+                    ImGui::TimedTooltip::TextMD("Browse archived legacy OpenGL & plain floating-window demos.");
+                }
+
+                ImGui::Separator();
+                if (ImGui::ButtonLink("FlyWithLua Folder/ ...##RunFileRoot", ImVec2(210.0f, 0.0f))) {
+                    openBrowserIn(mainDir);
+                }
+                ImGui::TimedTooltip::TextMD("Browse from the top-level `Resources/plugins/FlyWithLua/` directory.");
+
                 if (smallFont) ImGui::PopFont();
                 ImGui::EndPopup();
             }
@@ -3174,6 +3283,36 @@ protected:
 
         flywithlua::EndWindowChromeBody();
 
+        // Modal Lua Script File Picker (called unconditionally so ImGee's FileDialogState resets cleanly
+        // when closed, guaranteeing each preset folder opens in its requested directory).
+        if (ImGui::OpenFileDialog("Run Lua Script##DevConRunFile",
+                                  &mRunFileDialogOpen,
+                                  &mRunFileChosenPath,
+                                  mRunFileStartDir.c_str(),
+                                  ".lua;.fwl"))
+        {
+            if (!mRunFileChosenPath.empty()) {
+                std::string safePath = mRunFileChosenPath;
+                std::replace(safePath.begin(), safePath.end(), '\\', '/');
+                std::string escaped;
+                escaped.reserve(safePath.size() + 4);
+                for (char ch : safePath) {
+                    if (ch == '"') escaped += "\\\"";
+                    else escaped.push_back(ch);
+                }
+                const std::string cmd = "dofile(\"" + escaped + "\")";
+                if (mHistory.empty() || mHistory.back() != cmd) {
+                    mHistory.push_back(cmd);
+                    if (mHistory.size() > kMaxReplHistory) {
+                        mHistory.erase(mHistory.begin());
+                    }
+                    SaveReplHistoryToDisk(mHistory);
+                }
+                mHistoryPos = -1;
+                gPendingReplCommand = cmd;
+            }
+        }
+
         // Subtle half-opacity crimson outer frame perimeter when halted by a script error
         // (drawn AFTER EndWindowChromeBody so it sits cleanly on the true outer window edge).
         if (!flywithlua::LuaIsRunning && !gStoppedByUser) {
@@ -3915,8 +4054,11 @@ private:
     bool mShowWarnings = true;
     bool mShowInfo = true;
     bool mShowRepl = true;
-    bool mWrapLines = false;
+    bool mWrapLines = true;
     bool mAutoScroll = true;
+    bool mRunFileDialogOpen = false;
+    std::string mRunFileStartDir;
+    std::string mRunFileChosenPath;
     bool mMultilineRepl = false;
     bool mCopyTimestamps = false;
     bool mRefocusRepl = false;
