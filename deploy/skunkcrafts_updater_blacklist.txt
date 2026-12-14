@@ -207,3 +207,8 @@ Scripts (disabled)/quick settings.lua
 Scripts (disabled)/show gear deployment.lua
 Scripts (disabled)/simple mouse driven radio.lua
 Scripts (disabled)/smooth example.lua
+
+# XP11-only scripts renamed with _xp11 suffix in v2.9.0
+Scripts (disabled)/Joystick_Sensitivity.lua
+Scripts (disabled)/StringTest.lua
+Scripts (disabled)/VFR weather.lua
