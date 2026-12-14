@@ -1,6 +1,5 @@
 keystroke_debug_string = "No key pressed!"
 keystroke_sniffer_active = false
-keystroke_sniffer_swallow = false
 
 local _vkey_names = {
     [0x08] = "Backspace", [0x09] = "Tab",       [0x0C] = "Clear",     [0x0D] = "Return",
@@ -72,9 +71,7 @@ function keystroke_sniffer_event_handler()
             VKEY, key_str, mod_str, tostring(KEY_ACTION)
         )
         if console_print then console_print(keystroke_debug_string) else print(keystroke_debug_string) end
-        if keystroke_sniffer_swallow then
-            RESUME_KEY = true
-        end
+        RESUME_KEY = true
     end
 end
 
