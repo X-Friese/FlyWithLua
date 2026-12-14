@@ -27,11 +27,12 @@ local function describe_key(vkey, ckey, ctrl_down)
         end
     end
     if not vkey then return nil end
-    if _vkey_names[vkey] then return _vkey_names[vkey] end
-    if vkey >= 0x30 and vkey <= 0x39 then return "'" .. string.char(vkey) .. "'" end
-    if vkey >= 0x41 and vkey <= 0x5A then return "'" .. string.char(vkey) .. "'" end
-    if vkey >= 0x60 and vkey <= 0x69 then return "Num" .. tostring(vkey - 0x60) end
-    if vkey >= 0x70 and vkey <= 0x87 then return "F" .. tostring(vkey - 0x6F) end
+    local uvk = (vkey < 0) and (vkey + 256) or vkey
+    if _vkey_names[uvk] then return _vkey_names[uvk] end
+    if uvk >= 0x30 and uvk <= 0x39 then return "'" .. string.char(uvk) .. "'" end
+    if uvk >= 0x41 and uvk <= 0x5A then return "'" .. string.char(uvk) .. "'" end
+    if uvk >= 0x60 and uvk <= 0x69 then return "Num" .. tostring(uvk - 0x60) end
+    if uvk >= 0x70 and uvk <= 0x87 then return "F" .. tostring(uvk - 0x6F) end
     return nil
 end
 

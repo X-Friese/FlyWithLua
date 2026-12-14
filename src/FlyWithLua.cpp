@@ -1575,9 +1575,12 @@ int FWLKeySniffer(
     if (inFlags & xplm_DownFlag)
     {
         lua_pushstring(FWLLua, "pressed");
-    } else
+    } else if (inFlags & xplm_UpFlag)
     {
         lua_pushstring(FWLLua, "released");
+    } else
+    {
+        lua_pushstring(FWLLua, "repeating");
     }
     lua_setglobal(FWLLua, "KEY_ACTION");
 

@@ -2940,7 +2940,7 @@ Intercepts raw keystroke events globally across the simulator. Prefer `create_co
 3. *SHIFT_KEY* = Boolean state of the Shift key (`true` / `false`).
 4. *OPTION_KEY* = Boolean state of the Option/Alt key (`true` / `false`).
 5. *CONTROL_KEY* = Boolean state of the Control key (`true` / `false`).
-6. *KEY_ACTION* = Either `"pressed"` or `"released"`.
+6. *KEY_ACTION* = `"pressed"`, `"repeating"` (while held), or `"released"`.
 7. *RESUME_KEY* = Boolean; setting it to `true` consumes the keystroke so X-Plane will not see it (default `false`).
 
 #### A.1.3 `do_on_mouse_wheel( "Lua code string" )`
