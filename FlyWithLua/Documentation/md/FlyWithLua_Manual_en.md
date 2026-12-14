@@ -827,6 +827,31 @@ Reloading the scenery with this function call will not reload the scripts.
 #### 2.2.54 `crash_the_sim()`
 Believe me, you will never ever want to know what this function does to your simulator.
 
+#### 2.2.55 `run_script( "path" [, force_or_opts] )` *(v2.9.0+)*
+Safely loads and executes a FlyWithLua script file **at most once per Lua VM session**, sharing the same canonical loaded-script registry used when FlyWithLua auto-loads `Scripts/` (and 1-level addon subfolders) at startup or on **Reload Scripts**.
+
+This is the recommended way to run standalone or disabled scripts interactively (and is what the Developer Console's **Run File** picker calls) instead of raw `dofile()`, which always re-executes top-level code and can duplicate callbacks or side effects.
+
+1. *path* = Either a full filesystem path, a path relative to `PLUGIN_MAIN_DIRECTORY` (for example `"Scripts (disabled)/LuiGee_Font_Demo.lua"`), or a path relative to `SCRIPT_DIRECTORY`.
+2. *force_or_opts* *(optional)* = Either a boolean (`true` forces re-running an already-loaded script) or an options table:
+   - `force = false` -- Set `true` to re-run even if this script was already loaded in the current session.
+   - `report = true` -- Reports newly registered macros and commands in the Developer Console (and recalls them if the script was already loaded).
+   - `quiet = false` -- Set `true` to suppress Developer Console output while keeping normal `Log.txt` logging.
+   - `log = true` -- Writes `FlyWithLua Info: run_script() ...` entries to X-Plane's `Log.txt` (default `true`).
+
+Returns `true` if the script ran cleanly, or `false, reason` (`"already loaded"`, `"file not found"`, or the Lua error string). Even when `force = true` or raw `dofile()` is used, `add_macro()`, `add_ATC_macro()`, and `create_command()` update matching names in place to avoid duplicate menu items or double-fired command callbacks.
+
+```lua
+-- Run a demo script once per session (relative to FlyWithLua/)
+local ok, err = run_script("Scripts (disabled)/LuiGee_Font_Demo.lua")
+
+-- Force a re-run if you intentionally closed a one-shot demo window
+run_script("Scripts (disabled)/Fmod_Demo.lua", true)
+
+-- Run quietly from another script while still logging to Log.txt
+run_script("Scripts (disabled)/QNH_helper.lua", { quiet = true })
+```
+
 <!-- pagebreak -->
 
 ## 3. Modules
@@ -2554,7 +2579,7 @@ Starting with version 2.9.0, FlyWithLua ships with a native **Developer Console*
 - **Live Log & Filtering:** View FlyWithLua info, warnings, errors (with full `script:line` details), `print()` output, and direct `console_print()` output in real time with severity toggles, live text search, script-reload dividers, and selectable copy-to-clipboard lines. Scripts can also open or query the console programmatically with `open_console_window()`, `close_console_window()`, and `is_console_window_open()` (Sections 2.2.36-2.2.37).
 - **Interactive `lua>` Prompt:** Execute Lua expressions directly inside the running VM (command `FlyWithLua/dev_console/open_prompt`), inspect DataRefs or globals, use live as-you-type autocomplete (Lua globals, `table.member`, `obj:method` via metatable `__index`, `:commands`, and XP12 DataRefs inside quotes), step through persistent command history (`Up`/`Down` in 1-line mode; clickable arrow buttons or `Alt+Up`/`Alt+Down` in **Multi** mode; or double-click any `> ...` log line to recall it), or run built-in console meta-commands such as `:reload`.
 - **Quarantine Controls:** Toggle Developer Mode (disable auto-quarantine) and return quarantined scripts with one click directly from the console's Quarantine menu.
-- **Run File Browser (`Run File`):** Open an in-cockpit modal Lua file browser (with 1-click folder presets for `Scripts (disabled)/`, `Scripts/`, `Legacy_OpenGL/`, and the FlyWithLua root) to pick and execute any `.lua` or `.fwl` script directly via `dofile()` without moving files -- works cleanly in both 2D and VR.
+- **Run File Browser (`Run File`):** Open an in-cockpit modal Lua file browser (with 1-click folder presets for `Scripts (disabled)/`, `Scripts/`, `Legacy_OpenGL/`, and the FlyWithLua root, plus a **`/`** shortcut or clickable **`Path:`** bar to jump straight to any OS path) to pick and execute any `.lua` or `.fwl` script safely via `run_script()` (Section 2.2.55) -- preventing accidental double-loads of already-running scripts and reporting any registered macros or commands right in the console. Works cleanly in both 2D and VR.
 
 Version 2.9.0 also adds a native **Searchable Macros Browser** (command `FlyWithLua/macros/browse`), offering live search, sorting, inline switch-macro toggles (with automatic checked-state synchronization), and automatic overflow pagination for legacy `Macros` and `ATC` menus when many scripts register items.
 

@@ -1294,6 +1294,7 @@ void PrintReplHelp() {
     AppendEntryInternal("  =<expr>         Evaluate & pretty-print a Lua expression (e.g. =SCREEN_WIDTH, =1+2)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  path/to/dr[i]   Inspect any DataRef or array element (with or without =; works even if Lua is halted)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  <lua code>      Run any protected Lua statement (print() outputs directly here)", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  run_script(p)   Safely run a script once per session (relative to FlyWithLua/ or full path; 2nd arg true forces re-run)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :reload         Reload all Lua scripts cleanly", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :manual         Open the built-in FlyWithLua Reference Manual", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :qt             List scripts currently in Scripts (Quarantine)/", LogSeverity::ReplOutput, false);
