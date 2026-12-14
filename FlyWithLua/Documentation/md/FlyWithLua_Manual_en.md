@@ -503,37 +503,37 @@ Returns the value of the state of a joystick button, as it was during the last f
 4. *off value* = Value to be set when button is not pressed (off).
 5. *on value* = Value to be set when button is pressed (on).
 
-This will turn a joystick buton into a switch controlling a DataRef. If the button is not pressed, the DataRef will be set to the off value, else to the on value. The index is 0 (zero) for non-array DataRefs.
+This will turn a joystick button into a switch controlling a DataRef. If the button is not pressed, the DataRef will be set to the off value, else to the on value. The index is 0 (zero) for non-array DataRefs.
 
 The last three arguments are optional. If you leave them away, Lua will guess 0 for the index and the off value and 1 for the on value. So this will be fine to let button no. 15 control the battery as a real hardware switch:
 
-`>create_switch(15, "sim/cockpit/electrical/battery_on")`
+`create_switch(15, "sim/cockpit/electrical/battery_on")`
 
 #### 2.2.11 `create_positive_edge_flip( button number, DataRef name, index, first value, second value )`
 1. *button number* = Number of the button, starting at 0 (zero).
 2. *DataRef name* = Name of the DataRef. Look at the local `Resources/plugins/DataRefs.txt` or [X-Plane DataRefs](https://developer.x-plane.com/datarefs/).
 3. *index* = The index of an array DataRef, else 0.
-4. *first value* = Value to be set when button is just pressed (positive edge detecttion).
+4. *first value* = Value to be set when button is just pressed (positive edge detection).
 5. *second value* = Value to be set when button is just pressed but the DataRef's value is equal to the first value.
 
 This is similar to the `create_switch()` function, but it will flip between the two values, given as the last two arguments, every time a positive edge was detected (when the button is pressed just in that moment).
 
 The last three arguments are optional. If you leave them away, Lua will guess 0 for the index and the first value and 1 for the second value. So this will be fine to let button no. 15 control the battery and flip it every time it is pressed:
 
-`>create_positive_edge_flip(15, "sim/cockpit/electrical/battery_on")`
+`create_positive_edge_flip(15, "sim/cockpit/electrical/battery_on")`
 
 Lua will automatically handle it like this:
 
-`>create_positive_edge_flip(15, "sim/cockpit/electrical/battery_on", 0, 0, 1)`
+`create_positive_edge_flip(15, "sim/cockpit/electrical/battery_on", 0, 0, 1)`
 
 #### 2.2.12 `create_negative_edge_flip( button number, DataRef name, index, first value, second value )`
 1. *button number* = Number of the button, starting at 0 (zero).
 2. *DataRef name* = Name of the DataRef. Look at the local `Resources/plugins/DataRefs.txt` or [X-Plane DataRefs](https://developer.x-plane.com/datarefs/).
 3. *index* = The index of an array DataRef, else 0.
-4. *first value* = Value to be set when button is just released (positive edge detecttion).
+4. *first value* = Value to be set when button is just released (negative edge detection).
 5. *second value* = Value to be set when button is just released but the DataRef's value is equal to the first value.
 
-Nearly the same as the function `create_positive_edge_flip()`, but it will react when the button is released. For an engeneer, this is the negative edge of the button's signal.
+Nearly the same as the function `create_positive_edge_flip()`, but it will react when the button is released. For an engineer, this is the negative edge of the button's signal.
 
 #### 2.2.13 `create_positive_edge_trigger( button number, DataRef name, index, value )`
 1. *button number* = Number of the button, starting at 0 (zero).
@@ -565,7 +565,7 @@ The parameter *rounding* is optional. If you give this value to Lua, the DataRef
 
 Here is an example:
 
-`>create_positive_edge_increment(13, "sim/flightmodel/engine/ENGN_cowl", 2, 0.1, 1.0, 0.1)`
+`create_positive_edge_increment(13, "sim/flightmodel/engine/ENGN_cowl", 2, 0.1, 1.0, 0.1)`
 
 This will increase the cowl flap of engine no. 3 (X-Plane starts numbering at 0) by 0.1 up to the limit of 1.0 -- and the result will be rounded to one decimal place. Rounding is only possible to float DataRefs.
 
@@ -698,15 +698,17 @@ Prints one or more tab-separated values to both the Developer Console and X-Plan
 #### 2.2.36 `console_print( ... [, opts] )` *(v2.9.0+)*
 Prints one or more tab-separated values directly to the FlyWithLua Developer Console's **Console I/O** stream (so it is never hidden by the `Info` filter checkbox and does not spam X-Plane's `Log.txt` unless requested).
 
-You can optionally pass a trailing options table `{ log = true, open = true, level = "warning" }` (aliases `log_to_file`, `auto_open` / `auto_open_console`, `severity`):
-- `log = true` -- Also mirrors the message to X-Plane's `Log.txt` (default `false`).
+You can optionally pass a trailing options table `{ log = true, open = true, level = "warning", styled = true }` (aliases `log_to_file`, `auto_open` / `auto_open_console`, `severity`, `rich`):
+- `log = true` -- Also mirrors the message to X-Plane's `Log.txt` (default `false`; strips XML tags when `styled = true`).
 - `open = true` -- Automatically opens (or brings to front) the Developer Console window (default `false`).
 - `level` -- Console severity tag: `"console"` (default, Console I/O), `"info"`, `"warning"` (or `"warn"`), or `"error"` (or `"err"`).
+- `styled = true` -- Renders ImGee inline StyledText XML tags (`<b>`, `<i>`, `<code>`, `<key>`, `<pill color=#2563eb>`, `<badge>`, `<color=green>`, vector icons) inside the Developer Console while automatically stripping tags to plain text for Search, Copy, and `Log.txt` (default `false`).
 
 ```lua
 console_print("Button 320 pressed")
 console_print("Status:", "OK", { open = true })
 console_print("Low fuel warning!", { level = "warning", log = true, open = true })
+console_print("Key <b>VKEY=</b><code>82</code> <key>R</key> + <pill color=#16a34a>SHIFT</pill>", { styled = true })
 ```
 
 #### 2.2.37 `open_console_window()` / `close_console_window()` / `is_console_window_open()` *(v2.9.0+)*
@@ -739,8 +741,8 @@ Calculates a string of Lua code every single frame after flight loop. Can slow d
 
 > [!WARNING]
 > **Legacy 2D Drawing, Bubbles & Global Input Functions Moved to Appendix A**<br/>
-> The legacy pre-XP11 2D screen-overlay and global input hooks (`do_every_draw()`, `do_on_keystroke()`, `do_on_mouse_wheel()`, `do_on_mouse_click()`, `draw_string*()`, `measure_string()`, and `*bubble()`) have been moved to **Appendix A** to keep this reference focused on modern APIs. They rely on deprecated OpenGL/GLUT calls or global simulator-wide input sniffing, **do not work in VR or popped-out windows**, and should **not** be used in new scripts.<br/>
-> **Use instead:** Build interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and expose user-bindable actions with **`create_command()`** (Section 2.2.47).
+> The pre-XP11 2D screen-overlay and global input hooks (`do_every_draw()`, `do_on_keystroke()`, `do_on_mouse_wheel()`, `do_on_mouse_click()`, `draw_string*()`, `measure_string()`, and `*bubble()`) have been moved to **Appendix A** to keep this reference focused on modern APIs. Raw OpenGL drawing (`draw_string*()`, `glBegin_*()`) and global input sniffers **do not work in VR or popped-out windows** and should not be used in new scripts. *(Note: existing `bubble()`, `big_bubble()`, and `huge_bubble()` calls are automatically modernized in v2.9.0 onto FlyWithLua's Panel-Graphics-safe ImGee 2D overlay with optional `{ styled = true, accent = ... }` styling -- see Appendix A.2.11.)*<br/>
+> **Use instead:** Build VR-ready interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and expose user-bindable actions with **`create_command()`** (Section 2.2.47).
 
 #### 2.2.43 `do_on_exit( "Lua code string" )`
 1. *Lua code string* = A string containing Lua code you want to be executed when Lua stops. This will be executed only on normal stops, like changing the airport or aircraft or shutting down X-Plane. The code can/will not be executed on errors.
@@ -910,7 +912,7 @@ Once you decide to use a floating window, the next choice is *which graphics API
 
 From here on, **Chapter 4 assumes you are building modern ImGui-based floating windows.** See **Appendix D** for legacy floating windows (and **Appendices A-C** for legacy 2D screen drawing).
 
-Each ImGui window runs in its own ImGui context where you can draw controls, text, and custom graphics, while sharing a common set of bundled scalable TrueType fonts (`Roboto-*`, `RobotoMono-Regular`) and any drop-in `.ttf`/`.otf` fonts you install in `Custom_Fonts/` (covered in **Section 4.2** and the [Dear ImGui Font Guide](../Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf)).
+Each ImGui window runs in its own ImGui context where you can draw controls, text, and custom graphics, while sharing a common set of bundled scalable TrueType fonts (`Roboto-*`, `RobotoMono-Regular`) and any drop-in `.ttf`/`.otf` fonts you install in `Custom_Fonts/` (covered in **Section 4.3** and the [Dear ImGui Font Guide](../Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf)).
 
 While raw ImGui gives you everything you need to build a window from scratch, doing it purely by hand still leaves a lot on your plate -- scaling fonts cleanly, loading images, managing window chrome, zoom, color themes, transparency, VR ergonomics, and saving window geometry and user preferences. For that reason, **FlyWithLua NG+** introduces **LuiGee** (built on the ImGee C++ toolkit): a high-level layer right inside ImGui that handles managed windows and cockpit controls out of the box so you don't have to reinvent all of that plumbing yourself.
 
@@ -919,8 +921,8 @@ While raw ImGui gives you everything you need to build a window from scratch, do
 
 | Tier | API / Entry Point | Best For |
 | :--- | :--- | :--- |
-| **1. Managed LuiGee Window (Recommended)** | `create_luigee_window()` / `imgui.DocWindow` | Turnkey ImGui windows with built-in Zoom, 5 Themes, Glass/Saturation, VR support, `[Fit]`, saved prefs, Markdown, and cockpit widgets (**Section 4.1** & the [LuiGee UX Guide](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf)). |
-| **2. Native ImGui Window (DIY)** | `float_wnd_create(..., true)` + `imgui.*` | Custom ImGui windows when you want to configure and manage window chrome, layout, and state yourself (**Section 4.3** below). |
+| **1. Managed LuiGee Window (Recommended)** | `create_luigee_window()` / `imgui.DocWindow` | Turnkey ImGui windows with built-in Zoom, 5 Themes, Glass/Saturation, VR support, `[Fit]`, saved prefs, Markdown, and cockpit widgets (**Section 4.1-4.2** & the [LuiGee UX Guide](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf)). |
+| **2. Native ImGui Window (DIY)** | `float_wnd_create(..., true)` + `imgui.*` | Custom ImGui windows when you want to configure and manage window chrome, layout, and state yourself (**Section 4.4** below). |
 | **3. Plain Floating Window / Legacy 2D OpenGL** | `float_wnd_create(..., false)`, `do_every_draw()`, `glBegin_*`, `graphics.lua`, `HUD.lua`, `jjjLib1.lua` | Maintaining classic 2D screen overlays and older scripts (**Appendices A-D**). Retained for backwards compatibility -- not recommended for new interactive UIs. |
 
 ### 4.1 LuiGee Managed Windows and Extended Widgets
@@ -976,7 +978,55 @@ local my_wnd = create_luigee_window({
 
 For the full options table, handle methods (`wnd:show()`, `wnd:get_pref()`, etc.), `"widget"` examples, and every extended widget, see [Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) or browse it live inside X-Plane via `Plugins > FlyWithLua > LuiGee UX Guide`.
 
-### 4.2 Fonts and the Named Font Registry (`imgui.PushFont` / `imgui.PopFont`)
+### 4.2 Building Immediate-Mode UIs, Styled Text & Markdown
+Whether you create a managed **LuiGee window** (`create_luigee_window({ on_build = ... })`) or a bare **DIY ImGui window** (`float_wnd_create(..., true)` + `float_wnd_set_imgui_builder(...)`), you build the contents inside your builder callback the exact same way using **immediate-mode ImGui**:
+
+- **Your Lua variables hold the state:** ImGui widgets do not store checkbox/slider/text values inside widget objects. Keep your state in ordinary Lua `local` variables (or DataRefs), pass the current value into each `imgui.*` widget every frame, and update your variable whenever the widget returns `changed == true`.
+- **Mix standard ImGui widgets with LuiGee cockpit controls freely:** Use standard `imgui.*` calls for layout and basic controls (`imgui.TextUnformatted`, `imgui.Button`, `imgui.Checkbox`, `imgui.SliderFloat`, `imgui.SliderInt`, `imgui.InputText`, `imgui.BeginCombo`, `imgui.BeginTable`, `imgui.SameLine`, `imgui.Separator`, `imgui.TreeNode`, `imgui.Image`) right alongside LuiGee's extended controls (`imgui.ToggleButton`, `imgui.Knob`, `imgui.SelectPulldown`, `imgui.TimedTooltip`, `imgui.ButtonLink`, `imgui.FilePickerCombo`, etc.).
+
+```lua
+-- Immediate-mode state lives in ordinary Lua variables outside on_build:
+local armed   = false
+local heading = 270
+local callsign = "N172SP"
+
+local wnd = create_luigee_window({
+    id = "ap_strip", title = "AP Helper", chrome = "widget", width = 340, height = 210,
+    on_build = function()
+        local changed
+        changed, armed = imgui.ToggleButton("Autopilot Master", armed)
+        changed, heading = imgui.SliderInt("Heading", heading, 1, 360)
+        changed, callsign = imgui.InputText("Callsign", callsign, 32)
+        if imgui.Button("Sync Heading") then
+            command_once("sim/autopilot/heading_sync")
+        end
+    end,
+})
+```
+
+#### 4.2.1 Rich Markdown (`imgui.Markdown.Text`) & Inline Styled Text (`imgui.StyledText`)
+LuiGee includes two complementary rich-text engines powered by ImGee -- both work inside any ImGui window (`create_luigee_window()` or `float_wnd_create(..., true)`), automatically wire up FlyWithLua's bundled typography fonts (`Section 4.3`), and scale cleanly with window zoom:
+
+1. **Full Markdown (`imgui.Markdown.Text(str)` / `imgui.MD.Text(str)`):** Best for multi-line explanations, checklists, tables, callout cards, and embedded manuals. Supports headings (`#` / `##` / `###`), **bold** (`**text**`), *italic* (`*text*`), inline `` `code` ``, fenced code blocks, bulleted/numbered lists, interactive GFM tables, clickable links (`[label](url)`), floated images, GFM callouts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`), and all inline XML tags below.
+2. **Pure Inline StyledText (`imgui.StyledText(str)` / `imgui.StyledTextWrapped(str)`):** Best for single-line readouts, status rows, and strings containing underscored identifiers or DataRef paths (such as `sim/cockpit2/gauges_0`). It parses **only** lightweight XML tags (never Markdown `_`, `*`, `#`, or backticks) with unbroken baseline alignment.
+
+| Feature / Tag | Example Syntax | Notes |
+| :--- | :--- | :--- |
+| **Font Weights & Sizes** | `<b>Bold</b>`, `<i>Italic</i>`, `<code>Mono</code>`, `<small>`, `<tiny>`, `<big>`, `<huge>` | Maps automatically to ImGee's semantic font roles (Section 4.3). |
+| **Inline Colors** | `<color=green>ACTIVE</color>`, `<color=#38bdf8>LNAV</color>` | Accepts named colors (`red`, `green`, `amber`, `yellow`, `blue`, `cyan`, `white`, `muted`) or `#rgb` / `#rrggbb` / `#rrggbbaa`. |
+| **Status Pills** | `<pill color=#16a34a>ARMED</pill>`, `<pill blue>CTRL</pill>` | Rounded status capsules with automatic high-contrast text. |
+| **Badges** | `<badge color="green">READY</badge>`, `<badge=primary>v2.9</badge>` | Compact rectangular/rounded version and category tags. |
+| **3D Keycaps** | `<key>Shift+A</key>`, `<kbd>B</kbd>`, `<key>→</key>` | Renders 3D keyboard keycaps (and vector arrows for `←`/`↑`/`→`/`↓`). |
+| **Vector Icons** | `<icon arrow-right />`, `<icon check />`, `:gear:` | Crisp resolution-independent vector icons from ImGee's built-in set. |
+| **Hover-Delayed Tooltips** | `imgui.TimedTooltip.MD.Text("**Heading**\n\nScroll wheel to adjust.")` | Anti-distraction delayed tooltips with full Markdown support. |
+| **Callout Cards** *(Markdown only)* | `> [!TIP]` / `> [!WARNING]` / `> [!CAUTION]` | Tinted left-bordered callout boxes inside `imgui.Markdown.Text()`. |
+| **GFM Tables** *(Markdown only)* | `| Item | Status |` with `| :--- | :---: |` | Sortable, resizable tables supporting inline `<key>`, `<pill>`, and `<badge>`. |
+
+*(The same lightweight inline tag vocabulary also powers `console_print(msg, { styled = true })` in Section 2.2.36 and 2D screen bubbles `bubble(x, y, title, ..., { styled = true, accent = "#3b82f6" })` in Appendix A.2.11.)*
+
+For the full widget-by-widget API reference (knobs, toggles, mouse-wheel sliders, pulldowns, file dialogs, semantic style tags, and `create_luigee_window` handle methods), see [Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) or browse it live inside X-Plane via `Plugins > FlyWithLua > LuiGee UX Guide`.
+
+### 4.3 Fonts and the Named Font Registry (`imgui.PushFont` / `imgui.PopFont`)
 Starting with version 2.9.0, FlyWithLua ships bundled scalable TrueType fonts (`Roboto-Light`, `Roboto-Regular`, `Roboto-Medium`, `Roboto-Italic`, and `RobotoMono-Regular`), supports drop-in `.ttf`/`.otf` fonts in `Resources/plugins/FlyWithLua/Custom_Fonts/`, and supports live mid-flight font reloading. The recommended way to select fonts inside an ImGui builder callback is the **Named Font Registry**:
 <!-- vspace-ui: 8 -->
 ```lua
@@ -992,72 +1042,60 @@ imgui.PopFont()
 <!-- vspace-ui: 8 -->
 Bundled names include `"Roboto-Light"`, `"Roboto-Regular"`, `"Roboto-Medium"`, `"Roboto-Italic"`, `"RobotoMono-Regular"`, `"ProggyForever"`, `"ProggyClean"`, and `"default"` (plus any `.ttf`/`.otf` files dropped into `Resources/plugins/FlyWithLua/Custom_Fonts/` or named `Font.<Alias>` entries in `fwl_prefs.ini`). All casing aliases (`imgui.PushFont`, `imgui.push_font`, `imgui_push_font` and corresponding `PopFont` aliases) are supported, and the legacy numeric slot syntax `imgui_push_font(1..9)` remains supported for backward compatibility with older scripts. See [Documentation/Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf](../Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf) for complete details.
 
-### 4.3 Native ImGui Floating Windows (DIY)
-If you prefer to manage window chrome, layout, and persistence yourself rather than using `create_luigee_window()`, the lower-level functions below let you create and drive a bare native ImGui floating window (`float_wnd_create(..., true)`). See the `imgui_` examples in `Scripts (disabled)/` for complete working scripts.
+### 4.4 Native ImGui Floating Windows (`float_wnd_create`, DIY)
+If you prefer to build and control your own window chrome, layout, zoom, theming, and preference saving by hand instead of using `create_luigee_window()`, the lower-level `float_wnd_*` API creates a bare native X-Plane + ImGui host window (`ImgWindow`). Inside its builder callback you still have full access to every `imgui.*` widget, LuiGee extended widget, Markdown/StyledText helper, and named font described in Sections 4.2-4.3.
 
-#### 4.3.1 demo_wnd = float_wnd_create(800, 450, 1, true)
-The first two parameters specify the size of the window in boxels. Boxels are scalable pixels. If the UI scale is set to 100% in the settings, a boxel equals a pixel. However, if the user sets the UI scale to more than 100%, a boxel will be scaled to span multiple pixels.
+> [!TIP]
+> **Programmatic Zoom, Themes, Glass & Pop-Out:** Managed `create_luigee_window()` handles expose direct methods for zoom (`wnd:set_zoom()` / `wnd:get_zoom()`), `[Fit]` (`wnd:fit()`), themes (`wnd:set_theme()`), glass/opacity (`wnd:set_glass()` / `wnd:set_opacity()`), pop-out (`wnd:pop_out()` / `wnd:pop_in()`), and saved prefs (`wnd:get_pref()` / `wnd:set_pref()`). With raw `float_wnd_create(..., true)`, you drive positioning modes (`float_wnd_set_positioning_mode`), geometry (`float_wnd_set_geometry`), glass (`float_wnd_set_glass`), drag regions (`float_wnd_set_drag_area`), and ImGui font scaling (`imgui.SetWindowFontScale`) yourself.
 
-The third parameter specifies the window decoration. The following decorations are possible:
+#### 4.4.1 `wnd = float_wnd_create( width, height, decoration, use_imgui )`
+Creates a floating window sized in **boxels** (X-Plane's UI-scaled pixels: 1 boxel = 1 pixel at 100% UI scale, 1.5 pixels at 150%, etc.) and returns its window handle. Pass `use_imgui = true` for a modern ImGui window (Panel Graphics on X-Plane 12.4.4+, OpenGL fallback on older sims).
 
-- **0:** "X-Plane will draw no decoration for your window, and apply no automatic click handlers. The window will not stop clicks from passing through its bounds. This is suitable for 'windows' which request, say, the full screen bounds, then only draw in a small portion of the available area."
-- **1:** "The default decoration for 'native' windows, like the map. Provides a solid background, as well as click handlers for resizing and dragging the window."
-- **2:** "X-Plane will draw no decoration for your window, nor will it provide resize handlers for your window edges, but it will stop clicks from passing through your window's bounds."
-- **3:** "Like 2, but with resizing; X-Plane will draw no decoration for your window, but it will stop clicks from passing through your window's bounds, and provide automatic mouse handlers for resizing."
+The `decoration` integer selects the X-Plane window frame:
+- **0 (`xplm_WindowDecorationNone`):** No frame and no automatic click interception (click-through).
+- **1 (`xplm_WindowDecorationRoundRectangle`):** Standard native X-Plane window frame with title bar, close button, pop-out button, drag, and resize handles.
+- **2 (`xplm_WindowDecorationSelfDecorated`):** Frameless, blocks clicks, no resize handles (pair with `float_wnd_set_drag_area()` for custom drag bars).
+- **3 (`xplm_WindowDecorationSelfDecoratedResizable`):** Frameless, blocks clicks, with native edge resize handles (used under the hood by LuiGee windows).
 
-The last parameter configures whether you want to use imgui for the floating window.
+#### 4.4.2 Callbacks & Lifecycle
+- **`float_wnd_set_imgui_builder( wnd, fn_or_name )`:** Registers the per-frame Lua builder function (passed either as a Lua function reference or a global function name string). Called every frame while the window is visible with `(wnd, x, y)` -- where `wnd` is the window handle (useful when sharing one builder across multiple windows) and `x, y` are the window's bottom-left screen coordinates (normally ignored for ImGui code, which uses its own window-local coordinates).
+- **`float_wnd_set_onclose( wnd, fn_or_name )`:** Registers a cleanup callback invoked when the user closes the window (`function(wnd)`). Do not call `imgui.*` functions or use `wnd` after close -- the underlying window is already destroyed.
+- **`float_wnd_destroy( wnd )`:** Programmatically destroys a floating window.
+- **`float_wnd_set_title( wnd, "Title" )`:** Sets the X-Plane / OS window title bar text.
+- **`float_wnd_set_visible( wnd, visible )` / `visible = float_wnd_get_visible( wnd )`:** Shows, hides, or queries window visibility without destroying the window.
 
-The return value is a handle to the window that can be used to configure additional things.
+#### 4.4.3 Geometry, Positioning, Pop-Out & VR
+- **`float_wnd_set_position( wnd, x, y )`:** Sets the window's bottom-left position in boxels.
+- **`w, h = float_wnd_get_dimensions( wnd )`:** Returns the current window width and height in boxels.
+- **`l, t, r, b = float_wnd_get_geometry( wnd )` / `float_wnd_set_geometry( wnd, l, t, r, b )`:** Reads or sets the full window rectangle (handles in-sim boxels, popped-out OS pixels, and VR width/height automatically).
+- **`float_wnd_set_resizing_limits( wnd, min_w, min_h, max_w, max_h )`:** Constrains interactive resizing bounds.
+- **`float_wnd_set_positioning_mode( wnd, mode [, monitor_idx] )`:** Switches window positioning mode programmatically -- e.g. `0` (free in-sim), `4` (`xplm_WindowPopOut` to pop out to an OS window), `5` (`xplm_WindowVR`), or `6` (`xplm_WindowCenterOnMonitor`).
+- **`float_wnd_set_gravity( wnd, left, top, right, bottom )`:** Controls how the window anchors when the X-Plane monitor resizes.
+- **`float_wnd_is_popped( wnd )`, `float_wnd_is_vr( wnd )`, `float_wnd_is_front( wnd )`, `float_wnd_bring_to_front( wnd )`, `float_wnd_get_xplm_handle( wnd )`:** Query current window mode/focus state, raise to front, or obtain the raw `XPLMWindowID`.
 
-#### 4.3.2 float_wnd_set_title(demo_wnd, "Demo Window")
-This function sets the title of the window if it has a decoration.
+#### 4.4.4 Custom Chrome, Glass, Cursors, Scrolling & Images
+- **`float_wnd_set_glass( wnd, enabled [, opacity [, saturation]] )`:** Enables or disables translucent HUD glass backdrop on a DIY window.
+- **`float_wnd_set_drag_area( wnd, left, top, right, bottom )` / `float_wnd_clear_drag_area( wnd )` / `float_wnd_is_moving( wnd )`:** Defines a custom title-bar drag rectangle on self-decorated (`decoration = 2` or `3`) windows and checks if a drag is in progress.
+- **`float_wnd_begin_chrome_body( wnd, ... )` / `float_wnd_end_chrome_body( wnd )`:** Low-level helpers for building custom two-zone fixed-chrome + scrollable-body layouts (see Section 9 of the [LuiGee UX Guide](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf)).
+- **`float_wnd_set_imgui_cursor_handling( wnd, enabled )` / `float_wnd_get_imgui_cursor_handling( wnd )`:** Enables or disables ImGee dynamic mouse cursors (`Hand`, `ResizeEW`, `ResizeNS`) on the window.
+- **`float_wnd_set_scrolling( wnd, enabled )`:** Enables or disables native mouse-wheel scrolling dispatch for the window.
+- **`img_id = float_wnd_load_image( path )` / `float_wnd_delete_image( img_id )`:** Loads an image texture (PNG/JPG/BMP) once at script startup for display with `imgui.Image(img_id, w, h)`, and frees it when no longer needed.
 
-The first parameter must be a handle to a window previously created with float_wnd_create.
-
-The second parameter is the title of the window.
-
-#### 4.3.3 float_wnd_set_position(demo_wnd, 775, 650)
-This function sets the initial position of the window.
-
-The first parameter must be a handle to a window previously created with float_wnd_create.
-
-The second and third parameters set the initial position of the window.
-
-#### 4.3.4 float_wnd_set_imgui_builder(demo_wnd, "build_demo")
-imgui GUIs are built each frame. You will need to supply a function that is called every frame.
-
-The first parameter must be a handle to a window previously created with float_wnd_create.
-
-The second parameter must be the name of a function. Note that unlike other functions in FlyWithLua, you can only pass the name of a function here, not an arbitrary Lua string. This function will be called for every frame while the window is visible, so you don't need an additional `do_every_frame` unless you also need to do things while the window is closed.
-
-#### 4.3.5 float_wnd_set_onclose(demo_wnd, "closed_demo")
-If the window has a decoration with a close button (like decoration 1), you might need a way to know when the users closes the window. This function can be used to setup a function to be called when the user closes the window.
-
-The first parameter must be a handle to a window previously created with `float_wnd_create` and the second parameter must be the name of a function. Note that unlike other functions in FlyWithLua, you can only pass the name of a function here, not an arbitrary Lua string. This function will be called when the user closes the window. After the window is closed, its builder function will not be called again and it is illegal to use the window handle variable returned by `float_wnd_create`, e.g. it is illegal to set the window title after it was closed.
-
-#### 4.3.6 image_id = float_wnd_load_image(SCRIPT_DIRECTORY .. "/imgui_demo.jpg")
-imgui supports drawing images, so let's load one. The images must always be loaded globally to make sure they are only loaded once per script!
-
-#### 4.3.7 float_wnd_delete_image(image_id )
-When you are done with it it can be deleted with this command.
-
-#### 4.3.8 function build_demo(wnd, x, y)
-This function is called for every frame. Use this function to create your GUI. The first parameter (`wnd`) is the handle of the window. It is the same handle as the one returned by `float_wnd_create`. It is required if you have multiple windows that use the same builder function so you know which of these windows is currently being built. The `x` and `y` parameters are the current position of the window in OpenGL coordinates, i.e. the position of the lower left corner in global screen coordinates. These coordinates are only needed for using the graphics module on top of the imgui GUI. If you only use imgui, these coordinates are not required because imgui has its own coordinate system inside the window.
-
-#### 4.3.9 function closed_demo(wnd)
-This function is called when the user closes the window. Drawing or calling imgui functions is not allowed in this function as the window is already destroyed.
-
-#### 4.3.10 Storing Widget State
-imgui widgets have no state, that means we need to store states of checkboxes, radio buttons etc. globally.
-<!-- vspace-ui: 8 -->
+#### 4.4.5 Minimal DIY ImGui Example
 ```lua
-makeRed = false
-sliderVal = 0
-choice = 1
-angle = 0
-text = ""
+local diy_wnd = float_wnd_create(360, 180, 1, true)
+float_wnd_set_title(diy_wnd, "DIY ImGui Window")
+float_wnd_set_resizing_limits(diy_wnd, 240, 120, 800, 600)
+
+local clicks = 0
+float_wnd_set_imgui_builder(diy_wnd, function(wnd)
+    imgui.Markdown.Text("**DIY ImGui Window** -- clicks: `" .. clicks .. "`")
+    if imgui.Button("Click Me") then
+        clicks = clicks + 1
+    end
+end)
 ```
-<!-- vspace-ui: 8 -->
+See `imgui_hello_world.lua` in `Scripts (disabled)/` for a complete runnable script.
 
 <!-- pagebreak -->
 
@@ -2919,9 +2957,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## Appendix A: Legacy 2D OpenGL Drawing, Text, Bubbles & Global Input
 
 > [!CAUTION]
-> **Legacy Pre-XP11 APIs -- Do Not Use in New Scripts**<br/>
-> Everything in this appendix uses raw 2D OpenGL/GLUT screen-overlay drawing or global simulator-wide keyboard/mouse interception. None of these functions work in VR or popped-out OS windows, they cannot be moved, resized, or zoomed, they can interfere with X-Plane and other plugins, and they carry no guarantee of long-term platform support.<br/>
-> **Use instead:** Build interactive windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and bind user keys or controller buttons with **`create_command()`** (Section 2.2.47). This appendix is kept solely for reading and maintaining older scripts.
+> **Legacy Pre-XP11 2D APIs -- Prefer Chapter 4 (LuiGee) for New Scripts**<br/>
+> The functions in this appendix are 2D-only screen-overlay hooks or global simulator-wide keyboard/mouse sniffers. None of them work in VR or popped-out OS windows, they cannot be moved, resized, or zoomed, and raw OpenGL/GLUT calls (`draw_string*()`, `glBegin_*()`) carry no guarantee of long-term platform support. *(In v2.9.0+, `bubble()`, `big_bubble()`, and `huge_bubble()` automatically upgrade to FlyWithLua's Panel-Graphics-safe ImGee 2D overlay on 2D monitors so existing scripts render cleanly without changes -- see A.2.11.)*<br/>
+> **Use instead:** Build interactive, VR-ready windows with **LuiGee (`create_luigee_window()`)** or native ImGui (**Chapter 4**), and bind user keys or controller buttons with **`create_command()`** (Section 2.2.47).
 
 ### A.1 Legacy 2D Draw & Global Input Hooks
 
@@ -2994,10 +3032,11 @@ Returns the width of `string` in screen pixels (float) using the proportional fo
 #### A.2.10 `measure_string( "string", "font name" )`
 Returns the width of `string` in screen pixels (integer) for GLUT font `Helvetica_10`, `Helvetica_12`, `Helvetica_18`, `Times_Roman_10`, or `Times_Roman_24`.
 
-#### A.2.11 `height, width = bubble( x, y, "title", ... )`
+#### A.2.11 `height, width = bubble( x, y, "title", ... [, opts] )`
 1. *x*, *y* = Screen coordinates (origin at bottom-left).
 2. *title* = Header line drawn in a slightly larger font.
 3. `...` = Optional text lines.
+4. *opts* *(optional, v2.9.0+)* = Optional trailing options table for the modernized 2D overlay: `{ styled = true, accent = "#3b82f6", notch = true, alpha = 0.86, max_width = 560, clamp = true }`. Setting `styled = true` enables inline rich-text spans (`<b>`, `<i>`, `<code>`, `<kbd>`, `<badge>`, `<pill>`, `<dim>`, `<color=...>`); `accent` adds a left accent stripe and tinted border (named color like `"blue"` / `"green"` / `"amber"` / `"red"`, `"#RRGGBB"`, or `{ r, g, b [, a] }`).
 
 Only works inside `do_every_draw()`. Returns the top `y` and right `x` screen pixel coordinates used by the bubble so consecutive calls can stack vertically (`y = bubble(20, y, ...)`). Examples: `QNH_helper.lua` and `bubble copilot.lua`.
 

@@ -99,7 +99,81 @@ int LuaOverlayBubble(lua_State* L) {
     item.use_styled_text    = false;
 
     const int nargs = lua_gettop(L);
-    for (int i = 5; i <= nargs; ++i) {
+    int lineEnd = nargs;
+
+    // Optional trailing options table: bubble(x, y, title, ..., { styled=true, accent="#3b82f6", notch=true, alpha=0.86, max_width=500, clamp=true })
+    if (nargs >= 5 && lua_istable(L, nargs)) {
+        const int optIdx = nargs;
+        auto readOptBool = [&](const char* k1, const char* k2, const char* k3, const char* k4, bool& target) {
+            const char* keys[4] = { k1, k2, k3, k4 };
+            for (const char* key : keys) {
+                if (!key) continue;
+                lua_getfield(L, optIdx, key);
+                if (!lua_isnil(L, -1)) {
+                    target = (lua_toboolean(L, -1) != 0);
+                    lua_pop(L, 1);
+                    return;
+                }
+                lua_pop(L, 1);
+            }
+        };
+        auto readOptFloat = [&](const char* k1, const char* k2, float& target) {
+            const char* keys[2] = { k1, k2 };
+            for (const char* key : keys) {
+                if (!key) continue;
+                lua_getfield(L, optIdx, key);
+                if (lua_isnumber(L, -1)) {
+                    target = static_cast<float>(lua_tonumber(L, -1));
+                    lua_pop(L, 1);
+                    return;
+                }
+                lua_pop(L, 1);
+            }
+        };
+
+        readOptBool("styled", "use_styled_text", "rich", "markup", item.use_styled_text);
+        readOptBool("notch", "pointer", "show_pointer_notch", nullptr, item.show_pointer_notch);
+        readOptBool("clamp", "clamp_to_canvas", nullptr, nullptr, item.clamp_to_canvas);
+        readOptFloat("alpha", "bg_alpha", item.bg_alpha);
+        readOptFloat("max_width", "max_w", item.max_width);
+
+        // Optional accent color: "#RRGGBB", named token ("blue", "green", "amber", "red", "cyan"), or {r, g, b [, a]}
+        const char* accentKeys[2] = { "accent", "accent_color" };
+        for (const char* key : accentKeys) {
+            lua_getfield(L, optIdx, key);
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                const char* tok = lua_tostring(L, -1);
+                ImVec4 parsed(0.0f, 0.0f, 0.0f, 0.0f);
+                if (tok && ImGui::OverlayCanvasDetail::ParseColorToken(tok, parsed)) {
+                    item.accent_color = parsed;
+                }
+                lua_pop(L, 1);
+                break;
+            } else if (lua_istable(L, -1)) {
+                const int tblIdx = lua_gettop(L);
+                float c[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+                int count = 0;
+                for (int ci = 1; ci <= 4; ++ci) {
+                    lua_rawgeti(L, tblIdx, ci);
+                    if (lua_isnumber(L, -1)) {
+                        c[ci - 1] = static_cast<float>(lua_tonumber(L, -1));
+                        count = ci;
+                    }
+                    lua_pop(L, 1);
+                }
+                if (count >= 3) {
+                    item.accent_color = ImVec4(c[0], c[1], c[2], (count >= 4) ? c[3] : 1.0f);
+                }
+                lua_pop(L, 1);
+                break;
+            }
+            lua_pop(L, 1);
+        }
+
+        lineEnd = nargs - 1;
+    }
+
+    for (int i = 5; i <= lineEnd; ++i) {
         // Match ipairs({...}) stop-on-first-nil semantics of legacy bubbles.lua.
         if (lua_isnil(L, i)) {
             break;

@@ -818,8 +818,24 @@ void FWLLuiGeeWindow::buildInterface() {
     const ImGui::WindowChromeActions act = ImGui::DrawWindowChromeBar(mChromeConfig, host, mChromeState);
     if (smallFont) ImGui::PopFont();
 
+    // Measure true 1.0x unscaled chrome (top bar + window padding + optional footer) BEFORE
+    // ApplyActions runs ScaleWindowGeometry() / FitToBaselineOrUndo() so zoom math never drifts.
+    const ImVec2 winSz = ImGui::GetWindowSize();
+    const bool hasFooter = (mConfig.onFooterRef != LUA_NOREF || !mConfig.onFooterName.empty());
+    const float footerReserve = hasFooter ? (ImGui::GetFrameHeightWithSpacing() + 8.0f) : 0.0f;
+    const ImVec2 availBeforeBody = ImGui::GetContentRegionAvail();
+    const float bodyH = (std::max)(24.0f, availBeforeBody.y - footerReserve);
+    const int measuredChromeW = static_cast<int>(std::round((std::max)(8.0f, winSz.x - availBeforeBody.x)));
+    const int measuredChromeH = static_cast<int>(std::round((std::max)(24.0f, winSz.y - bodyH)));
+    if (measuredChromeW != GetUnscaledChromeWidth() || measuredChromeH != GetUnscaledChromeHeight()) {
+        SetUnscaledChrome(measuredChromeW, measuredChromeH);
+    }
+
+    ImGui::WindowChromeActions actAdjusted = act;
+    actAdjusted.measured_chrome_h = static_cast<float>(measuredChromeH);
+
     // 3. Apply Layer-3 ImgWindow actions (drag area, two-baseline ScaleWindowGeometry, [Fit]/Undo, VR-safe DeferPositioningMode, Theme)
-    ImgWindowChrome::ApplyActions(*this, mChromeConfig, host, mChromeState, act, true, false);
+    ImgWindowChrome::ApplyActions(*this, mChromeConfig, host, mChromeState, actAdjusted, true, false);
 
     if (act.theme_changed) {
         const ImGuiStyle& st = ImGui::GetStyle();
@@ -844,17 +860,6 @@ void FWLLuiGeeWindow::buildInterface() {
     }
 
     // 4. BODY REGION: Proportionally Zoomed Scrollable Child
-    const ImVec2 winSz = ImGui::GetWindowSize();
-    const bool hasFooter = (mConfig.onFooterRef != LUA_NOREF || !mConfig.onFooterName.empty());
-    const float footerReserve = hasFooter ? (ImGui::GetFrameHeightWithSpacing() + 8.0f) : 0.0f;
-    const ImVec2 availBeforeBody = ImGui::GetContentRegionAvail();
-    const float bodyH = (std::max)(24.0f, availBeforeBody.y - footerReserve);
-    const int measuredChromeW = static_cast<int>(std::round((std::max)(8.0f, winSz.x - availBeforeBody.x)));
-    const int measuredChromeH = static_cast<int>(std::round((std::max)(24.0f, winSz.y - bodyH)));
-    if (measuredChromeW != GetUnscaledChromeWidth() || measuredChromeH != GetUnscaledChromeHeight()) {
-        SetUnscaledChrome(measuredChromeW, measuredChromeH);
-    }
-
     if (mNeedInitialZoomScale) {
         mNeedInitialZoomScale = false;
         const float targetZ = mChromeState.GetZoom();
@@ -865,13 +870,36 @@ void FWLLuiGeeWindow::buildInterface() {
 
     if (bodyFont) ImGui::PushFont(bodyFont);
     if (BeginLuiGeeChild("##LuiGeeBody", ImVec2(0.0f, bodyH), ImGuiWindowFlags_None)) {
-        SetLuiGeeFontScale(mConfig.enableZoom ? mChromeState.GetZoom() : 1.0f);
+        const float bodyZoom = mConfig.enableZoom ? mChromeState.GetZoom() : 1.0f;
+        SetLuiGeeFontScale(bodyZoom);
+
+        // Scale layout spacing/padding proportionally with bodyZoom so widgets, tables,
+        // and Markdown blocks track ScaleWindowGeometry() cleanly from 50% to 250%.
+        const bool scaleStyle = (std::fabs(bodyZoom - 1.0f) > 0.001f);
+        if (scaleStyle) {
+            const ImGuiStyle& baseStyle = ImGui::GetStyle();
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                ImVec2(baseStyle.ItemSpacing.x * bodyZoom, baseStyle.ItemSpacing.y * bodyZoom));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing,
+                ImVec2(baseStyle.ItemInnerSpacing.x * bodyZoom, baseStyle.ItemInnerSpacing.y * bodyZoom));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                ImVec2(baseStyle.FramePadding.x * bodyZoom, baseStyle.FramePadding.y * bodyZoom));
+            ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
+                ImVec2(baseStyle.CellPadding.x * bodyZoom, baseStyle.CellPadding.y * bodyZoom));
+            ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing,
+                baseStyle.IndentSpacing * bodyZoom);
+        }
+
         // Set active building window so imgui.ShowImGeeDemoContent() / Lua hooks see this window
         doBuild = [this](FlyWithLuaWindow&) {
             invokeLuaCallback(mConfig.onBuildRef, mConfig.onBuildName, true);
         };
         invokeBuildCallback();
         doBuild = nullptr;
+
+        if (scaleStyle) {
+            ImGui::PopStyleVar(5);
+        }
         SetLuiGeeFontScale(1.0f);
     }
     ImGui::EndChild();

@@ -694,8 +694,36 @@ enum class LogSeverity {
 struct LogEntry {
     std::string timestamp;
     std::string text;
+    std::string plainText;
     LogSeverity severity = LogSeverity::Info;
+    bool        styled   = false;
 };
+
+std::string StripStyledXmlTags(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    size_t i = 0;
+    const size_t n = input.size();
+    while (i < n) {
+        if (input[i] == '<' && i + 1 < n) {
+            const unsigned char next = static_cast<unsigned char>(input[i + 1]);
+            if (std::isalpha(next) || next == '/') {
+                size_t closePos = input.find('>', i + 1);
+                if (closePos != std::string::npos) {
+                    i = closePos + 1;
+                    continue;
+                }
+            }
+        }
+        out.push_back(input[i]);
+        ++i;
+    }
+    return out;
+}
+
+const std::string& EntryPlainText(const LogEntry& e) {
+    return e.styled ? e.plainText : e.text;
+}
 
 enum class PendingAction {
     None = 0,
@@ -790,7 +818,7 @@ LogSeverity ClassifyMessage(const std::string& msg) {
     return LogSeverity::Info;
 }
 
-void AppendEntryInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen) {
+void AppendEntryInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen, bool styled = false) {
     std::string cleaned = text;
     while (!cleaned.empty() && (cleaned.back() == '\n' || cleaned.back() == '\r')) {
         cleaned.pop_back();
@@ -813,6 +841,10 @@ void AppendEntryInternal(const std::string& text, LogSeverity severity, bool all
     LogEntry entry;
     entry.timestamp = CurrentLocalTimestamp();
     entry.text = std::move(cleaned);
+    entry.styled = styled;
+    if (styled) {
+        entry.plainText = StripStyledXmlTags(entry.text);
+    }
     entry.severity = severity;
 
     if (severity == LogSeverity::Error) {
@@ -832,7 +864,7 @@ void AppendEntryInternal(const std::string& text, LogSeverity severity, bool all
     }
 }
 
-void AppendMultilineInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen) {
+void AppendMultilineInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen, bool styled = false) {
     std::istringstream iss(text);
     std::string line;
     bool any = false;
@@ -841,12 +873,12 @@ void AppendMultilineInternal(const std::string& text, LogSeverity severity, bool
             line.pop_back();
         }
         if (!line.empty()) {
-            AppendEntryInternal(line, severity, allowAutoOpen);
+            AppendEntryInternal(line, severity, allowAutoOpen, styled);
             any = true;
         }
     }
     if (!any && !text.empty()) {
-        AppendEntryInternal(text, severity, allowAutoOpen);
+        AppendEntryInternal(text, severity, allowAutoOpen, styled);
     }
 }
 
@@ -1648,7 +1680,7 @@ protected:
                 if (e.severity == LogSeverity::Warning && !mShowWarnings) continue;
                 if (e.severity == LogSeverity::Info && !mShowInfo) continue;
                 if (isRepl && !mShowRepl) continue;
-                if (mSearchBuf[0] != '\0' && !ContainsCaseInsensitive(e.text, mSearchBuf)) continue;
+                if (mSearchBuf[0] != '\0' && !ContainsCaseInsensitive(EntryPlainText(e), mSearchBuf)) continue;
                 filtered.push_back(e);
             }
         }
@@ -2029,7 +2061,7 @@ protected:
                         if (pureReplSelection && e.severity == LogSeverity::ReplInput) {
                             oss << StripReplPromptPrefix(e.text);
                         } else {
-                            oss << e.text;
+                            oss << EntryPlainText(e);
                         }
                     }
                     if (trailingNewline) {
@@ -2280,7 +2312,7 @@ protected:
                     }
                     std::string clipText = (e.severity == LogSeverity::Divider)
                                                ? ("--- " + e.text + " [" + e.timestamp + "] ---")
-                                               : e.text;
+                                               : EntryPlainText(e);
                     ImGui::SetClipboardText(clipText.c_str());
                     mCopiedToastTimer = 1.5f;
                     mSelStart = mSelEnd = mSelAnchor = row;
@@ -2346,7 +2378,7 @@ protected:
                             if (pureReplSelection && e.severity == LogSeverity::ReplInput) {
                                 oss << StripReplPromptPrefix(e.text);
                             } else {
-                                oss << e.text;
+                                oss << EntryPlainText(e);
                             }
                         }
                         if (mSelStart != mSelEnd) {
@@ -2444,7 +2476,13 @@ protected:
                             ImGui::PopStyleColor();
                         } else {
                             ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
-                            ImGui::TextWrapped("%s", e.text.c_str());
+                            if (e.styled) {
+                                ImGui::BeginGroup();
+                                ImGui::StyledTextWrappedUnformatted(e.text.c_str());
+                                ImGui::EndGroup();
+                            } else {
+                                ImGui::TextWrapped("%s", e.text.c_str());
+                            }
                             ImGui::PopStyleColor();
                         }
                         const float rowY1 = ImGui::GetItemRectMax().y;
@@ -2546,12 +2584,29 @@ protected:
                             ImGuiCol_HeaderHovered,
                             isSelected ? ImVec4(0.26f, 0.49f, 0.80f, 0.58f) : ImVec4(1.0f, 1.0f, 1.0f, 0.09f));
                         ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
-                        if (ImGui::Selectable(selLabel, isSelected, ImGuiSelectableFlags_AllowDoubleClick)) {
-                            handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
-                        }
-                        ImGui::PopStyleColor(2);
-                        if (ImGui::IsItemHovered()) {
-                            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                        if (e.styled && !stripPromptVisual) {
+                            const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+                            if (ImGui::Selectable("##DevConStyledRow", isSelected,
+                                                  ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0.0f, lineH))) {
+                                handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+                            }
+                            const bool styledHovered = ImGui::IsItemHovered();
+                            const ImVec2 afterRow = ImGui::GetCursorScreenPos();
+                            ImGui::SetCursorScreenPos(rowStart);
+                            ImGui::StyledTextUnformatted(e.text.c_str());
+                            ImGui::SetCursorScreenPos(afterRow);
+                            ImGui::PopStyleColor(2);
+                            if (styledHovered) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                            }
+                        } else {
+                            if (ImGui::Selectable(selLabel, isSelected, ImGuiSelectableFlags_AllowDoubleClick)) {
+                                handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+                            }
+                            ImGui::PopStyleColor(2);
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                            }
                         }
                         ImGui::PopID();
                     }
@@ -3936,7 +3991,7 @@ void AppendConsoleIO(const std::string& message) {
     AppendMultilineInternal(message, LogSeverity::ReplOutput, false);
 }
 
-void AppendConsoleMessage(const std::string& message, ConsolePrintLevel level) {
+void AppendConsoleMessage(const std::string& message, ConsolePrintLevel level, bool styled) {
     LogSeverity sev = LogSeverity::ReplOutput;
     switch (level) {
         case ConsolePrintLevel::Info:    sev = LogSeverity::Info; break;
@@ -3945,7 +4000,11 @@ void AppendConsoleMessage(const std::string& message, ConsolePrintLevel level) {
         case ConsolePrintLevel::ConsoleIO:
         default:                         sev = LogSeverity::ReplOutput; break;
     }
-    AppendMultilineInternal(message, sev, false);
+    AppendMultilineInternal(message, sev, false, styled);
+}
+
+std::string StripStyledTags(const std::string& message) {
+    return StripStyledXmlTags(message);
 }
 
 void OpenWindow() {

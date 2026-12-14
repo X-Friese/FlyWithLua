@@ -25,11 +25,19 @@ function button_sniffer_event_handler()
         for i = 0, 3199, 1 do
             if not last_button(i) and button(i) then
                 button_debug_string = "Button no. " .. i .. " was pressed."
-                if console_print then console_print(button_debug_string) else print(button_debug_string) end
+                if console_print then
+                    console_print("Joystick <pill color=#0284c7>BTN " .. i .. "</pill> <color=#fbbf24>pressed</color>", { styled = true })
+                else
+                    print(button_debug_string)
+                end
             end
             if last_button(i) and not button(i) then
                 button_debug_string = "Button no. " .. i .. " was released."
-                if console_print then console_print(button_debug_string) else print(button_debug_string) end
+                if console_print then
+                    console_print("Joystick <pill color=#0284c7>BTN " .. i .. "</pill> <color=#f87171>released</color>", { styled = true })
+                else
+                    print(button_debug_string)
+                end
             end
         end
     end

@@ -7605,7 +7605,9 @@ static bool IsConsolePrintOptionsTable(lua_State* L, int idx)
              std::strcmp(k, "auto_open") != 0 &&
              std::strcmp(k, "auto_open_console") != 0 &&
              std::strcmp(k, "level") != 0 &&
-             std::strcmp(k, "severity") != 0))
+             std::strcmp(k, "severity") != 0 &&
+             std::strcmp(k, "styled") != 0 &&
+             std::strcmp(k, "rich") != 0))
         {
             lua_pop(L, 2);
             return false;
@@ -7621,6 +7623,7 @@ static int LuaConsolePrint(lua_State* L)
     int argc = lua_gettop(L);
     bool alsoLog = false;
     bool autoOpen = false;
+    bool styled = false;
     devcon::ConsolePrintLevel level = devcon::ConsolePrintLevel::ConsoleIO;
 
     if (argc >= 2 && IsConsolePrintOptionsTable(L, argc))
@@ -7643,6 +7646,7 @@ static int LuaConsolePrint(lua_State* L)
         };
         alsoLog = readOptBool("log", "log_to_file");
         autoOpen = readOptBool("open", "auto_open", "auto_open_console");
+        styled = readOptBool("styled", "rich");
 
         auto readOptStr = [&](const char* k1, const char* k2) -> std::string {
             const char* keys[2] = {k1, k2};
@@ -7709,10 +7713,11 @@ static int LuaConsolePrint(lua_State* L)
     }
     lua_pop(L, 1); // pop tostring
 
-    devcon::AppendConsoleMessage(out, level);
+    devcon::AppendConsoleMessage(out, level, styled);
     if (alsoLog)
     {
-        std::string dbg = "FlyWithLua Console: " + out + "\n";
+        const std::string plainOut = styled ? devcon::StripStyledTags(out) : out;
+        std::string dbg = "FlyWithLua Console: " + plainOut + "\n";
         XPLMDebugString(dbg.c_str());
     }
     if (autoOpen)
