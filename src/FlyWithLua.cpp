@@ -1465,6 +1465,7 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
         // Legacy red "Lua stopped!" and green GLUT windscreen stack smear removed:
         // halt diagnostics & recovery controls are now presented cleanly in the
         // native FlyWithLua Developer Console window.
+        flwnd::clearOverlayImmediate();
         return 1;
     }
 
@@ -1514,6 +1515,7 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
                          0); // enables writing back of depth information to the depth buffer, as in glDepthMask(GL_TRUE);
 
     WeAreNotInDrawingState = false;
+    flwnd::beginOverlayImmediateFrame();
     if (LuaDrawCommand.length())
     {
         // check if DataRef to variable transfer is done
@@ -1531,6 +1533,14 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
             logMsg(logToDevCon, "FlyWithLua Error: Can't execute window draw callback chunk.");
             LuaIsRunning = false;
         }
+    }
+    if (LuaIsRunning)
+    {
+        flwnd::commitOverlayImmediateFrame();
+    }
+    else
+    {
+        flwnd::clearOverlayImmediate();
     }
     WeAreNotInDrawingState = true;
 

@@ -1,5 +1,6 @@
 keystroke_debug_string = "No key pressed!"
 keystroke_sniffer_active = false
+keystroke_sniffer_swallow = false
 
 local _vkey_names = {
     [0x08] = "Backspace", [0x09] = "Tab",       [0x0C] = "Clear",     [0x0D] = "Return",
@@ -58,10 +59,10 @@ end
 function keystroke_sniffer_event_handler()
     if keystroke_sniffer_active then
         local mods = {}
-        if CONTROL_KEY then mods[#mods + 1] = "Ctrl" end
-        if OPTION_KEY  then mods[#mods + 1] = "Alt/Opt" end
-        if SHIFT_KEY   then mods[#mods + 1] = "Shift" end
-        local mod_str = (#mods > 0) and (" [" .. table.concat(mods, "+") .. "]") or ""
+        if CONTROL_KEY then mods[#mods + 1] = "CTRL" end
+        if OPTION_KEY  then mods[#mods + 1] = (SYSTEM == "APL") and "OPT" or "ALT" end
+        if SHIFT_KEY   then mods[#mods + 1] = "SHIFT" end
+        local mod_str = (#mods > 0) and (" [" .. table.concat(mods, " + ") .. "]") or ""
 
         local key_name = describe_key(VKEY, CKEY, CONTROL_KEY)
         local key_str = key_name and (" (" .. key_name .. ")") or ""
@@ -71,7 +72,9 @@ function keystroke_sniffer_event_handler()
             VKEY, key_str, mod_str, tostring(KEY_ACTION)
         )
         if console_print then console_print(keystroke_debug_string) else print(keystroke_debug_string) end
-        RESUME_KEY = true
+        if keystroke_sniffer_swallow then
+            RESUME_KEY = true
+        end
     end
 end
 

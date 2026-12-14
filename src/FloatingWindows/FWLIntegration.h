@@ -42,6 +42,11 @@ void SyncBuiltInDocMenuCheckmarks();
 void SaveAndCloseBuiltInDocWindowsForReload();
 void RestoreBuiltInDocWindowsAfterReload();
 
+// Passive 2D HUD overlay (ImgOverlayWindow) for modernized bubble() / big_bubble() / huge_bubble()
+void beginOverlayImmediateFrame();
+void commitOverlayImmediateFrame();
+void clearOverlayImmediate();
+
 }
 
 #endif /* FLOATINGWINDOWS_FWLINTEGRATION_H_ */

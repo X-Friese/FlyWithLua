@@ -2997,15 +2997,18 @@ Returns the width of `string` in screen pixels (integer) for GLUT font `Helvetic
 #### A.2.11 `height, width = bubble( x, y, "title", ... )`
 1. *x*, *y* = Screen coordinates (origin at bottom-left).
 2. *title* = Header line drawn in a slightly larger font.
-3. `...` = Optional single-line text strings (no CR/LF).
+3. `...` = Optional text lines.
 
-Only works inside `do_every_draw()`. Returns the maximum x and y screen coordinates used by the bubble. Historical examples: `QNH_helper.lua` and `bubble copilot.lua`. For new status overlays, use a compact **LuiGee `"widget"` window** (Chapter 4).
+Only works inside `do_every_draw()`. Returns the top `y` and right `x` screen pixel coordinates used by the bubble so consecutive calls can stack vertically (`y = bubble(20, y, ...)`). Examples: `QNH_helper.lua` and `bubble copilot.lua`.
+
+> [!NOTE]
+> **Modernized in FlyWithLua v2.9.0:** On 2D monitors, `bubble()`, `big_bubble()`, and `huge_bubble()` automatically render through FlyWithLua's Panel-Graphics-safe ImGee overlay (`ImgOverlayWindow`) with crisp anti-aliased fonts, translucent glass styling, and accurate X-Plane UI-scale alignment (100% / 150% / 200%) -- no changes needed to existing scripts. Calls inside plain OpenGL floating windows or VR sessions fall back cleanly to the original OpenGL path. For interactive or VR-ready status windows, use a compact **LuiGee `"widget"` window** (Chapter 4).
 
 #### A.2.12 `height, width = big_bubble( x, y, "title", ... )`
-Same as `bubble()`, with a bigger font size.
+Same as `bubble()`, with a larger typography tier.
 
 #### A.2.13 `height, width = huge_bubble( x, y, "title", ... )`
-Same as `bubble()`, with a much bigger font size.
+Same as `bubble()`, with the largest typography tier.
 
 ### A.3 Legacy OpenGL Graphics Functions
 *(Legacy 2D OpenGL -- retained for backwards compatibility with existing `do_every_draw()` scripts.)*

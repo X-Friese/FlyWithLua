@@ -18,6 +18,7 @@
 #include "FlyWithLuaWindow.h"
 #include "FWLLuiGeeWindow.h"
 #include "FWLDocWindow.h"
+#include "contrib/ImgOverlayWindow.h"
 #include "../FlyWithLuaImGui.h"
 #include "../FlyWithLua.h"
 #include "imgui/imgui_internal.h"
@@ -49,6 +50,101 @@ typedef void(CallbackSetter)(sol::light<FloatingWindow>, CallbackProvider const&
 
 std::vector<std::shared_ptr<FloatingWindow>> floatingWindows;
 std::vector<ImTextureID> textureIDs;
+
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+namespace {
+
+std::unique_ptr<ImgOverlayWindow> sOverlayWindow;
+bool sInDoEveryDraw = false;
+
+std::string LuaOverlayArgToString(lua_State* L, int idx) {
+    if (lua_type(L, idx) == LUA_TNUMBER) {
+        // Push a copy so lua_tolstring does not mutate the caller's number slot in-place.
+        lua_pushvalue(L, idx);
+        size_t len = 0;
+        const char* s = lua_tolstring(L, -1, &len);
+        std::string out(s ? s : "", len);
+        lua_pop(L, 1);
+        return out;
+    }
+    if (lua_isstring(L, idx)) {
+        size_t len = 0;
+        const char* s = lua_tolstring(L, idx, &len);
+        return std::string(s ? s : "", len);
+    }
+    if (lua_isboolean(L, idx)) {
+        return lua_toboolean(L, idx) ? "true" : "false";
+    }
+    return std::string();
+}
+
+int LuaOverlayBubble(lua_State* L) {
+    // Only intercept calls coming from do_every_draw() on 2D monitors; plain OpenGL
+    // FloatingWindow::ondraw callbacks and VR sessions fall back cleanly to bubbles.lua.
+    if (!sOverlayWindow || !sInDoEveryDraw || sOverlayWindow->IsInVR()) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    const float xPx = lua_isnumber(L, 1) ? static_cast<float>(lua_tonumber(L, 1)) : 20.0f;
+    const float yPx = lua_isnumber(L, 2) ? static_cast<float>(lua_tonumber(L, 2)) : 0.0f;
+    int tierInt = lua_isnumber(L, 3) ? static_cast<int>(lua_tointeger(L, 3)) : 0;
+    tierInt = std::clamp(tierInt, 0, 2);
+
+    ImGui::OverlayBubbleItem item;
+    item.tier               = static_cast<ImGui::OverlayBubbleTier>(tierInt);
+    item.title              = lua_isnoneornil(L, 4) ? std::string("FlyWithLua") : LuaOverlayArgToString(L, 4);
+    item.show_pointer_notch = true;
+    item.clamp_to_canvas    = true;
+    item.use_styled_text    = false;
+
+    const int nargs = lua_gettop(L);
+    for (int i = 5; i <= nargs; ++i) {
+        // Match ipairs({...}) stop-on-first-nil semantics of legacy bubbles.lua.
+        if (lua_isnil(L, i)) {
+            break;
+        }
+        item.lines.push_back(LuaOverlayArgToString(L, i));
+    }
+
+    float topPx   = 0.0f;
+    float rightPx = 0.0f;
+    sOverlayWindow->AddBubbleFromScreenPx(xPx, yPx, std::move(item), &topPx, &rightPx);
+
+    lua_pushnumber(L, static_cast<lua_Number>(topPx));
+    lua_pushnumber(L, static_cast<lua_Number>(rightPx));
+    return 2;
+}
+
+} // namespace
+#endif // IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H && IMGUI_OVERLAY_CANVAS_H
+
+void beginOverlayImmediateFrame() {
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    sInDoEveryDraw = true;
+    if (sOverlayWindow) {
+        sOverlayWindow->BeginImmediateFrame();
+    }
+#endif
+}
+
+void commitOverlayImmediateFrame() {
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    sInDoEveryDraw = false;
+    if (sOverlayWindow) {
+        sOverlayWindow->CommitImmediateFrame();
+    }
+#endif
+}
+
+void clearOverlayImmediate() {
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    sInDoEveryDraw = false;
+    if (sOverlayWindow) {
+        sOverlayWindow->ClearImmediate();
+    }
+#endif
+}
 
 namespace {
 
@@ -1660,6 +1756,23 @@ void initFloatingWindowSupport() {
     // Register opinionated LuiGee managed window API (create_luigee_window / luigee_wnd_create / imgui.CreateWindow)
     RegisterLuiGeeWindowAPI(L);
 
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    // Instantiate FlyWithLua's passive 2D FlightOverlay host for modernized bubble() /
+    // big_bubble() / huge_bubble() overlays (0 draw calls when empty; VR-safe).
+    if (ImgWindow::sFontAtlas) {
+        ImGuiContext* prevCtx = ImGui::GetCurrentContext();
+        sOverlayWindow = std::make_unique<ImgOverlayWindow>("FlyWithLua Overlay");
+        if (sOverlayWindow) {
+            sOverlayWindow->WithOverlayContext([]() {
+                ImGui::ApplyWindowChromeTheme(ImGui::WindowChromeTheme_Charcoal);
+            });
+            sOverlayWindow->SetVisible(true);
+        }
+        ImGui::SetCurrentContext(prevCtx);
+    }
+    lua_register(L, "_fwl_overlay_bubble", LuaOverlayBubble);
+#endif
+
 	::sol::state_view lua(L);
     lua.set_function("float_wnd_set_imgui_builder", sol::overload(LuaSetCallbackByName<LuaSetImguiBuilder>,
                                                                   LuaSetCallbackByRef<LuaSetImguiBuilder>));
@@ -1675,6 +1788,13 @@ void initFloatingWindowSupport() {
 }
 
 void deinitFloatingWindowSupport() {
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    sInDoEveryDraw = false;
+    if (sOverlayWindow) {
+        sOverlayWindow->ClearAll();
+        sOverlayWindow.reset();
+    }
+#endif
     DeinitLuiGeeWindows(flywithlua::FWLLua);
     floatingWindows.clear();
     for (auto texId : textureIDs) {
