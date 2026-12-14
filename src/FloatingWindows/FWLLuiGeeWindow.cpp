@@ -269,7 +269,7 @@ WindowGeometry FWLLuiGeeWindow::ComputeInitialGeometry(const LuiGeeWindowConfig&
     const XPLMWindowDecoration dec = cfg.resizable
         ? xplm_WindowDecorationSelfDecoratedResizable
         : xplm_WindowDecorationSelfDecorated;
-    const int minW = (cfg.minWidth > 0) ? cfg.minWidth : (cfg.chromeStyle == LuiGeeChromeStyle::Widget ? 300 : 380);
+    const int minW = (cfg.minWidth > 0) ? cfg.minWidth : (cfg.chromeStyle == LuiGeeChromeStyle::Widget ? 272 : 380);
     const int minH = (cfg.minHeight > 0) ? cfg.minHeight : (cfg.chromeStyle == LuiGeeChromeStyle::Widget ? 120 : 220);
 
     // 1. Saved geometry in <id>_prefs.ini always wins for position; for resizable=false
@@ -413,11 +413,11 @@ FWLLuiGeeWindow::FWLLuiGeeWindow(const LuiGeeWindowConfig& cfg)
     mChromeState.viewport.max_zoom = cfg.maxZoom;
     mChromeState.SetZoom(ClampZoomValue(cfg.initialZoom, cfg.minZoom, cfg.maxZoom));
 
-    // Resizing limits: keep resizable widgets wide enough (>= 300 boxels when baseline permits)
-    // so the [Gear] configurator popover (including [Fit]) never clips off the right border,
+    // Resizing limits: keep resizable widgets wide enough (>= 272 boxels when baseline permits)
+    // so the left-shifted [Gear] configurator popover (including [Fit]) stays unclipped,
     // while still allowing full minZoom..maxZoom scaling on fixed-aspect (resizable=false) widgets.
     const float minFactor = (std::min)(0.70f, mConfig.minZoom);
-    const int defaultMinW = (cfg.chromeStyle == LuiGeeChromeStyle::Widget) ? (cfg.resizable ? 300 : 200) : 340;
+    const int defaultMinW = (cfg.chromeStyle == LuiGeeChromeStyle::Widget) ? (cfg.resizable ? 272 : 200) : 340;
     const int defaultMinH = (cfg.chromeStyle == LuiGeeChromeStyle::Widget) ? 100 : 200;
     int minW = 0;
     if (cfg.minWidth > 0) {
