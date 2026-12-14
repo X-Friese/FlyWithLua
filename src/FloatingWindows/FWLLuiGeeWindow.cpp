@@ -900,11 +900,13 @@ void FWLLuiGeeWindow::buildInterface() {
         }
 
         // Set active building window so imgui.ShowImGeeDemoContent() / Lua hooks see this window
+        ImGui::PushID("##fwl_luigee_body");
         doBuild = [this](FlyWithLuaWindow&) {
             invokeLuaCallback(mConfig.onBuildRef, mConfig.onBuildName, true);
         };
         invokeBuildCallback();
         doBuild = nullptr;
+        ImGui::PopID();
 
         if (scaleStyle) {
             ImGui::PopStyleVar(5);

@@ -1702,8 +1702,13 @@ void LuaSetImguiBuilder(sol::light<FloatingWindow> fwnd, CallbackProvider const&
 
         flywithlua::CopyDataRefsToLua();
 
+        // Push an isolated Lua body ID scope so legacy scripts passing "" as a widget
+        // label (e.g. Fmod_Demo.lua's imgui.SliderFloat("", ...)) never collide with
+        // window->ID or trigger ImGui v1.92+'s empty-root-ID IM_ASSERT.
+        ImGui::PushID("##fwl_lua_body");
         // Attempt to execute passed function and stop Lua if it fails for any reason.
         auto result = builder(sol::light<FloatingWindow>(iwnd), left, bottom);
+        ImGui::PopID();
         if (!result.valid()) {
             sol::error err = result;
             flywithlua::panic(err.what());
