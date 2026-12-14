@@ -9,6 +9,7 @@
  *
  */
  
+#include <cstdio>
 #include <iostream>
 #include <vector>
 #include <string>
@@ -74,7 +75,6 @@ CustomDataRef<float> flywithlua_master_channel_group_volume("FlyWithLua_MasterCh
 FMOD_SYSTEM *fmod_system_pointer = nullptr;
 FMOD_SYSTEM* fmod_system_sdk = nullptr;
 
-FMOD_SOUND *fmod_sound_pointer[400];
 FMOD_CHANNELGROUP *flywithlua_com1_channel_group = nullptr;
 FMOD_CHANNELGROUP *flywithlua_interior_channel_group = nullptr;
 FMOD_CHANNELGROUP *flywithlua_ui_channel_group = nullptr;
@@ -350,7 +350,6 @@ void FMODErrorHandler(const string &file, int line, FMOD_RESULT result)
     }
 }
 
-int fmod_index_num = 0;
 bool init = true;
 
 namespace fmodint {
@@ -359,6 +358,7 @@ struct FmodSoundsStructure
 {
     std::string filename;
     int         index{};
+    FMOD_SOUND* sound = nullptr;
 };
 
 static std::vector<FmodSoundsStructure> FmodSounds;
@@ -393,37 +393,28 @@ static int LuaLoadFmodSound(lua_State* L)
         flywithlua::LuaIsRunning = false;
         return 0;
     }
-    char fmod_filename_to_load[250];
-    strncpy(fmod_filename_to_load, lua_tostring(L, 1), sizeof(fmod_filename_to_load));
+    const char* raw_filename = lua_tostring(L, 1);
+    std::string fmod_filename_to_load(raw_filename ? raw_filename : "");
     fmod_sound_index = fmod_sound_index + 1;
 
     if (flywithlua::verbose_logging_mode == 1) {
-        char buf[200];
-        sprintf(buf, "FlyWithLua Info: LuaLoadFmodFile() fmod_sound_index = %d     fmod_filename_to_load = %s\n", fmod_sound_index, fmod_filename_to_load);
-        XPLMDebugString(buf);
+        std::string msg = "FlyWithLua Info: LuaLoadFmodFile() fmod_sound_index = " + std::to_string(fmod_sound_index)
+                        + "     fmod_filename_to_load = " + fmod_filename_to_load + "\n";
+        XPLMDebugString(msg.c_str());
     }
 
     FmodSounds.emplace_back(); // Make space to store information about the sound.
     FmodSounds.back().filename = fmod_filename_to_load;
     FmodSounds.back().index    = fmod_sound_index;
-
-    // fill the debug table with information
-    // This is how OpenAL works but not working for Fmod
-    // FmodSoundsStructure* fmod_sound = &FmodSounds.back();
-
-    // fmod_sound->filename = FmodFileNameToLoad;
-    // fmod_sound->index = fmod_sound_index;
+    FmodSounds.back().sound    = nullptr;
 
     if (flywithlua::verbose_logging_mode == 1)
     {
         flywithlua::logMsg(logToDevCon, std::string("FlyWithLua: Loaded fmod sound file \"").append(fmod_filename_to_load).append("\"."));
     }
-//    CHECK_ERR();
 
-    // give back to index number
-
-
-    lua_pushnumber(flywithlua::FWLLua, FmodSounds.size() - 1);
+    // Return 0-based index number
+    lua_pushnumber(L, static_cast<lua_Number>(FmodSounds.size() - 1));
     return 1;
 }
 
@@ -467,62 +458,51 @@ unsigned long long fmod_get_delay_to_current_sound_end(int fmod_output_rate, FMO
 }
 
 
-static int LuaPlaySoundOnCom1Bus(lua_State* L)
+static int PlaySoundOnBus(lua_State* L, const char* funcName, FMOD_CHANNELGROUP* channelGroup)
 {
-    string fmod_sound_path;
-
     if (!lua_isnumber(L, 1))
     {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: LuaPlayFmodSoundOnCom1Bus() Missing Play Fmod Sound index number. You will have to give an integer..");
+        flywithlua::logMsg(logToDevCon, std::string("FlyWithLua Error: ") + funcName + "() Missing Play Fmod Sound index number. You will have to give an integer..");
         flywithlua::LuaIsRunning = false;
         return 0;
     }
 
-    fmod_index_num = static_cast<int>(lua_tointeger(L, 1));
-    if ((fmod_index_num < 0) || (fmod_index_num >= int(FmodSounds.size())))
-    {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: LuaPlayFmodSoundOnCom1Bus() Play Fmod Sound index number out of range.");
-    }
-
-    // We need to do this to get the index's lined up and have not found a better way
-    fmod_index_num = fmod_index_num + 1;
-
-    if (!FmodSounds.empty())
-    {
-        for (const FmodSoundsStructure & fmod_sound : FmodSounds)
-        {
-            if (fmod_sound.index == fmod_index_num)
-            {
-                fmod_sound_path = fmod_sound.filename;
-
-                if (flywithlua::verbose_logging_mode == 1) {
-                    char buf2[200];
-                    sprintf(buf2, "FlyWithLua Info: In LuaPlayFmodSoundOnCom1Bus() fmod_index_num  =  %d    fwl_sound3Path  =  %s  \n", fmod_index_num, fmod_sound_path.c_str());
-                    XPLMDebugString(buf2);
-                }
-            }
-        }
-    } else
+    const int soundIdx = static_cast<int>(lua_tointeger(L, 1));
+    if (FmodSounds.empty())
     {
         XPLMDebugString("FlyWithLua Error: No Fmod sounds created by Lua.\n");
+        return 0;
+    }
+    if ((soundIdx < 0) || (soundIdx >= static_cast<int>(FmodSounds.size())))
+    {
+        flywithlua::logMsg(logToDevCon, std::string("FlyWithLua Error: ") + funcName + "() Play Fmod Sound index number out of range.");
+        return 0;
+    }
+
+    FmodSoundsStructure& entry = FmodSounds[static_cast<size_t>(soundIdx)];
+    if (flywithlua::verbose_logging_mode == 1)
+    {
+        std::string msg = std::string("FlyWithLua Info: In ") + funcName + "() fmod_index_num = "
+                        + std::to_string(entry.index) + "    path = " + entry.filename + "\n";
+        XPLMDebugString(msg.c_str());
     }
 
     try
     {
-        if(flywithlua_com1_channel_group != nullptr)
+        if (channelGroup != nullptr && fmod_system_sdk != nullptr
+            && s_FMOD_System_CreateSound != nullptr && s_FMOD_System_PlaySound != nullptr)
         {
             FMOD_RESULT fwl_result;
-            // We are using fwl_soundFMod[Fmod_IndexNo] so we know which sound file to play
-            // Still working on if the is the best approach
+            // Create the FMOD_SOUND lazily once per slot and reuse it across plays
+            // (avoids leaking FMOD_SOUND* handles and re-reading disk on every play call).
+            if (entry.sound == nullptr)
+            {
+                fwl_result = s_FMOD_System_CreateSound(fmod_system_sdk, entry.filename.c_str(), FMOD_DEFAULT, nullptr, &entry.sound);
+                fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
+            }
 
-            fwl_result = s_FMOD_System_CreateSound(fmod_system_sdk, fmod_sound_path.c_str(), FMOD_DEFAULT, nullptr, &fmod_sound_pointer[fmod_index_num]);
-            fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
-
-            // The channel on which the sound will be played
-            // We are passing nullptr because this feature is not being used.
             FMOD_CHANNEL* flywithlua_channel_pointer = nullptr;
-            // Actually play the sound on the FlyWithLua Channel Group
-            fwl_result = s_FMOD_System_PlaySound(fmod_system_sdk, fmod_sound_pointer[fmod_index_num], flywithlua_com1_channel_group, false, &flywithlua_channel_pointer);
+            fwl_result = s_FMOD_System_PlaySound(fmod_system_sdk, entry.sound, channelGroup, false, &flywithlua_channel_pointer);
             fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
         }
     }
@@ -530,10 +510,16 @@ static int LuaPlaySoundOnCom1Bus(lua_State* L)
     {
         string fmod_error_msg = "FlyWithLua Info: " + string(e.what()) + "\n";
         XPLMDebugString(fmod_error_msg.c_str());
-        return 0.f; // The plugin is failing, so do not execute any further loop
+        return 0;
     }
 
     return 0;
+}
+
+
+static int LuaPlaySoundOnCom1Bus(lua_State* L)
+{
+    return PlaySoundOnBus(L, "LuaPlayFmodSoundOnCom1Bus", flywithlua_com1_channel_group);
 }
 
 
@@ -586,71 +572,7 @@ void setCom1Mute(bool mute_com1_channel_group)
 
 static int LuaPlaySoundOnInteriorBus(lua_State* L)
 {
-    string fmod_sound_path;
-
-    if (!lua_isnumber(L, 1))
-    {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: LuaPlayFmodSoundOnInteriorBus() Missing Play Fmod Sound index number. You will have to give an integer..");
-        flywithlua::LuaIsRunning = false;
-        return 0;
-    }
-
-    fmod_index_num = static_cast<int>(lua_tointeger(L, 1));
-    if ((fmod_index_num < 0) || (fmod_index_num >= int(FmodSounds.size())))
-    {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: LuaPlayFmodSoundOnInteriorBus() Play Fmod Sound index number out of range.");
-    }
-
-    // We need to do this to get the index's lined up and have not found a better way
-    fmod_index_num = fmod_index_num + 1;
-
-    if (!FmodSounds.empty())
-    {
-        for (const FmodSoundsStructure & fmod_sound : FmodSounds)
-        {
-            if (fmod_sound.index == fmod_index_num)
-            {
-                fmod_sound_path = fmod_sound.filename;
-
-                if (flywithlua::verbose_logging_mode == 1) {
-                    char buf2[200];
-                    sprintf(buf2, "FlyWithLua Info: In LuaPlayFmodSoundOnInteriorBus() fmod_index_num  =  %d    fwl_sound3Path  =  %s  \n", fmod_index_num, fmod_sound_path.c_str());
-                    XPLMDebugString(buf2);
-                }
-            }
-        }
-    } else
-    {
-        XPLMDebugString("FlyWithLua Error: No Fmod sounds created by Lua.\n");
-    }
-
-    try
-    {
-        if(flywithlua_interior_channel_group != nullptr)
-        {
-            FMOD_RESULT fwl_result;
-            // We are using fwl_soundFMod[Fmod_IndexNo] so we know which sound file to play
-            // Still working on if the is the best approach
-
-            fwl_result = s_FMOD_System_CreateSound(fmod_system_sdk, fmod_sound_path.c_str(), FMOD_DEFAULT, nullptr, &fmod_sound_pointer[fmod_index_num]);
-            fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
-
-            // The channel on which the sound will be played
-            // We are passing nullptr because this feature is not being used.
-            FMOD_CHANNEL* flywithlua_channel_pointer = nullptr;
-            // Actually play the sound on the FlyWithLua Channel Group
-            fwl_result = s_FMOD_System_PlaySound(fmod_system_sdk, fmod_sound_pointer[fmod_index_num], flywithlua_interior_channel_group, false, &flywithlua_channel_pointer);
-            fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
-        }
-    }
-    catch (exception const& e)
-    {
-        string fmod_error_msg = "FlyWithLua Info: " + string(e.what()) + "\n";
-        XPLMDebugString(fmod_error_msg.c_str());
-        return 0.f; // The plugin is failing, so do not execute any further loop
-    }
-
-    return 0;
+    return PlaySoundOnBus(L, "LuaPlayFmodSoundOnInteriorBus", flywithlua_interior_channel_group);
 }
 
 
@@ -704,71 +626,7 @@ void setInteriorMute(bool mute_interior_channel_group)
 
 static int LuaPlaySoundOnUiBus(lua_State* L)
 {
-    string fmod_sound_path;
-
-    if (!lua_isnumber(L, 1))
-    {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: LuaPlayFmodSoundOnUiBus() Missing Play Fmod Sound index number. You will have to give an integer..");
-        flywithlua::LuaIsRunning = false;
-        return 0;
-    }
-
-    fmod_index_num = static_cast<int>(lua_tointeger(L, 1));
-    if ((fmod_index_num < 0) || (fmod_index_num >= int(FmodSounds.size())))
-    {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: LuaPlayFmodSoundOnUiBus() Play Fmod Sound index number out of range.");
-    }
-
-    // We need to do this to get the index's lined up and have not found a better way
-    fmod_index_num = fmod_index_num + 1;
-
-    if (!FmodSounds.empty())
-    {
-        for (const FmodSoundsStructure & fmod_sound : FmodSounds)
-        {
-            if (fmod_sound.index == fmod_index_num)
-            {
-                fmod_sound_path = fmod_sound.filename;
-
-                if (flywithlua::verbose_logging_mode == 1) {
-                    char buf2[200];
-                    sprintf(buf2, "FlyWithLua Info: In LuaPlayFmodSoundOnUiBus() fmod_index_num  =  %d    fwl_sound3Path  =  %s  \n", fmod_index_num, fmod_sound_path.c_str());
-                    XPLMDebugString(buf2);
-                }
-            }
-        }
-    } else
-    {
-        XPLMDebugString("FlyWithLua Error: No Fmod sounds created by Lua.\n");
-    }
-
-    try
-    {
-        if(flywithlua_ui_channel_group != nullptr)
-        {
-            FMOD_RESULT fwl_result;
-            // We are using fwl_soundFMod[Fmod_IndexNo] so we know which sound file to play
-            // Still working on if the is the best approach
-
-            fwl_result = s_FMOD_System_CreateSound(fmod_system_sdk, fmod_sound_path.c_str(), FMOD_DEFAULT, nullptr, &fmod_sound_pointer[fmod_index_num]);
-            fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
-
-            // The channel on which the sound will be played
-            // We are passing nullptr because this feature is not being used.
-            FMOD_CHANNEL* flywithlua_channel_pointer = nullptr;
-            // Actually play the sound on the FlyWithLua Channel Group
-            fwl_result = s_FMOD_System_PlaySound(fmod_system_sdk, fmod_sound_pointer[fmod_index_num], flywithlua_ui_channel_group, false, &flywithlua_channel_pointer);
-            fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
-        }
-    }
-    catch (exception const& e)
-    {
-        string fmod_error_msg = "FlyWithLua Info: " + string(e.what()) + "\n";
-        XPLMDebugString(fmod_error_msg.c_str());
-        return 0.f; // The plugin is failing, so do not execute any further loop
-    }
-
-    return 0;
+    return PlaySoundOnBus(L, "LuaPlayFmodSoundOnUiBus", flywithlua_ui_channel_group);
 }
 
 
@@ -822,71 +680,7 @@ void setUiMute(bool mute_ui_channel_group)
 
 static int LuaPlaySoundOnMasterBus(lua_State* L)
 {
-    string fmod_sound_path;
-
-    if (!lua_isnumber(L, 1))
-    {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: LuaPlayFmodSoundOnMasterBus() Missing Play Fmod Sound index number. You will have to give an integer..");
-        flywithlua::LuaIsRunning = false;
-        return 0;
-    }
-
-    fmod_index_num = static_cast<int>(lua_tointeger(L, 1));
-    if ((fmod_index_num < 0) || (fmod_index_num >= int(FmodSounds.size())))
-    {
-        flywithlua::logMsg(logToDevCon, "FlyWithLua Error: LuaPlayFmodSoundOnMasterBus() Play Fmod Sound index number out of range.");
-    }
-
-    // We need to do this to get the index's lined up and have not found a better way
-    fmod_index_num = fmod_index_num + 1;
-
-    if (!FmodSounds.empty())
-    {
-        for (const FmodSoundsStructure & fmod_sound : FmodSounds)
-        {
-            if (fmod_sound.index == fmod_index_num)
-            {
-                fmod_sound_path = fmod_sound.filename;
-
-                if (flywithlua::verbose_logging_mode == 1) {
-                    char buf2[200];
-                    sprintf(buf2, "FlyWithLua Info: In LuaPlayFmodSoundOnMasterBus() fmod_index_num  =  %d    fwl_sound3Path  =  %s  \n", fmod_index_num, fmod_sound_path.c_str());
-                    XPLMDebugString(buf2);
-                }
-            }
-        }
-    } else
-    {
-        XPLMDebugString("FlyWithLua Error: No Fmod sounds created by Lua.\n");
-    }
-
-    try
-    {
-        if(flywithlua_master_channel_group != nullptr)
-        {
-            FMOD_RESULT fwl_result;
-            // We are using fwl_soundFMod[Fmod_IndexNo] so we know which sound file to play
-            // Still working on if the is the best approach
-
-            fwl_result = s_FMOD_System_CreateSound(fmod_system_sdk, fmod_sound_path.c_str(), FMOD_DEFAULT, nullptr, &fmod_sound_pointer[fmod_index_num]);
-            fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
-
-            // The channel on which the sound will be played
-            // We are passing nullptr because this feature is not being used.
-            FMOD_CHANNEL* flywithlua_channel_pointer = nullptr;
-            // Actually play the sound on the FlyWithLua Channel Group
-            fwl_result = s_FMOD_System_PlaySound(fmod_system_sdk, fmod_sound_pointer[fmod_index_num], flywithlua_master_channel_group, false, &flywithlua_channel_pointer);
-            fmod_error_handler(__FILE__, __LINE__-1, fwl_result);
-        }
-    }
-    catch (exception const& e)
-    {
-        string fmod_error_msg = "FlyWithLua Info: " + string(e.what()) + "\n";
-        XPLMDebugString(fmod_error_msg.c_str());
-        return 0.f; // The plugin is failing, so do not execute any further loop
-    }
-
-    return 0;
+    return PlaySoundOnBus(L, "LuaPlayFmodSoundOnMasterBus", flywithlua_master_channel_group);
 }
 
 
@@ -1090,31 +884,38 @@ int fmod_uninitialize()
     }
 
     char buf4[200];
-    sprintf(buf4, "FlyWithLua Info: fmod_uninitialize() FmodSounds.size =  %d\n", int(FmodSounds.size()));
+    std::snprintf(buf4, sizeof(buf4), "FlyWithLua Info: fmod_uninitialize() FmodSounds.size =  %d\n", int(FmodSounds.size()));
     XPLMDebugString(buf4);
 
-    if (int(FmodSounds.size()) > 0) {
-        sprintf(buf4, "FlyWithLua Info: fmod_uninitialize() if (int(FmodSounds.size()) > 0) FmodSounds.size =  %d\n", int(FmodSounds.size()));
+    // Stop active channels in our channel groups first so FMOD's background mixer
+    // thread cannot read from any sound buffer being released below.
+    auto safe_stop_cg = [](FMOD_CHANNELGROUP* cg) {
+        if (cg != nullptr && s_FMOD_ChannelGroup_Stop != nullptr) {
+            s_FMOD_ChannelGroup_Stop(cg);
+        }
+    };
+    safe_stop_cg(flywithlua_com1_channel_group);
+    safe_stop_cg(flywithlua_interior_channel_group);
+    safe_stop_cg(flywithlua_ui_channel_group);
+    safe_stop_cg(flywithlua_master_channel_group);
+
+    if (!FmodSounds.empty()) {
+        snprintf(buf4, sizeof(buf4), "FlyWithLua Info: fmod_uninitialize() FmodSounds.size =  %d\n", int(FmodSounds.size()));
         XPLMDebugString(buf4);
-        for (int i = 1; i <= int(FmodSounds.size()); ++i) {
-            if (fmod_sound_pointer[i] != nullptr) {
+        for (auto& entry : FmodSounds) {
+            if (entry.sound != nullptr) {
                 if (s_FMOD_Sound_Release != nullptr) {
-                    s_FMOD_Sound_Release(fmod_sound_pointer[i]);
+                    s_FMOD_Sound_Release(entry.sound);
                 }
-                fmod_sound_pointer[i] = nullptr;
+                entry.sound = nullptr;
             }
         }
         FmodSounds.clear();
         fmod_sound_index = 0;
     }
 
-    // Stop active channels in custom channel groups before releasing to prevent
-    // asynchronous mixer thread dereferencing half-deallocated DSP graph nodes.
     auto safe_release_cg = [](FMOD_CHANNELGROUP*& cg) {
         if (cg != nullptr) {
-            if (s_FMOD_ChannelGroup_Stop != nullptr) {
-                s_FMOD_ChannelGroup_Stop(cg);
-            }
             if (s_FMOD_ChannelGroup_Release != nullptr) {
                 s_FMOD_ChannelGroup_Release(cg);
             }
@@ -1146,7 +947,7 @@ int fmod_uninitialize()
 
     init = true;
 
-    sprintf(buf4, "FlyWithLua Info: fmod_uninitialize()  Should be 0 now FmodSounds.size =  %d\n", int(FmodSounds.size()));
+    std::snprintf(buf4, sizeof(buf4), "FlyWithLua Info: fmod_uninitialize()  Should be 0 now FmodSounds.size =  %d\n", int(FmodSounds.size()));
     XPLMDebugString(buf4);
 
     return 0;
@@ -1218,24 +1019,39 @@ void deinitFmodSupport() {
     if (FmodSounds.empty()) {
         return;
     }
-    // Trying to understand why I need two different
-    // functions to de or un initalize fmod.
     char buf3[200];
-    sprintf(buf3, "FlyWithLua Info:  deinitFmodSupport() FmodSounds.size =  %d\n", int(FmodSounds.size()));
+    snprintf(buf3, sizeof(buf3), "FlyWithLua Info:  deinitFmodSupport() FmodSounds.size =  %d\n", int(FmodSounds.size()));
     XPLMDebugString(buf3);
-    for (int i = 1; i <= int(FmodSounds.size()); ++i) {
-        if (fmod_sound_pointer[i] != nullptr) {
+
+    // Stop active channels on our channel groups before releasing FMOD_SOUND buffers
+    // so the background FMOD mixer thread cannot race with FMOD_Sound_Release during script reload.
+    auto safe_stop_cg = [](FMOD_CHANNELGROUP* cg) {
+        if (cg != nullptr && s_FMOD_ChannelGroup_Stop != nullptr) {
+            s_FMOD_ChannelGroup_Stop(cg);
+        }
+    };
+    safe_stop_cg(flywithlua_com1_channel_group);
+    safe_stop_cg(flywithlua_interior_channel_group);
+    safe_stop_cg(flywithlua_ui_channel_group);
+    safe_stop_cg(flywithlua_master_channel_group);
+
+    for (auto& entry : FmodSounds) {
+        if (entry.sound != nullptr) {
             if (s_FMOD_Sound_Release != nullptr) {
-                s_FMOD_Sound_Release(fmod_sound_pointer[i]);
+                s_FMOD_Sound_Release(entry.sound);
             }
-            fmod_sound_pointer[i] = nullptr;
+            entry.sound = nullptr;
         }
     }
 
     FmodSounds.clear();
     fmod_sound_index = 0;
 
-    sprintf(buf3, "FlyWithLua Info: deinitFmodSupport()  Should be 0 now FmodSounds.size =  %d\n", int(FmodSounds.size()));
+    if (fmod_system_sdk != nullptr && s_FMOD_System_Update != nullptr) {
+        s_FMOD_System_Update(fmod_system_sdk);
+    }
+
+    snprintf(buf3, sizeof(buf3), "FlyWithLua Info: deinitFmodSupport()  Should be 0 now FmodSounds.size =  %d\n", int(FmodSounds.size()));
     XPLMDebugString(buf3);
 }
 
