@@ -1664,7 +1664,8 @@ protected:
                                   &mRunFileDialogOpen,
                                   &mRunFileChosenPath,
                                   mRunFileStartDir.c_str(),
-                                  ".lua;.fwl"))
+                                  ".lua;.fwl",
+                                  "Run"))
         {
             if (!mRunFileChosenPath.empty()) {
                 std::string safePath = mRunFileChosenPath;
@@ -3289,7 +3290,8 @@ protected:
                                   &mRunFileDialogOpen,
                                   &mRunFileChosenPath,
                                   mRunFileStartDir.c_str(),
-                                  ".lua;.fwl"))
+                                  ".lua;.fwl",
+                                  "Run"))
         {
             if (!mRunFileChosenPath.empty()) {
                 std::string safePath = mRunFileChosenPath;

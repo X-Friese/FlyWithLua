@@ -2580,9 +2580,10 @@ static int LuaOpenFileDialog(lua_State* L) {
     bool is_open = lua_toboolean(L, 2);
     const char* starting_dir = (lua_gettop(L) >= 3 && lua_isstring(L, 3)) ? lua_tostring(L, 3) : ".";
     const char* extensions = (lua_gettop(L) >= 4 && lua_isstring(L, 4)) ? lua_tostring(L, 4) : nullptr;
+    const char* confirm_label = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : "Open";
 
     std::string chosen_path;
-    bool confirmed = ImGui::OpenFileDialog(title, &is_open, &chosen_path, starting_dir, extensions);
+    bool confirmed = ImGui::OpenFileDialog(title, &is_open, &chosen_path, starting_dir, extensions, confirm_label);
 
     lua_pushboolean(L, confirmed);
     if (confirmed) {
@@ -2606,9 +2607,10 @@ static int LuaSaveFileDialog(lua_State* L) {
     const char* starting_dir = (lua_gettop(L) >= 3 && lua_isstring(L, 3)) ? lua_tostring(L, 3) : ".";
     const char* default_filename = (lua_gettop(L) >= 4 && lua_isstring(L, 4)) ? lua_tostring(L, 4) : "";
     const char* extensions = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : nullptr;
+    const char* confirm_label = (lua_gettop(L) >= 6 && lua_isstring(L, 6)) ? lua_tostring(L, 6) : "Save";
 
     std::string save_path;
-    bool confirmed = ImGui::SaveFileDialog(title, &is_open, &save_path, starting_dir, default_filename, extensions);
+    bool confirmed = ImGui::SaveFileDialog(title, &is_open, &save_path, starting_dir, default_filename, extensions, confirm_label);
 
     lua_pushboolean(L, confirmed);
     if (confirmed) {
