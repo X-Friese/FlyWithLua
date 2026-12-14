@@ -1472,6 +1472,32 @@ WindowGeometry MakeDefaultConsoleGeometry() {
     return WindowGeometry(left, top, left + w, bottom);
 }
 
+static std::string BuildRunScriptReplCommand(const std::string& chosenPath) {
+    std::string displayPath = chosenPath;
+    std::error_code ec;
+    const std::filesystem::path canonChosen = std::filesystem::weakly_canonical(std::filesystem::path(chosenPath), ec);
+    std::error_code ecMain;
+    const std::filesystem::path canonMain = std::filesystem::weakly_canonical(std::filesystem::path(flywithlua::pluginMainDir), ecMain);
+    if (!ec && !ecMain && !canonChosen.empty() && !canonMain.empty()) {
+        std::error_code ecRel;
+        const std::filesystem::path rel = std::filesystem::relative(canonChosen, canonMain, ecRel);
+        if (!ecRel && !rel.empty()) {
+            const std::string relStr = rel.generic_string();
+            if (relStr.rfind("..", 0) != 0) {
+                displayPath = relStr;
+            }
+        }
+    }
+    std::replace(displayPath.begin(), displayPath.end(), '\\', '/');
+    std::string escaped;
+    escaped.reserve(displayPath.size() + 4);
+    for (char ch : displayPath) {
+        if (ch == '"') escaped += "\\\"";
+        else escaped.push_back(ch);
+    }
+    return "run_script(\"" + escaped + "\")";
+}
+
 class FWLDevConsoleWindow : public ImgWindow {
 public:
     static constexpr int kMinConsoleWidth = 760;
@@ -1668,15 +1694,7 @@ protected:
                                   "Run"))
         {
             if (!mRunFileChosenPath.empty()) {
-                std::string safePath = mRunFileChosenPath;
-                std::replace(safePath.begin(), safePath.end(), '\\', '/');
-                std::string escaped;
-                escaped.reserve(safePath.size() + 4);
-                for (char ch : safePath) {
-                    if (ch == '"') escaped += "\\\"";
-                    else escaped.push_back(ch);
-                }
-                const std::string cmd = "dofile(\"" + escaped + "\")";
+                const std::string cmd = BuildRunScriptReplCommand(mRunFileChosenPath);
                 if (mHistory.empty() || mHistory.back() != cmd) {
                     mHistory.push_back(cmd);
                     if (mHistory.size() > kMaxReplHistory) {
@@ -1926,12 +1944,12 @@ protected:
                 if (ImGui::ButtonLink("Scripts (disabled)/ ...##RunFileDisabled", ImVec2(210.0f, 0.0f))) {
                     openBrowserIn(disabledDir);
                 }
-                ImGui::TimedTooltip::TextMD("Browse demo scripts in `Scripts (disabled)/` and run one immediately via `dofile()`.");
+                ImGui::TimedTooltip::TextMD("Browse demo scripts in `Scripts (disabled)/` and run one safely via `run_script()`.");
 
                 if (ImGui::ButtonLink("Scripts/ ...##RunFileScripts", ImVec2(210.0f, 0.0f))) {
                     openBrowserIn(scriptsDir);
                 }
-                ImGui::TimedTooltip::TextMD("Browse active scripts in `Scripts/` (and subfolders) to re-run a single file.");
+                ImGui::TimedTooltip::TextMD("Browse active scripts in `Scripts/` (and subfolders); `run_script()` protects against accidental double-loading.");
 
                 std::error_code ec;
                 if (std::filesystem::exists(legacyDir, ec) && std::filesystem::is_directory(legacyDir, ec)) {
@@ -3294,15 +3312,7 @@ protected:
                                   "Run"))
         {
             if (!mRunFileChosenPath.empty()) {
-                std::string safePath = mRunFileChosenPath;
-                std::replace(safePath.begin(), safePath.end(), '\\', '/');
-                std::string escaped;
-                escaped.reserve(safePath.size() + 4);
-                for (char ch : safePath) {
-                    if (ch == '"') escaped += "\\\"";
-                    else escaped.push_back(ch);
-                }
-                const std::string cmd = "dofile(\"" + escaped + "\")";
+                const std::string cmd = BuildRunScriptReplCommand(mRunFileChosenPath);
                 if (mHistory.empty() || mHistory.back() != cmd) {
                     mHistory.push_back(cmd);
                     if (mHistory.size() > kMaxReplHistory) {

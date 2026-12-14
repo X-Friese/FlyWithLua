@@ -294,6 +294,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <map>
+#include <unordered_map>
 #include <math.h>
 #include <time.h>
 #include <wchar.h>
@@ -587,6 +588,47 @@ XPLMDataTypeID GetDataRefTypeCompat(XPLMDataRef ref)
     return reduceTypes(types);
 }
 
+struct LoadedScriptRecord
+{
+    std::string              displayName;
+    std::vector<std::string> macros;
+    std::vector<std::string> commands;
+};
+
+static std::unordered_map<std::string, LoadedScriptRecord> s_LoadedScripts;
+
+static std::string NormalizeLoadedScriptKey(const std::string& rawPath)
+{
+    std::error_code ec;
+    std::filesystem::path p(rawPath);
+    std::filesystem::path canon = std::filesystem::weakly_canonical(p, ec);
+    if (ec || canon.empty())
+    {
+        canon = p.lexically_normal();
+    }
+    std::string key = canon.generic_string();
+#if IBM
+    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+#endif
+    return key;
+}
+
+static std::string EscapeStyledConsoleText(const std::string& s)
+{
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char ch : s)
+    {
+        if (ch == '&')      out += "&amp;";
+        else if (ch == '<') out += "&lt;";
+        else if (ch == '>') out += "&gt;";
+        else                out.push_back(ch);
+    }
+    return out;
+}
+
 void EraseDataRefTable()
 {
     XPLMDataRef DoNothing = XPLMFindDataRef("sim/none/none");
@@ -642,6 +684,7 @@ void EraseDataRefTable()
     }
 
     SwitchTableLastElement = -1;
+    s_LoadedScripts.clear();
 }
 
 struct CommandTableStructure
@@ -3436,22 +3479,37 @@ static void SyncSwitchMacroStates()
 
 static int LuaAddMacro(lua_State* L)
 {
-    if (++MacroTableLastElement >= MAXMACROS)
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: You want too much macro menu entries.");
-        MacroTableLastElement--;
-        return 0;
-    }
     if (lua_isstring(L, 1) && lua_isstring(L, 2) && lua_isstring(L, 3))
     {
         std::string MacroName = lua_tostring(L, 1);
-        auto& entry = MacroTable[MacroTableLastElement];
+        int slot = -1;
+        for (int i = 0; i <= MacroTableLastElement; ++i)
+        {
+            if (!MacroTable[i].IsATC && MacroTable[i].MacroName == MacroName)
+            {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0)
+        {
+            if (++MacroTableLastElement >= MAXMACROS)
+            {
+                logMsg(logToDevCon, "FlyWithLua Error: You want too much macro menu entries.");
+                MacroTableLastElement--;
+                return 0;
+            }
+            slot = MacroTableLastElement;
+        }
+        auto& entry = MacroTable[slot];
         entry.MacroName = MacroName;
-        entry.ActivateCommand.append(lua_tostring(L, 2));
-        entry.DeactivateCommand.append(lua_tostring(L, 3));
+        entry.ActivateCommand = lua_tostring(L, 2);
+        entry.DeactivateCommand = lua_tostring(L, 3);
         entry.IsSwitch   = true;
         entry.IsATC      = false;
         entry.CommandRef = nullptr;
+        entry.HasStateWatch = false;
+        entry.WatchVarName.clear();
 
         std::string varOn, varOff;
         bool boolOn = false, boolOff = false, valBoolOn = false, valBoolOff = false;
@@ -3477,56 +3535,94 @@ static int LuaAddMacro(lua_State* L)
         }
         if (StartActive == "activate")
         {
-            MacroTable[MacroTableLastElement].IsChecked = true;
+            entry.IsChecked = true;
             RebuildMacroSubmenu(MacroMenuId, false);
-            RunLuaString(MacroTable[MacroTableLastElement].ActivateCommand);
+            RunLuaString(entry.ActivateCommand);
         } else
         {
-            MacroTable[MacroTableLastElement].IsChecked = false;
+            entry.IsChecked = false;
             RebuildMacroSubmenu(MacroMenuId, false);
-            RunLuaString(MacroTable[MacroTableLastElement].DeactivateCommand);
+            RunLuaString(entry.DeactivateCommand);
         }
         return 0;
     }
     if (!(lua_isstring(L, 1) && lua_isstring(L, 2)))
     {
         logMsg(logToDevCon, "FlyWithLua Error: wrong parameters to AddMacro function.");
-        MacroTableLastElement--;
         return 0;
     }
     std::string MacroName = lua_tostring(L, 1);
-    MacroTable[MacroTableLastElement].MacroName = MacroName;
-    MacroTable[MacroTableLastElement].ActivateCommand.append(lua_tostring(L, 2));
-    MacroTable[MacroTableLastElement].IsSwitch   = false;
-    MacroTable[MacroTableLastElement].IsATC      = false;
-    MacroTable[MacroTableLastElement].IsChecked  = false;
-    MacroTable[MacroTableLastElement].CommandRef = ResolveMacroCommandRef(MacroTable[MacroTableLastElement].ActivateCommand);
+    int slot = -1;
+    for (int i = 0; i <= MacroTableLastElement; ++i)
+    {
+        if (!MacroTable[i].IsATC && MacroTable[i].MacroName == MacroName)
+        {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0)
+    {
+        if (++MacroTableLastElement >= MAXMACROS)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: You want too much macro menu entries.");
+            MacroTableLastElement--;
+            return 0;
+        }
+        slot = MacroTableLastElement;
+    }
+    auto& entry = MacroTable[slot];
+    entry.MacroName = MacroName;
+    entry.ActivateCommand = lua_tostring(L, 2);
+    entry.DeactivateCommand.clear();
+    entry.IsSwitch   = false;
+    entry.IsATC      = false;
+    entry.IsChecked  = false;
+    entry.HasStateWatch = false;
+    entry.WatchVarName.clear();
+    entry.CommandRef = ResolveMacroCommandRef(entry.ActivateCommand);
     RebuildMacroSubmenu(MacroMenuId, false);
     return 0;
 }
 
 static int LuaAddATCMacro(lua_State* L)
 {
-    if (++MacroTableLastElement >= MAXMACROS)
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: You want too much ATC macro menu entries.");
-        MacroTableLastElement--;
-        return 0;
-    }
     // ATC Menu Entries are never checkable
     if (!(lua_isstring(L, 1) && lua_isstring(L, 2)))
     {
         logMsg(logToDevCon, "FlyWithLua Error: wrong parameters to AddATCMacro function.");
-        MacroTableLastElement--;
         return 0;
     }
     std::string MacroName = lua_tostring(L, 1);
-    MacroTable[MacroTableLastElement].MacroName = MacroName;
-    MacroTable[MacroTableLastElement].ActivateCommand.append(lua_tostring(L, 2));
-    MacroTable[MacroTableLastElement].IsSwitch   = false;
-    MacroTable[MacroTableLastElement].IsATC      = true;
-    MacroTable[MacroTableLastElement].IsChecked  = false;
-    MacroTable[MacroTableLastElement].CommandRef = ResolveMacroCommandRef(MacroTable[MacroTableLastElement].ActivateCommand);
+    int slot = -1;
+    for (int i = 0; i <= MacroTableLastElement; ++i)
+    {
+        if (MacroTable[i].IsATC && MacroTable[i].MacroName == MacroName)
+        {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0)
+    {
+        if (++MacroTableLastElement >= MAXMACROS)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: You want too much ATC macro menu entries.");
+            MacroTableLastElement--;
+            return 0;
+        }
+        slot = MacroTableLastElement;
+    }
+    auto& entry = MacroTable[slot];
+    entry.MacroName = MacroName;
+    entry.ActivateCommand = lua_tostring(L, 2);
+    entry.DeactivateCommand.clear();
+    entry.IsSwitch   = false;
+    entry.IsATC      = true;
+    entry.IsChecked  = false;
+    entry.HasStateWatch = false;
+    entry.WatchVarName.clear();
+    entry.CommandRef = ResolveMacroCommandRef(entry.ActivateCommand);
     RebuildMacroSubmenu(ATCMenuId, true);
     return 0;
 }
@@ -6878,28 +6974,49 @@ static int LuaCreateCommand(lua_State* L)
         LuaIsRunning = false;
         return 0;
     }
-    if (++CommandTableLastElement >= MAXCOMMANDS)
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: Too much functions create_command().");
-        LuaIsRunning = false;
-        return 0;
-    }
-    if (strncmp(lua_tostring(L, 1), "sim/", 4) == 0)
+    const char* cmdName = lua_tostring(L, 1);
+    if (strncmp(cmdName, "sim/", 4) == 0)
     {
         logMsg(logToDevCon, "FlyWithLua Error: Custom commands are prohibited to start with \"sim/\".");
         LuaIsRunning = false;
         return 0;
     }
-    CommandTable[CommandTableLastElement].Name            = lua_tostring(L, 1);
-    CommandTable[CommandTableLastElement].Description     = lua_tostring(L, 2);
-    CommandTable[CommandTableLastElement].BeginCommand    = lua_tostring(L, 3);
-    CommandTable[CommandTableLastElement].ContinueCommand = lua_tostring(L, 4);
-    CommandTable[CommandTableLastElement].EndCommand      = lua_tostring(L, 5);
-    CommandTable[CommandTableLastElement].Reference       = XPLMCreateCommand(
-            CommandTable[CommandTableLastElement].Name.c_str(),
-            CommandTable[CommandTableLastElement].Description.c_str());
-    XPLMRegisterCommandHandler(CommandTable[CommandTableLastElement].Reference, FWLCommandCallback, 1,
-                               (void*) "FlyWithLuaCommand");
+
+    int slot = -1;
+    for (int i = 0; i <= CommandTableLastElement; ++i)
+    {
+        if (CommandTable[i].Name == cmdName)
+        {
+            slot = i;
+            break;
+        }
+    }
+    const bool isNew = (slot < 0);
+    if (isNew)
+    {
+        if (++CommandTableLastElement >= MAXCOMMANDS)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: Too much functions create_command().");
+            CommandTableLastElement--;
+            LuaIsRunning = false;
+            return 0;
+        }
+        slot = CommandTableLastElement;
+    }
+
+    CommandTable[slot].Name            = cmdName;
+    CommandTable[slot].Description     = lua_tostring(L, 2);
+    CommandTable[slot].BeginCommand    = lua_tostring(L, 3);
+    CommandTable[slot].ContinueCommand = lua_tostring(L, 4);
+    CommandTable[slot].EndCommand      = lua_tostring(L, 5);
+    if (isNew)
+    {
+        CommandTable[slot].Reference = XPLMCreateCommand(
+                CommandTable[slot].Name.c_str(),
+                CommandTable[slot].Description.c_str());
+        XPLMRegisterCommandHandler(CommandTable[slot].Reference, FWLCommandCallback, 1,
+                                   (void*) "FlyWithLuaCommand");
+    }
 
     // If any previously registered 2-arg macro in MacroTable matches this command (e.g. script called
     // add_macro before create_command), upgrade that macro menu item to XPLMAppendMenuItemWithCommand:
@@ -7727,6 +7844,259 @@ static int LuaConsolePrint(lua_State* L)
     return 0;
 }
 
+static std::string FormatLoadedScriptRegistrationHint(const LoadedScriptRecord& rec)
+{
+    std::string out;
+    if (!rec.macros.empty())
+    {
+        out += (rec.macros.size() == 1 ? "macro \"" : "macros ");
+        for (size_t i = 0; i < rec.macros.size(); ++i)
+        {
+            if (i > 0) out += ", ";
+            if (rec.macros.size() > 1) out += "\"";
+            out += EscapeStyledConsoleText(rec.macros[i]);
+            out += "\"";
+        }
+        out += " (open via <b>Macros</b> above)";
+    }
+    if (!rec.commands.empty())
+    {
+        if (!out.empty()) out += " and ";
+        out += (rec.commands.size() == 1 ? "command " : "commands ");
+        const size_t showCount = std::min<size_t>(rec.commands.size(), 3);
+        for (size_t i = 0; i < showCount; ++i)
+        {
+            if (i > 0) out += ", ";
+            out += "<code>" + EscapeStyledConsoleText(rec.commands[i]) + "</code>";
+        }
+        if (rec.commands.size() > showCount)
+        {
+            out += " (+" + std::to_string(rec.commands.size() - showCount) + " more)";
+        }
+    }
+    return out;
+}
+
+static bool RunScriptFileOnce(const std::string& resolvedPath,
+                              bool isSubfolder,
+                              bool force,
+                              bool reportToConsole,
+                              bool quiet,
+                              bool logToFile,
+                              std::string* outReason = nullptr,
+                              bool* outAlreadyLoaded = nullptr)
+{
+    if (outAlreadyLoaded) *outAlreadyLoaded = false;
+
+    const std::string canonKey = NormalizeLoadedScriptKey(resolvedPath);
+    const std::string shortName = std::filesystem::path(resolvedPath).filename().string();
+
+    auto existingIt = s_LoadedScripts.find(canonKey);
+    if (!force && existingIt != s_LoadedScripts.end())
+    {
+        if (outAlreadyLoaded) *outAlreadyLoaded = true;
+        if (outReason) *outReason = "already loaded";
+        if (logToFile)
+        {
+            logMsg(logToDevCon, "FlyWithLua Info: run_script() skipped already-loaded script: " + resolvedPath);
+        }
+        if (!quiet)
+        {
+            const std::string hint = reportToConsole ? FormatLoadedScriptRegistrationHint(existingIt->second) : std::string();
+            std::string msg = "<b>" + EscapeStyledConsoleText(shortName) + "</b> is already loaded in this session";
+            if (!hint.empty())
+            {
+                msg += " -- registered " + hint;
+            }
+            msg += ". (Pass <code>true</code> as 2nd arg or click <b>Reload Scripts</b> to force a re-run.)";
+            devcon::AppendConsoleMessage(msg, devcon::ConsolePrintLevel::ConsoleIO, /*styled=*/true);
+        }
+        return false;
+    }
+
+    if (logToFile)
+    {
+        logMsg(logToDevCon, "FlyWithLua Info: run_script() loading script file " + resolvedPath);
+    }
+
+    const int macroBefore = MacroTableLastElement;
+    const int cmdBefore   = CommandTableLastElement;
+    const int savedTop    = (FWLLua != nullptr) ? lua_gettop(FWLLua) : 0;
+
+    const bool ok = ReadScriptFile(resolvedPath.c_str(), isSubfolder);
+
+    std::string errText;
+    if (!ok && FWLLua != nullptr && lua_gettop(FWLLua) > savedTop && lua_isstring(FWLLua, -1))
+    {
+        const char* s = lua_tostring(FWLLua, -1);
+        if (s != nullptr) errText = s;
+    }
+    if (FWLLua != nullptr)
+    {
+        lua_settop(FWLLua, savedTop);
+    }
+
+    if (!ok || !LuaIsRunning)
+    {
+        if (outReason) *outReason = errText.empty() ? "script execution failed" : errText;
+        return false;
+    }
+
+    LoadedScriptRecord& rec = s_LoadedScripts[canonKey];
+    rec.displayName = shortName;
+    for (int i = macroBefore + 1; i <= MacroTableLastElement; ++i)
+    {
+        const std::string& m = MacroTable[i].MacroName;
+        if (!m.empty() && std::find(rec.macros.begin(), rec.macros.end(), m) == rec.macros.end())
+        {
+            rec.macros.push_back(m);
+        }
+    }
+    for (int i = cmdBefore + 1; i <= CommandTableLastElement; ++i)
+    {
+        const std::string& c = CommandTable[i].Name;
+        if (!c.empty() && std::find(rec.commands.begin(), rec.commands.end(), c) == rec.commands.end())
+        {
+            rec.commands.push_back(c);
+        }
+    }
+
+    if (logToFile)
+    {
+        logMsg(logToDevCon, "FlyWithLua Info: run_script() finished loading script file " + resolvedPath);
+    }
+    if (!quiet)
+    {
+        const std::string hint = reportToConsole ? FormatLoadedScriptRegistrationHint(rec) : std::string();
+        std::string msg = "Loaded <b>" + EscapeStyledConsoleText(shortName) + "</b>";
+        if (!hint.empty())
+        {
+            msg += " -- registered " + hint + ".";
+        }
+        else
+        {
+            msg += ".";
+        }
+        devcon::AppendConsoleMessage(msg, devcon::ConsolePrintLevel::ConsoleIO, /*styled=*/true);
+    }
+    return true;
+}
+
+static int LuaRunScript(lua_State* L)
+{
+    if (!lua_isstring(L, 1))
+    {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "run_script(path [, force_or_opts]): expected string path as 1st argument");
+        return 2;
+    }
+    const char* rawCStr = lua_tostring(L, 1);
+    std::string rawPath(rawCStr ? rawCStr : "");
+    if (rawPath.empty())
+    {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "run_script(): empty path");
+        return 2;
+    }
+
+    bool force  = false;
+    bool report = true;
+    bool quiet  = false;
+    bool logIt  = true;
+    if (lua_gettop(L) >= 2)
+    {
+        if (lua_isboolean(L, 2))
+        {
+            force = (lua_toboolean(L, 2) != 0);
+        }
+        else if (lua_istable(L, 2))
+        {
+            auto readOptBool = [&](const char* key, bool defVal) -> bool {
+                lua_getfield(L, 2, key);
+                bool out = defVal;
+                if (!lua_isnil(L, -1))
+                {
+                    out = (lua_toboolean(L, -1) != 0);
+                }
+                lua_pop(L, 1);
+                return out;
+            };
+            force  = readOptBool("force", false);
+            report = readOptBool("report", true);
+            quiet  = readOptBool("quiet", false);
+            logIt  = readOptBool("log", true);
+        }
+    }
+
+    // Resolve path: accept absolute paths, paths relative to PLUGIN_MAIN_DIRECTORY (FlyWithLua/),
+    // or paths relative to SCRIPT_DIRECTORY (Scripts/).
+    std::error_code ec;
+    std::filesystem::path resolved;
+    std::filesystem::path pRaw(rawPath);
+    if (std::filesystem::exists(pRaw, ec) && std::filesystem::is_regular_file(pRaw, ec))
+    {
+        resolved = pRaw;
+    }
+    else if (!pRaw.is_absolute())
+    {
+        std::filesystem::path pMain = std::filesystem::path(pluginMainDir) / pRaw;
+        if (std::filesystem::exists(pMain, ec) && std::filesystem::is_regular_file(pMain, ec))
+        {
+            resolved = pMain;
+        }
+        else
+        {
+            std::filesystem::path pScr = std::filesystem::path(scriptDir) / pRaw;
+            if (std::filesystem::exists(pScr, ec) && std::filesystem::is_regular_file(pScr, ec))
+            {
+                resolved = pScr;
+            }
+        }
+    }
+
+    if (resolved.empty())
+    {
+        const std::string err = "run_script(): file not found: " + rawPath;
+        if (logIt)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: " + err);
+        }
+        else if (!quiet)
+        {
+            devcon::AppendConsoleMessage(err, devcon::ConsolePrintLevel::Error, false);
+        }
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, err.c_str());
+        return 2;
+    }
+
+    // Detect whether this file is a 1-level addon script inside Scripts/<Subfolder>/
+    bool isSubfolder = false;
+    {
+        std::error_code ecSub;
+        std::filesystem::path canonFile = std::filesystem::weakly_canonical(resolved, ecSub);
+        std::filesystem::path canonScripts = std::filesystem::weakly_canonical(std::filesystem::path(scriptDir), ecSub);
+        if (!ecSub && !canonFile.empty() && !canonScripts.empty())
+        {
+            if (canonFile.parent_path().parent_path() == canonScripts)
+            {
+                isSubfolder = true;
+            }
+        }
+    }
+
+    std::string reason;
+    bool alreadyLoaded = false;
+    const bool ok = RunScriptFileOnce(resolved.generic_string(), isSubfolder, force, report, quiet, logIt, &reason, &alreadyLoaded);
+    lua_pushboolean(L, ok ? 1 : 0);
+    if (!ok && !reason.empty())
+    {
+        lua_pushstring(L, reason.c_str());
+        return 2;
+    }
+    return 1;
+}
+
 void RegisterCoreCFunctionsToLua(lua_State* L)
 {
     // Wrap Lua's built-in dofile() so sub-scripts loaded from Scripts/<Subfolder>/...
@@ -7747,6 +8117,7 @@ void RegisterCoreCFunctionsToLua(lua_State* L)
     lua_register(L, "close_console_window", LuaCloseConsoleWindow);
     lua_register(L, "is_console_window_open", LuaIsConsoleWindowOpen);
     lua_register(L, "console_print", LuaConsolePrint);
+    lua_register(L, "run_script", LuaRunScript);
     lua_register(L, "logMsg", LualogMsg);
     lua_register(L, "XPLMSpeakString", LuaSpeakString);
     lua_register(L, "DataRef", LuaDataRef);
@@ -8982,7 +9353,7 @@ bool ReadAllScriptFiles()
 
         logMsg(logToDevCon, ("FlyWithLua Info: Start loading script file " + ScrPathAndName));
         // XPLMCheckMenuItemState(FlyWithLuaMenuId, DevModeCheckedPosition, &DevMode);
-        if (ReadScriptFile(ScrPathAndName.c_str(), isSubfolder))
+        if (RunScriptFileOnce(ScrPathAndName, isSubfolder, /*force=*/false, /*reportToConsole=*/false, /*quiet=*/true, /*logToFile=*/false))
         {
             logMsg(logToDevCon,
                    ("FlyWithLua Info: Finished loading script file " + ScrPathAndName));
