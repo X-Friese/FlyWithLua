@@ -2594,7 +2594,11 @@ protected:
                             const ImVec2 afterRow = ImGui::GetCursorScreenPos();
                             ImGui::SetCursorScreenPos(rowStart);
                             ImGui::StyledTextUnformatted(e.text.c_str());
-                            ImGui::SetCursorScreenPos(afterRow);
+                            // Restore exact clipper row cadence and clear ImGui's DC.IsSetPos flag
+                            // so ImGui v1.92+ ErrorCheckUsingSetCursorPosToExtendParentBoundaries()
+                            // never fires when a styled row is the last visible line in the log.
+                            ImGui::SetCursorScreenPos(ImVec2(afterRow.x, afterRow.y - ImGui::GetStyle().ItemSpacing.y));
+                            ImGui::Dummy(ImVec2(0.0f, 0.0f));
                             ImGui::PopStyleColor(2);
                             if (styledHovered) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
