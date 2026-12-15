@@ -7851,15 +7851,15 @@ static std::string FormatLoadedScriptRegistrationHint(const LoadedScriptRecord& 
     std::string out;
     if (!rec.macros.empty())
     {
-        out += (rec.macros.size() == 1 ? "macro \"" : "macros ");
+        out += (rec.macros.size() == 1 ? "macro <color=#fbbf24>\"" : "macros ");
         for (size_t i = 0; i < rec.macros.size(); ++i)
         {
             if (i > 0) out += ", ";
-            if (rec.macros.size() > 1) out += "\"";
+            if (rec.macros.size() > 1) out += "<color=#fbbf24>\"";
             out += EscapeStyledConsoleText(rec.macros[i]);
-            out += "\"";
+            out += "\"</color>";
         }
-        out += " (open via <b>Macros</b> above)";
+        out += " (open via <pill color=#2563eb>Macros</pill> above)";
     }
     if (!rec.commands.empty())
     {
@@ -7869,7 +7869,7 @@ static std::string FormatLoadedScriptRegistrationHint(const LoadedScriptRecord& 
         for (size_t i = 0; i < showCount; ++i)
         {
             if (i > 0) out += ", ";
-            out += "<code>" + EscapeStyledConsoleText(rec.commands[i]) + "</code>";
+            out += "<color=#38bdf8>" + EscapeStyledConsoleText(rec.commands[i]) + "</color>";
         }
         if (rec.commands.size() > showCount)
         {
@@ -7905,12 +7905,12 @@ static bool RunScriptFileOnce(const std::string& resolvedPath,
         if (!quiet)
         {
             const std::string hint = reportToConsole ? FormatLoadedScriptRegistrationHint(existingIt->second) : std::string();
-            std::string msg = "<b>" + EscapeStyledConsoleText(shortName) + "</b> is already loaded in this session";
+            std::string msg = "<color=#38bdf8>" + EscapeStyledConsoleText(shortName) + "</color> is already loaded in this session";
             if (!hint.empty())
             {
                 msg += " -- registered " + hint;
             }
-            msg += ". (Pass <code>true</code> as 2nd arg or click <b>Reload Scripts</b> to force a re-run.)";
+            msg += ". (Pass <color=#fbbf24>true</color> as 2nd arg or click <pill color=#475569>Reload Scripts</pill> to force a re-run.)";
             devcon::AppendConsoleMessage(msg, devcon::ConsolePrintLevel::ConsoleIO, /*styled=*/true);
         }
         return false;
@@ -7970,7 +7970,7 @@ static bool RunScriptFileOnce(const std::string& resolvedPath,
     if (!quiet)
     {
         const std::string hint = reportToConsole ? FormatLoadedScriptRegistrationHint(rec) : std::string();
-        std::string msg = "Loaded <b>" + EscapeStyledConsoleText(shortName) + "</b>";
+        std::string msg = "Loaded <color=#38bdf8>" + EscapeStyledConsoleText(shortName) + "</color>";
         if (!hint.empty())
         {
             msg += " -- registered " + hint + ".";
@@ -9263,7 +9263,7 @@ bool ReadAllScriptFiles()
 
     logMsg(logToDevCon, "FlyWithLua Info: FlyWithLua.ini full path ");
     logMsg(logToDevCon, IntPathAndName);
-    if (ReadScriptFile(IntPathAndName.c_str()))
+    if (RunScriptFileOnce(IntPathAndName, false, /*force=*/false, /*reportToConsole=*/false, /*quiet=*/true, /*logToFile=*/false))
     {
         logMsg(logToDevCon, "FlyWithLua Info: Load ini file.");
     } else
