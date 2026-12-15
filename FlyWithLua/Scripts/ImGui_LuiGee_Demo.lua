@@ -359,142 +359,143 @@ function luigee_demo_on_build(wnd, x, y)
 
             imgui.Spacing()
             if imgui.CollapsingHeader("Pills, Badges & Custom Colors", 32) then
+                local tag_col2_x = math.floor(475 * content_zoom)
                 imgui.MD.TextWrapped("Enhance telemetry and cockpit status displays using inline XML-style tags:")
                 imgui.Spacing()
                 imgui.MD.Text("Status Pills:")
                 imgui.MD.Text("  `<pill green>SYSTEMS NORMAL</pill>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<pill green>SYSTEMS NORMAL</pill>")
 
                 imgui.MD.Text("  `<pill warning>LOW FUEL</pill>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<pill warning>LOW FUEL</pill>")
 
                 imgui.MD.Text("  `<pill error>ENGINE 2 FIRE</pill>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<pill error>ENGINE 2 FIRE</pill>")
 
                 imgui.MD.Text("  `<pill gray>OFFLINE</pill>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<pill gray>OFFLINE</pill>")
 
                 imgui.Spacing()
                 imgui.MD.Text("Badges:")
                 imgui.MD.Text("  `<badge blue>V2.2.1</badge>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<badge blue>V2.2.1</badge>")
 
                 imgui.MD.Text("  `<badge purple>PRO</badge>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<badge purple>PRO</badge>")
 
                 imgui.MD.Text("  `<badge green>XP12.4.4+</badge>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<badge green>XP12.4.4+</badge>")
 
                 imgui.Spacing()
                 imgui.MD.Text("Keyboard shortcuts:")
                 imgui.MD.Text("  `<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd>`")
-                imgui.SameLine(395)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd>")
 
                 imgui.Spacing()
                 imgui.MD.Text("Custom Hex Colors:")
                 imgui.MD.Text("  `<color #00bc8c>Emerald</color>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<color #00bc8c>Emerald</color>")
 
                 imgui.MD.Text("  `<color #3498db>Aviation Sky</color>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<color #3498db>Aviation Sky</color>")
 
                 imgui.MD.Text("  `<color #e74c3c>Crimson Warning</color>`")
-                imgui.SameLine(360)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<color #e74c3c>Crimson Warning</color>")
 
                 imgui.Spacing()
-                local icon_col2_x = math.floor(475 * content_zoom)
                 imgui.MD.Text("Embedded Icons & Unary Annunciators:")
                 imgui.MD.Text("  `<pill icon=avionics_beacon color=#3498db>NAV / ALT</pill>`")
-                imgui.SameLine(icon_col2_x)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<pill icon=avionics_beacon color=#3498db>NAV / ALT</pill>")
 
                 imgui.MD.Text("  `<badge icon=avionics_beacon>v2.3.0</badge>`")
-                imgui.SameLine(icon_col2_x)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<badge icon=avionics_beacon>v2.3.0</badge>")
 
                 imgui.MD.Text("  `<pill icon=avionics_beacon orange>ON</pill>`")
-                imgui.SameLine(icon_col2_x)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<pill icon=avionics_beacon orange>ON</pill>")
 
                 imgui.MD.Text("  `<pill icon=avionics_beacon color=#e74c3c />` (Unary Capsule)")
-                imgui.SameLine(icon_col2_x)
+                imgui.SameLine(tag_col2_x)
                 imgui.MD.Text("<pill icon=avionics_beacon color=#e74c3c />")
             end
 
             imgui.Spacing()
             if imgui.CollapsingHeader("Strikethrough, Underline & Escaping", 32) then
+                local fmt_col2_x = math.floor(475 * content_zoom)
                 imgui.MD.Text("Strikethrough & Deletion Syntax:")
                 imgui.MD.Text("  `~~GFM strikethrough~~`")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("~~GFM strikethrough~~")
 
                 imgui.MD.Text("  `$$ABC legacy strike$$`")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("$$ABC legacy strike$$")
 
                 imgui.MD.Text("  `<s>HTML strike</s>` / `<del>deletion</del>`")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("<s>HTML strike</s> / <del>deletion</del>")
 
                 imgui.MD.Text("  `<s red>Colored strikethrough</s>`")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("<s red>Colored strikethrough</s>")
 
                 imgui.Spacing()
                 imgui.MD.Text("Underline & Insertion Syntax:")
                 imgui.MD.Text("  `++CriticMarkup underline++`")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("++CriticMarkup underline++")
 
                 imgui.MD.Text("  `<u>HTML underline</u>` / `<ins>insertion</ins>`")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("<u>HTML underline</u> / <ins>insertion</ins>")
 
                 imgui.MD.Text("  `<u #f39c12>Warning yellow underline</u>`")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("<u #f39c12>Warning yellow underline</u>")
 
                 imgui.Spacing()
                 imgui.MD.Text("Punctuation Escaping (render formatting tokens literally):")
                 imgui.TextUnformatted("  \\*not italic\\*")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("\\*not italic\\*")
 
                 imgui.TextUnformatted("  \\[brackets\\]")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("\\[brackets\\]")
 
                 imgui.TextUnformatted("  \\$100")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("\\$100")
 
                 imgui.TextUnformatted("  \\# not heading")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("\\# not heading")
 
                 imgui.Spacing()
                 imgui.MD.Text("Code Spans & Backdropped Code Badges:")
                 imgui.TextUnformatted("  `inline monospace`")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("`inline monospace`")
 
                 imgui.TextUnformatted("  <code>code badge</code>")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("<code>code badge</code>")
 
                 imgui.TextUnformatted("  <mono>mono badge</mono>")
-                imgui.SameLine(360)
+                imgui.SameLine(fmt_col2_x)
                 imgui.MD.Text("<mono>mono badge</mono>")
             end
 
