@@ -983,7 +983,7 @@ Before looking at code, here is what every managed LuiGee window gives both you 
 Because all of the above comes with defaults (`chrome = "panel"`, `resizable = true`, `theme = "Charcoal"`, `glass = true`, `opacity = 0.95`, `scale_on_zoom = true`, `persist = true`), a minimal working window only needs a few lines of Lua:
 
 > [!TIP]
-> **Try it live right now:** If you are reading this inside X-Plane's Reference Manual, click **Copy** on the block below, open `Plugins > FlyWithLua > Developer Console`, switch **Multi** ON, paste into `lua>`, and press **Run** (`Ctrl+Enter`) to see the window appear immediately!
+> **Try it live right now:** If you are reading this inside X-Plane's Reference Manual, click **Copy** on the block below, open `Plugins > FlyWithLua > Developer Console`, paste into `lua>` (which switches **Multi** ON automatically), and press **Run** (`Ctrl+Enter`) to see the window appear immediately!
 
 ```lua
 local my_wnd = create_luigee_window({
@@ -1030,7 +1030,7 @@ local wnd = create_luigee_window({
     on_build = function()
         local changed
         changed, armed = imgui.ToggleButton("Autopilot Master", armed)
-        changed, heading = imgui.SliderInt("Heading", heading, 1, 360)
+        changed, heading = imgui.SliderInt("Heading", heading, 1, 360, "%d")
         changed, callsign = imgui.InputText("Callsign", callsign, 32)
         if imgui.Button("Sync Heading") then
             command_once("sim/autopilot/heading_sync")
