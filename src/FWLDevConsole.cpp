@@ -2780,19 +2780,78 @@ protected:
             mCopiedToastTimer -= ImGui::GetIO().DeltaTime;
         }
 
-        ImGui::AlignTextToFramePadding();
-        if (flywithlua::LuaIsRunning) {
-            ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "lua>");
-        } else {
-            ImGui::TextDisabled("halted>");
-        }
-        ImGui::SameLine();
-
         const bool inVR = IsInVR();
+        auto pasteFromClipboard = [&]() {
+            const char* clip = ImGui::GetClipboardText();
+            if (!clip || clip[0] == '\0') {
+                return;
+            }
+            std::string pasted(clip);
+            pasted.erase(std::remove(pasted.begin(), pasted.end(), '\r'), pasted.end());
+            while (!pasted.empty() && pasted.back() == '\n') {
+                pasted.pop_back();
+            }
+            if (pasted.empty()) {
+                return;
+            }
+            std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", pasted.c_str());
+            if (pasted.find('\n') != std::string::npos) {
+                mMultilineRepl = true;
+            }
+            mAcLastText = mReplBuf;
+            mAcLastCursor = static_cast<int>(std::strlen(mReplBuf));
+            mHistoryPos = -1;
+            mHistoryPopupOpen = false;
+            CloseAutocomplete(true);
+            ImGui::ClearActiveID();
+            if (!inVR) {
+                mRefocusRepl = true;
+                mPendingCursorMove = 2;
+            }
+        };
+
+        const float promptBtnH = ImGui::GetFrameHeight();
+        auto drawPasteBtn = [&]() {
+            if (smallFont) ImGui::PushFont(smallFont);
+            if (ImGui::ButtonLink("Paste##DevConPasteBtn", ImVec2(0.0f, mMultilineRepl ? 0.0f : promptBtnH))) {
+                pasteFromClipboard();
+            }
+            if (smallFont) ImGui::PopFont();
+            ImGui::TimedTooltip::TextMD(
+                "**Paste from Clipboard**\n\n"
+                "Pastes clipboard text into the prompt (automatically expands **Multi** for multiline snippets -- "
+                "ideal in VR for running **Copy**'d manual examples without opening the VR keyboard).");
+        };
+
+        if (mMultilineRepl) {
+            // Stack "lua>" with a compact [Paste] button directly underneath in the left gutter.
+            ImGui::BeginGroup();
+            ImGui::AlignTextToFramePadding();
+            if (flywithlua::LuaIsRunning) {
+                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "lua>");
+            } else {
+                ImGui::TextDisabled("halted>");
+            }
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
+            drawPasteBtn();
+            ImGui::EndGroup();
+            ImGui::SameLine();
+        } else {
+            ImGui::AlignTextToFramePadding();
+            if (flywithlua::LuaIsRunning) {
+                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "lua>");
+            } else {
+                ImGui::TextDisabled("halted>");
+            }
+            if (inVR) {
+                ImGui::SameLine(0.0f, 6.0f);
+                drawPasteBtn();
+            }
+            ImGui::SameLine();
+        }
         const bool showHistArrows = inVR || mMultilineRepl;
         const bool stackPromptCluster = mMultilineRepl;
         const bool showRunBtn = mMultilineRepl || inVR;
-        const float promptBtnH = ImGui::GetFrameHeight();
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
         const float clusterGap = 2.0f;
         const float clearReplW = 22.0f;
