@@ -279,6 +279,7 @@ struct SavedBuiltInDocState {
 };
 
 struct BuiltInGuideSlot {
+    const char* prefPrefix  = "";
     const char* title       = "";
     const char* mdRel       = "";
     const char* pdfRel      = "";
@@ -289,6 +290,7 @@ struct BuiltInGuideSlot {
 };
 
 BuiltInGuideSlot s_ReferenceManualSlot = {
+    "DocRefManual",
     "FlyWithLua NG+ Reference Manual",
     "Documentation/md/FlyWithLua_Manual_en.md",
     "Documentation/FlyWithLua_Manual_en.pdf",
@@ -301,6 +303,7 @@ BuiltInGuideSlot s_ReferenceManualSlot = {
 };
 
 BuiltInGuideSlot s_LuiGeeGuideSlot = {
+    "DocLuiGeeGuide",
     "FlyWithLua LuiGee UX Guide",
     "Documentation/md/FlyWithLua_LuiGee_UX_Guide.md",
     "Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf",
@@ -313,6 +316,7 @@ BuiltInGuideSlot s_LuiGeeGuideSlot = {
 };
 
 BuiltInGuideSlot s_ModernXplmGuideSlot = {
+    "DocXplmGuide",
     "FlyWithLua Modern XPLM API Guide",
     "Documentation/md/FlyWithLua_Modern_XPLM_API_Guide.md",
     "Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf",
@@ -325,6 +329,7 @@ BuiltInGuideSlot s_ModernXplmGuideSlot = {
 };
 
 BuiltInGuideSlot s_FontGuideSlot = {
+    "DocFontGuide",
     "FlyWithLua Dear ImGui Font Guide",
     "Documentation/md/FlyWithLua_Dear_ImGui_Font_Guide.md",
     "Documentation/Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf",
@@ -337,6 +342,7 @@ BuiltInGuideSlot s_FontGuideSlot = {
 };
 
 BuiltInGuideSlot s_SubfoldersGuideSlot = {
+    "DocSubfoldersGuide",
     "FlyWithLua Script Subfolders & SkunkCrafts Guide",
     "Documentation/md/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.md",
     "Documentation/Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf",
@@ -359,13 +365,13 @@ std::shared_ptr<FWLDocWindow> EnsureBuiltInGuideCreated(BuiltInGuideSlot& slot) 
             880,
             720,
             xplm_WindowDecorationSelfDecoratedResizable,
-            (flywithlua::imgui_mouse_cursors != 0));
+            (flywithlua::imgui_mouse_cursors != 0),
+            slot.prefPrefix);
         slot.window->SetFallbackMarkdown(slot.fallbackMd);
         if (!slot.window->LoadMarkdownFileWithScriptDir(slot.mdRel, flywithlua::pluginMainDir)) {
             slot.window->LoadMarkdownFile(slot.mdRel);
         }
         slot.window->SetCompanionPdfWithScriptDir(slot.pdfRel, flywithlua::pluginMainDir);
-        slot.window->SetWindowOpacity(0.90f);
     }
     return slot.window;
 }
@@ -382,6 +388,7 @@ void ExecuteBuiltInGuideAction(BuiltInGuideSlot& slot, PendingBuiltInGuideAction
         if (!slot.window || !slot.window->isVisible()) {
             ExecuteBuiltInGuideAction(slot, PendingBuiltInGuideAction::Open);
         } else {
+            slot.window->savePersistedDocPrefsNow(true);
             slot.window->SetVisible(false);
             SyncBuiltInDocMenuCheckmarks();
         }
@@ -444,6 +451,7 @@ void RestoreBuiltInGuideSnapshot(BuiltInGuideSlot& slot) {
     wnd->SetTransparentHud(snap.transparentHud);
     wnd->SetWindowOpacity(snap.windowOpacity);
     wnd->SetZoom(snap.zoom, false);
+    wnd->SetCurrentZoomScale(snap.zoom);
     if (snap.hasSimRect && wnd->IsInsideSim()) {
         wnd->SetWindowGeometry(snap.left, snap.top, snap.right, snap.bottom);
     }
@@ -658,6 +666,7 @@ void CloseBuiltInDocWindows() {
     for (BuiltInGuideSlot* slot : slots) {
         slot->pendingAction = PendingBuiltInGuideAction::None;
         if (slot->window) {
+            slot->window->savePersistedDocPrefsNow(true);
             slot->window->SetVisible(false);
             slot->window.reset();
         }
