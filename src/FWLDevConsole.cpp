@@ -1940,17 +1940,11 @@ protected:
                 const std::filesystem::path mainDir(flywithlua::pluginMainDir);
                 const std::filesystem::path disabledDir = mainDir / "Scripts (disabled)";
                 const std::filesystem::path legacyDir   = disabledDir / "Legacy_OpenGL";
-                const std::filesystem::path scriptsDir(flywithlua::scriptDir);
 
                 if (ImGui::ButtonLink("Scripts (disabled)/ ...##RunFileDisabled", ImVec2(210.0f, 0.0f))) {
                     openBrowserIn(disabledDir);
                 }
                 ImGui::TimedTooltip::TextMD("Browse demo scripts in `Scripts (disabled)/` and run one safely via `run_script()`.");
-
-                if (ImGui::ButtonLink("Scripts/ ...##RunFileScripts", ImVec2(210.0f, 0.0f))) {
-                    openBrowserIn(scriptsDir);
-                }
-                ImGui::TimedTooltip::TextMD("Browse active scripts in `Scripts/` (and subfolders); `run_script()` protects against accidental double-loading.");
 
                 int xpVer = 0, sdkVer = 0;
                 XPLMHostApplicationID hostId = xplm_Host_Unknown;

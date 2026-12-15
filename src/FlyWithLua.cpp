@@ -7905,13 +7905,13 @@ static bool RunScriptFileOnce(const std::string& resolvedPath,
         if (!quiet)
         {
             const std::string hint = reportToConsole ? FormatLoadedScriptRegistrationHint(existingIt->second) : std::string();
-            std::string msg = "<color=#38bdf8>" + EscapeStyledConsoleText(shortName) + "</color> is already loaded in this session";
+            std::string msg = "<badge=warning>SKIPPED</badge> <color=#38bdf8>" + EscapeStyledConsoleText(shortName) + "</color> is already loaded in this session";
             if (!hint.empty())
             {
                 msg += " -- registered " + hint;
             }
             msg += ". (Pass <color=#fbbf24>true</color> as 2nd arg or click <badge color=#475569>Reload Scripts</badge> to force a re-run.)";
-            devcon::AppendConsoleMessage(msg, devcon::ConsolePrintLevel::ConsoleIO, /*styled=*/true);
+            devcon::AppendConsoleMessage(msg, devcon::ConsolePrintLevel::Warning, /*styled=*/true);
         }
         return false;
     }
