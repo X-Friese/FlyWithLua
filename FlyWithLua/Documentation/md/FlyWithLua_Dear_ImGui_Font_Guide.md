@@ -243,10 +243,8 @@ In raw Dear ImGui, mismatched font calls can crash X-Plane. FlyWithLua incorpora
 ### 4.1 Missing Font Fallback & Automatic Rescaling
 If a script requests a font name or slot index that doesn't exist:
 1. FlyWithLua extracts the requested size (e.g. from `"MissingFont-24"` or `imgui.PushFont("Ghost", 24)`).
-2. It logs a friendly developer warning to `Log.txt`:
-   ```
-   FlyWithLua Warning: imgui.PushFont: Font 'MissingFont-24' not found, falling back to default font @ 24px.
-   ```
+2. It logs a friendly developer warning to `Log.txt`:  
+   `FlyWithLua Warning: imgui.PushFont: Font 'MissingFont-24' not found, falling back to default font @ 24px.`
 3. It **pushes the default font rescaled to the requested point size**.
 4. **Why this matters:** Because a font was pushed, the script's subsequent `imgui.PopFont()` call succeeds without a stack underflow assertion, and your UI layout preserves its intended proportions.
 
