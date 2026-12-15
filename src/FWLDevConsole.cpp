@@ -1952,8 +1952,11 @@ protected:
                 }
                 ImGui::TimedTooltip::TextMD("Browse active scripts in `Scripts/` (and subfolders); `run_script()` protects against accidental double-loading.");
 
+                int xpVer = 0, sdkVer = 0;
+                XPLMHostApplicationID hostId = xplm_Host_Unknown;
+                XPLMGetVersions(&xpVer, &sdkVer, &hostId);
                 std::error_code ec;
-                if (std::filesystem::exists(legacyDir, ec) && std::filesystem::is_directory(legacyDir, ec)) {
+                if (xpVer < 12000 && std::filesystem::exists(legacyDir, ec) && std::filesystem::is_directory(legacyDir, ec)) {
                     if (ImGui::ButtonLink("Scripts (disabled)/Legacy_OpenGL/ ...##RunFileLegacy", ImVec2(210.0f, 0.0f))) {
                         openBrowserIn(legacyDir);
                     }
