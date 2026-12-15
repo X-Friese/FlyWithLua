@@ -46,24 +46,24 @@ If you are an X-Plane pilot installing an addon or script designed for FlyWithLu
 ### Directory Structure Example
 ```text
 X-Plane 12/
-└── Resources/
-    └── plugins/
-        └── FlyWithLua/
-            └── Scripts/
-                ├── classic_script.lua                     <-- Runs (Root script)
-                ├── another_root_mod.lua                   <-- Runs (Root script)
-                │
-                ├── SGES/                                  <-- Clean SkunkCrafts Subfolder
-                │   ├── skunkcrafts_updater.cfg            <-- SkunkCrafts marker
-                │   ├── Simple_Ground_Equipment_and_Services.lua <-- Runs (Entry point)
-                │   └── Simple_Ground_Equipment_and_Services/ <-- Nested companion files (Protected)
-                │       ├── Front_Line.lua
-                │       ├── Threat.lua
-                │       └── Sounds/
-                │
-                └── MyCustomHUD/                           <-- Standalone Subfolder Mod
-                    ├── MyCustomHUD.lua                    <-- Runs (Base name matches folder)
-                    └── lib_helper.lua                     <-- Private helper (NOT auto-loaded)
+\-- Resources/
+    \-- plugins/
+        \-- FlyWithLua/
+            \-- Scripts/
+                |-- classic_script.lua                         <-- Runs (Root script)
+                |-- another_root_mod.lua                       <-- Runs (Root script)
+                |
+                |-- SGES/                                      <-- Clean SkunkCrafts Subfolder
+                |   |-- skunkcrafts_updater.cfg                <-- SkunkCrafts marker
+                |   |-- Simple_Ground_Equipment_and_Services.lua <-- Runs (Entry point)
+                |   \-- Simple_Ground_Equipment_and_Services/  <-- Nested companion files (Protected)
+                |       |-- Front_Line.lua
+                |       |-- Threat.lua
+                |       \-- Sounds/
+                |
+                \-- MyCustomHUD/                               <-- Standalone Subfolder Mod
+                    |-- MyCustomHUD.lua                        <-- Runs (Base name matches folder)
+                    \-- lib_helper.lua                         <-- Private helper (NOT auto-loaded)
 ```
 
 ---
@@ -163,19 +163,19 @@ When your addon includes `skunkcrafts_updater.cfg`, Rule 2 causes FlyWithLua to 
 * **Good Layout:**
   ```text
   Scripts/MyAircraftMod/
-  ├── skunkcrafts_updater.cfg
-  ├── MyAircraftMod.lua          <-- Auto-runs (Entry point)
-  └── modules/                   <-- Nested folder! (Safe from auto-run)
-      ├── fuel_system.lua        <-- Loaded via require() or dofile()
-      └── navigation_math.lua    <-- Loaded via require() or dofile()
+  |-- skunkcrafts_updater.cfg
+  |-- MyAircraftMod.lua          <-- Auto-runs (Entry point)
+  \-- modules/                   <-- Nested folder! (Safe from auto-run)
+      |-- fuel_system.lua        <-- Loaded via require() or dofile()
+      \-- navigation_math.lua    <-- Loaded via require() or dofile()
   ```
 * **Dangerous Layout:**
   ```text
   Scripts/MyAircraftMod/
-  ├── skunkcrafts_updater.cfg
-  ├── MyAircraftMod.lua          <-- Auto-runs
-  ├── fuel_system.lua            <-- Auto-runs independently at startup! (May crash if it needs setup)
-  └── navigation_math.lua        <-- Auto-runs independently at startup!
+  |-- skunkcrafts_updater.cfg
+  |-- MyAircraftMod.lua          <-- Auto-runs
+  |-- fuel_system.lua            <-- Auto-runs independently at startup! (May crash if it needs setup)
+  \-- navigation_math.lua        <-- Auto-runs independently at startup!
   ```
 
 ### DO: Use `ROOT_SCRIPT_DIRECTORY` to Check for Other Plugins

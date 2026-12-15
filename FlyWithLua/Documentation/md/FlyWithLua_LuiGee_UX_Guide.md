@@ -31,7 +31,7 @@ All bindings live natively in `src/FloatingWindows/FWLImGeeBindings.cpp`, `FWLLu
 - **Rich CommonMark & GFM Markdown (`imgui.MD`):** Headings, tristate sortable/resizable GFM tables, all five GFM callout cards (`> [!NOTE]` .. `[!CAUTION]`), fenced code blocks with 1-click `[Copy]`, and 3-tier images (memory, disk, async HTTP/HTTPS) with text-wrapping floats and zoom/pan lightboxes.
 - **Turnkey In-Sim Manual Viewers (`imgui.DocWindow` & `imgui.DocumentViewer`):** Point a prefab `ImgDocWindow` at any `.md` manual in 3 lines of Lua to get an instant glass X-Plane help window with TOC section jump, 1-click scroll return, proportional zoom, Pop-Out/VR support, and disk `mtime` hot-reload.
 - **Stationary Adaptive Tooltips (`imgui.TimedTooltip`):** Hover-delayed sticky-note tooltips with viewport clamping, damped zoom scaling, click-to-toggle support on links, passive indicators, wheel chasers, and slider/combo labels, and embedded Markdown.
-- **Tactile Widgets, Active Cursors & VR Ergonomics:** Animated `ToggleButton` switches, `Knob` / `DimmerKnob` potentiometers with two-step `OFF` detents, `2%` auto-stepping mouse-wheel sliders/drags/combos with 1-click A/B Reset-with-Undo (`↺` / `↻`), upward-blossoming `SelectPulldown` menus with Lens UI tooltip latching, non-blocking in-sim file dialogs, and automatic VR laser-wand cadence/ratchet/tremor tuning (while keeping 2D desktop and 3D VR Mouse Cursor 1:1 untouched).
+- **Tactile Widgets, Active Cursors & VR Ergonomics:** Animated `ToggleButton` switches, `Knob` / `DimmerKnob` potentiometers with two-step `OFF` detents, `2%` auto-stepping mouse-wheel sliders/drags/combos with 1-click A/B Reset-with-Undo, upward-blossoming `SelectPulldown` menus with Lens UI tooltip latching, non-blocking in-sim file dialogs, and automatic VR laser-wand cadence/ratchet/tremor tuning (while keeping 2D desktop and 3D VR Mouse Cursor 1:1 untouched).
 - **Semantic Typography & Themes:** 9-slot `ImFontRole` hierarchy, baseline-aligned inline `StyledText` (`<tiny>`, `<small>`, `<big>`, `<huge>`, `<mono>`), zero-disk `RegisterMemoryImage` textures, and curated `Charcoal`, `Rusty`, `Dark`, `Classic`, and `Paper Light` palettes.
 
 ![Combining LuiGee Subsystems & Widgets: Live Markdown scratchpad with interactive toolbar, status capsules, GFM tables, and procedural vector icons](<../images/imgee/fig_cockpit_scratchpad.png =500 center>)
@@ -92,7 +92,7 @@ imgui.Markdown.TextUnformatted("Direct text containing 100% pure data.")
 
 #### `imgui.Markdown.ButtonMD(label, [tooltip], [wrap_width])`
 Renders an interactive push button supporting procedural vector icons, shortcodes, Unicode glyphs, hand cursor on hover, and rich Markdown tooltips.
-- **Procedural Vector Icons:** Automatically renders vector geometry directly on the button face via XML tags (e.g. `"<icon caret-up />"`), shortcodes (e.g. `":undo:"`), raw Unicode (e.g. `"▲"`, `"↺"`), or link macros (e.g. `"#[^](ICON_CARET_UP)"`).
+- **Procedural Vector Icons:** Automatically renders vector geometry directly on the button face via XML tags (e.g. `"<icon caret-up />"`), shortcodes (e.g. `":undo:"`), Unicode icon codepoints (e.g. `U+25B2` caret-up, `U+21BA` undo), or link macros (e.g. `"#[^](ICON_CARET_UP)"`).
 - **Auto-Centering:** Centers the icon and text dynamically, maintaining crisp layout on any font atlas.
 
 ```lua
@@ -291,7 +291,7 @@ Standard CommonMark Markdown links and rich figure modifiers are supported out o
 * **Image Sizing, Alignment, Captions & Lightboxes:**
   - Inline modifiers: `![Approach Plate](<approach.png =68% center caption lightbox>)` or attribute blocks `![Chart](plate.png){width=65% align=center caption lightbox}`.
   - 3-way HTML `<img ... />` with text-wrapping floats: `<img src="images/chart.png" align="right" width="360" alt="Approach profile" lightbox />` (or `float="left|right"`) wraps subsequent Markdown paragraphs cleanly beside the floated image and reclaims full column width beneath it (use `<br clear="all"/>` to clear early).
-  - Same-context **Interactive Lightbox**: Clicking any lightbox-enabled image opens a clamped high-contrast overlay with a hover zoom toolbar (`[-] [100%] [+] [↺]`), smooth mouse-wheel zoom, and click-drag panning.
+  - Same-context **Interactive Lightbox**: Clicking any lightbox-enabled image opens a clamped high-contrast overlay with a hover zoom toolbar (`[-] [100%] [+] [Reset]`), smooth mouse-wheel zoom, and click-drag panning.
 * **Zero-Config Subfolder `baseDir` Resolution:** FlyWithLua automatically resolves relative Markdown image paths (such as `![Plate](charts/ksfo_28r.png)`) against the owning `.lua` script's folder per floating window -- even when multiple subfolder scripts have windows open simultaneously.
 * **Markdown Configuration Helpers (`imgui.MD.*` / `imgui.Markdown.*`):**
   - `imgui.MD.SetWindowBaseDir(wnd, dir_or_nil)` / `GetWindowBaseDir(wnd)` -- Override relative image lookup directory for a specific window (e.g. when `CockpitNotes` opens a `.md` file from another folder).
@@ -431,7 +431,7 @@ Compact 270-degree rotary potentiometers (`imgui_knobs.h`) designed for dense co
 Standard rotary potentiometer (`min` defaults to `0.0`, `max` to `1.0`, `format` to `"%.2f"`). Also aliased as `imgui.RotaryDial`.
 
 #### `changed, new_val = imgui.KnobWithReset(label, val, min, max, default_val, [format], [radius], [wheel_step], [reset_tooltip], [flags])`
-Pairs the rotary knob with an inline vector reset button (`↺`) and built-in `TimedTooltip` readout. Accepts either Lua slider parameter order `(min, max, default_val)` or C++ ImGee parameter order `(default_val, min, max)`.
+Pairs the rotary knob with an inline vector reset button and built-in `TimedTooltip` readout. Accepts either Lua slider parameter order `(min, max, default_val)` or C++ ImGee parameter order `(default_val, min, max)`.
 
 #### `changed, new_val = imgui.DimmerKnob(label, val, [min_active], [max], [default_val], [format], [radius], [wheel_step], [has_off_detente], [v_off], [flags])`
 Avionics dimmer or audio volume pot with a tactile **two-step `OFF` detente**:
@@ -544,7 +544,7 @@ imgui.CountdownTimer("Approach Timer (42s / 60s)", 42.0, 60.0, 20, 4.0, {1.0, 0.
 ```
 
 ### `clicked = imgui.ResetButton(str_id, [is_modified], [width], [abutting], [tooltip], [is_restore_mode])`
-A standalone DPI-scaled vector undo/reset button (`↺`) matching standard ImgWindow widget sizing. Also accepts the compact 3-argument form `imgui.ResetButton(str_id, is_modified, abutting)`.
+A standalone DPI-scaled vector undo/reset button matching standard ImgWindow widget sizing. Also accepts the compact 3-argument form `imgui.ResetButton(str_id, is_modified, abutting)`.
 - **`is_modified`**: `true` renders the glyph in active styling; `false` renders it dimmed (or in restore/redo mode when `is_restore_mode = true`).
 - **`abutting`**: `true` rounds only the right corners so the button joins flush against a preceding input frame; `false` draws a standalone rounded button.
 ```lua
@@ -738,7 +738,7 @@ Anchors popup windows relative to the preceding item's bounding box (`GetItemRec
 
 ```lua
 -- Opening anchored popup above a button in a bottom toolbar:
-if imgui.Button("View Options ▲##btnView") then
+if imgui.Button("View Options " .. imgui.FA.CARET_UP .. "##btnView") then
     imgui.OpenPopupAtItem("##ViewMenu", imgui.PopupAnchor.AboveItem, imgui.PopupAlign.Left)
 end
 
@@ -908,8 +908,8 @@ When your own FlyWithLua script or aircraft utility ships with a `.md` user manu
 
 ### 1. Prefab X-Plane Manual Window (`imgui.DocWindow` / `float_wnd_create_doc`)
 Wraps `ImgWindow/contrib/ImgDocWindow.h` directly for Lua scripts, giving you a complete, self-decorated glass X-Plane documentation window in a single call:
-- **Two-Row `1.0x` Header Chrome:** Responsive title, repeating `[-]` / `[+]` zoom steppers, mouse-wheel `Zoom` slider (`50% .. 250%`), 1-click A/B zoom reset/undo (`↺` / `↻`), `[Fit]` proportional window resize, dynamic cursor toggle, Pop-Out <-> In-Sim window button, and optional companion `[PDF]` button.
-- **Automatic Table-of-Contents, Find in Doc & Scroll Return:** Scans `#`, `##`, and `###` ATX headings into the Row 2 `SelectPulldown`, provides smooth content **Zoom** (`-` / slider / `+` / reset), pairs the TOC with a 1-click jump-to-top / return-to-reading-spot (`↺` / `↻`) button and a magnifying-glass **Find in Doc** button (live substring search with match counter, `Enter` / `Shift+Enter` or wheel stepping for next/previous match, case-sensitivity toggle, and behind-text match highlights; `enableSearchShortcut` defaults to `false` to avoid stealing X-Plane hotkeys), and intercepts internal `[Link](#section-slug)` clicks automatically.
+- **Two-Row `1.0x` Header Chrome:** Responsive title, repeating `[-]` / `[+]` zoom steppers, mouse-wheel `Zoom` slider (`50% .. 250%`), 1-click A/B zoom reset/undo button, `[Fit]` proportional window resize, dynamic cursor toggle, Pop-Out <-> In-Sim window button, and optional companion `[PDF]` button.
+- **Automatic Table-of-Contents, Find in Doc & Scroll Return:** Scans `#`, `##`, and `###` ATX headings into the Row 2 `SelectPulldown`, provides smooth content **Zoom** (`-` / slider / `+` / reset), pairs the TOC with a 1-click jump-to-top / return-to-reading-spot button and a magnifying-glass **Find in Doc** button (live substring search with match counter, `Enter` / `Shift+Enter` or wheel stepping for next/previous match, case-sensitivity toggle, and behind-text match highlights; `enableSearchShortcut` defaults to `false` to avoid stealing X-Plane hotkeys), and intercepts internal `[Link](#section-slug)` clicks automatically.
 - **Glass HUD Opacity, 5 Themes & Live Disk Hot-Reload:** Row 2 includes `Opacity:` + `Transparent` HUD controls and a 5-preset `Theme:` switcher (`Charcoal`, `Rusty`, `Dark`, `Classic`, `Paper Light`), plus automatic `mtime` disk hot-reloading while you edit your `.md` manual on disk!
 - **Automatic Script-Subfolder Path Resolution:** Relative `.md` and `.pdf` paths resolve automatically against your calling `.lua` script's subfolder first (including its `images/` directory), then against `Resources/plugins/FlyWithLua/`.
 

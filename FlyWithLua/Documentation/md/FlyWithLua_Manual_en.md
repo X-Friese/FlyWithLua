@@ -1051,7 +1051,7 @@ LuiGee includes two complementary rich-text engines powered by ImGee -- both wor
 | **Inline Colors** | `<color=green>ACTIVE</color>`, `<color=#38bdf8>LNAV</color>` | Accepts named colors (`red`, `green`, `amber`, `yellow`, `blue`, `cyan`, `white`, `muted`) or `#rgb` / `#rrggbb` / `#rrggbbaa`. |
 | **Status Pills** | `<pill color=#16a34a>ARMED</pill>`, `<pill blue>CTRL</pill>` | Rounded status capsules with automatic high-contrast text. |
 | **Badges** | `<badge color="green">READY</badge>`, `<badge=primary>v2.9</badge>` | Compact rectangular/rounded version and category tags. |
-| **3D Keycaps** | `<key>Shift+A</key>`, `<kbd>B</kbd>`, `<key>→</key>` | Renders 3D keyboard keycaps (and vector arrows for `←`/`↑`/`→`/`↓`). |
+| **3D Keycaps** | `<key>Shift+A</key>`, `<kbd>B</kbd>`, `<key>Right</key>` | Renders 3D keyboard keycaps (including vector arrows for `Left`/`Up`/`Right`/`Down` and arrow keys). |
 | **Vector Icons** | `<icon arrow-right />`, `<icon check />`, `:gear:` | Crisp resolution-independent vector icons from ImGee's built-in set. |
 | **Hover-Delayed Tooltips** | `imgui.TimedTooltip.MD.Text("**Heading**\n\nScroll wheel to adjust.")` | Anti-distraction delayed tooltips with full Markdown support. |
 | **Callout Cards** *(Markdown only)* | `> [!TIP]` / `> [!WARNING]` / `> [!CAUTION]` | Tinted left-bordered callout boxes inside `imgui.Markdown.Text()`. |
