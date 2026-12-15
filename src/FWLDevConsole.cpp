@@ -2384,8 +2384,9 @@ protected:
 
         if (ImGui::BeginChild("##DevConLogRegion", ImVec2(0.0f, -footerHeight), true, logFlags)) {
             ImGui::SetWindowFontScale(mChromeState.contentZoom);
-            if (monoFont) {
-                ImGui::PushFont(monoFont);
+            ImFont* logFont = replFont ? replFont : monoFont;
+            if (logFont) {
+                ImGui::PushFont(logFont, 15.0f);
             }
 
             auto colorForSeverity = [](LogSeverity sev) -> ImVec4 {
@@ -2769,7 +2770,7 @@ protected:
                 ImGui::SetScrollHereY(1.0f);
             }
 
-            if (monoFont) {
+            if (logFont) {
                 ImGui::PopFont();
             }
             ImGui::SetWindowFontScale(1.0f);
