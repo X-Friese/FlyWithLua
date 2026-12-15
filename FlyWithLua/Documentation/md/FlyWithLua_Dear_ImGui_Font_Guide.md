@@ -154,7 +154,7 @@ end
 ---
 
 ### 2.6 Built-In FontAwesome 5 Solid Icons (996 Glyphs) *(v2.9.0+)*
-Every font loaded by FlyWithLua -- `default`, `ProggyForever`, `ProggyClean`, all bundled Roboto weights/sizes, and every custom `.ttf`/`.otf` in `Custom_Fonts/` -- automatically merges the complete **FontAwesome 5 Solid** icon set (996 icons) via `ImgFontAtlas::MergeFontAwesome()` with `-2px` optical balance. Because Dear ImGui `1.92.8` rasterizes glyphs dynamically on demand, unused icons consume **zero GPU texture memory** until a script actually draws them, and every rendered icon scales crisply with window zoom.
+Every font loaded by FlyWithLua -- `default`, `ProggyForever`, `ProggyClean`, all bundled Roboto weights/sizes, and every custom `.ttf`/`.otf` in `Custom_Fonts/` -- automatically merges the complete **FontAwesome 5 Solid** icon set (996 icons) via `ImgFontAtlas::MergeFontAwesome()` with `-2px` optical balance. You **never** need to `PushFont` / `PopFont` just to draw an icon: drop an icon right into any label alongside your active text font. Because Dear ImGui `1.92.8` rasterizes glyphs dynamically on demand, unused icons consume **zero GPU texture memory** until a script actually draws them, and every rendered icon scales crisply with window zoom.
 
 All 996 icons are exposed directly in Lua via `imgui.FA` (also aliased as `imgui.ICON_FA`) and the case-insensitive lookup helper `imgui.fa(name)`:
 
@@ -166,6 +166,19 @@ imgui.TextUnformatted(imgui.FA.VOLUME_UP .. " Audio   " .. imgui.FA.COG .. " Set
 imgui.Button(imgui.fa("plane-departure") .. " Takeoff")
 imgui.MD.Text("**Status:** " .. imgui.FA.CHECK_CIRCLE .. " Ready")
 ```
+
+#### Cockpit-Friendly Sampling & Browsing All 996 Names
+| Category | Popular `imgui.FA.*` Constants |
+| :--- | :--- |
+| **Aviation & Weather** | `PLANE`, `PLANE_DEPARTURE`, `PLANE_ARRIVAL`, `COMPASS`, `MAP_MARKER_ALT`, `ROUTE`, `TACHOMETER_ALT`, `WIND`, `CLOUD` |
+| **Controls & Setup** | `PLAY`, `PAUSE`, `STOP`, `SYNC`, `UNDO`, `SLIDERS_H`, `COG`, `WRENCH`, `POWER_OFF` |
+| **Audio & Comms** | `VOLUME_UP`, `VOLUME_MUTE`, `HEADPHONES`, `MICROPHONE`, `BROADCAST_TOWER`, `BELL` |
+| **Status & Visibility** | `CHECK_CIRCLE`, `EXCLAMATION_TRIANGLE`, `INFO_CIRCLE`, `TIMES_CIRCLE`, `LOCK`, `UNLOCK`, `EYE`, `EYE_SLASH` |
+| **Files & Actions** | `FOLDER_OPEN`, `SAVE`, `COPY`, `TRASH`, `SEARCH`, `PLUS`, `MINUS`, `EXTERNAL_LINK_ALT` |
+
+To explore all 996 available icons:
+- **Online gallery:** Browse the **FontAwesome 5 Free Solid** catalog at [fontawesome.com/v5/search?m=free&s=solid](https://fontawesome.com/v5/search?m=free&s=solid) -- pass any icon's web name straight to `imgui.fa("plane-departure")` or uppercase with underscores as `imgui.FA.PLANE_DEPARTURE`.
+- **In-sim autocomplete & Lua enumeration:** Type `imgui.FA.` in the Developer Console `lua>` prompt for live autocomplete, or iterate all 996 `(name, glyph)` entries in Lua with `for name, glyph in pairs(imgui.FA) do ... end`.
 
 *(Raw UTF-8 FontAwesome codepoints also work anywhere text is rendered, including `imgui.Text`, `imgui.Button`, `imgui.MD.Text`, `imgui.StyledText`, and `bubble()`.)*
 
