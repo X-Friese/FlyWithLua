@@ -5,12 +5,12 @@
 
 # FlyWithLua Dear ImGui Font Guide
 
-**FlyWithLua 2.8.20+ -- ImgWindow v2.3.0+ -- Dear ImGui 1.92.8**  
+**FlyWithLua 2.9.0+ -- ImgWindow v2.7.0 -- Dear ImGui 1.92.8**  
 *A Developer & User Guide to Scalable Fonts, Custom Typefaces, and the Named Font Registry*
 
-> **October 25, 2026**  
+> **December 2026**  
 > **Authors:** William Good & Steven L. Goldberg (`@slgoldberg`), with help from Google Gemini  
-> **Target Release:** FlyWithLua 2.8.20+ (Built against Dear ImGui 1.92.8 & ImgWindow v2.3.0)
+> **Target Release:** FlyWithLua 2.9.0+ (Built against Dear ImGui 1.92.8 & ImgWindow v2.7.0)
 
 ---
 
@@ -251,7 +251,7 @@ flowchart TD
    If you want a custom pixel size or a shorthand alias name, open `Resources/plugins/FlyWithLua/fwl_prefs.ini` and add your entry (e.g. `Font.HUD = MyFont.ttf, 28`). If you skip this, FlyWithLua automatically registers the font at standard sizes (`13`, `16`, `20`) using its filename stem.
 3. **Trigger the Live Reload:**  
    In X-Plane's top menu bar, simply select:  
-   **Plugins &rarr; FlyWithLua &rarr; Reload all Lua script files**
+   **Plugins > FlyWithLua > Reload all Lua script files**
 4. **Immediate Mid-Flight Refresh:**  
    Within a single simulator frame, FlyWithLua closes any open floating windows, re-scans your font folders, rebuilds the shared font atlas, and re-executes your scripts. Your windows re-open with your new fonts immediately active!
 
@@ -265,4 +265,4 @@ flowchart TD
 A complete, working reference script is included in your FlyWithLua installation at:
 `Resources/plugins/FlyWithLua/Scripts (disabled)/imgui_named_fonts_demo.lua`
 
-Copy it to your `Scripts/` folder to explore all the features in real time!
+Run it straight from the Developer Console's **Run File** menu (or `run_script("Scripts (disabled)/imgui_named_fonts_demo.lua")`), or copy it into your `Scripts/` folder to explore all the features in real time!

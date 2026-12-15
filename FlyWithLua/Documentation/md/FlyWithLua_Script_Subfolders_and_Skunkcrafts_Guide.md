@@ -5,11 +5,11 @@
 
 # FlyWithLua Script Subfolders & SkunkCrafts Updater Guide
 
-**FlyWithLua 2.8.20+ -- SkunkCrafts Updater v4.2.7+**  
+**FlyWithLua 2.9.0+ -- SkunkCrafts Updater v4.2.7+**  
 *Official Architecture Reference, User Guide, and Developer Best Practices*
 
-> **Date:** October 2026  
-> **Target Release:** FlyWithLua 2.8.20+ (Built against Dear ImGui 1.92.8 & ImgWindow v2.2.2)  
+> **Date:** December 2026  
+> **Target Release:** FlyWithLua 2.9.0+ (Built against Dear ImGui 1.92.8 & ImgWindow v2.7.0)  
 > **Audience:** End-Users, Aircraft Developers, and Lua Script Authors  
 
 ---
@@ -187,6 +187,9 @@ if other_script then
     -- Utility is present!
 end
 ```
+
+### DO: Use `run_script()` for Safe On-Demand Script Launching
+If you want to launch a standalone or disabled script interactively (or from the Developer Console's **Run File** picker), prefer `run_script("Scripts (disabled)/MyDemo.lua")` over raw `dofile()`. `run_script()` shares FlyWithLua's per-session loaded-script registry (covering both root `Scripts/` and 1-level addon subfolders), prevents accidental double-loading of macros/commands/callbacks, logs to `Log.txt`, and reports any registered macros or commands right in the Developer Console (see Reference Manual Section 2.2.55).
 
 ### DO: Use Clean Relative Paths Inside Your Addon
 With Option A active by default, you can simply write:

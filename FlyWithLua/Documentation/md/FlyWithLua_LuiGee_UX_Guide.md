@@ -181,7 +181,7 @@ imgui.MD.Text("Master Caution: <pill icon=avionics_beacon color=#e74c3c />")
 Badges render slightly more subtle categorized chips for metadata, build tags, and feature markers.
 
 ```lua
-imgui.MD.Text("FlyWithLua <badge blue>v2.8.20</badge> running on <badge purple>Metal / Vulkan</badge>")
+imgui.MD.Text("FlyWithLua <badge blue>v2.9.0</badge> running on <badge purple>Metal / Vulkan</badge>")
 imgui.MD.Text("Firmware: <badge icon=avionics_beacon>v2.3.0</badge>")
 ```
 
@@ -624,18 +624,18 @@ if changed then
 end
 ```
 
-#### `confirmed, chosen_path, still_open = imgui.OpenFileDialog(title, is_open, [starting_dir], [extensions])`
-A modal, in-cockpit file browser with breadcrumb navigation (`[ < Back ]`, `[ Up ]`), interactive live search filtering, and human-readable file sizes (`KB`, `MB`). Double-clicking a file confirms immediately.
+#### `confirmed, chosen_path, still_open = imgui.OpenFileDialog(title, is_open, [starting_dir], [extensions], [confirm_label])`
+A modal, in-cockpit file browser with breadcrumb navigation (`[ < Back ]`, `[ Up ]`), clickable **`Path:`** / **`/`** keyboard shortcut Go-to-Path navigation (accepting `~`, relative paths, and OS-native absolute paths including Windows drive paths like `G:\foo\bar\`), live search filtering, human-readable file sizes (`KB`, `MB`), and an optional custom confirm button label (`confirm_label`, default `"Open"` -- for example `"Run"`). Double-clicking a file confirms immediately.
 ```lua
-local confirmed, chosen_path, still_open = imgui.OpenFileDialog("Select Flight Plan", is_dialog_open, "Output/FMS plans/", ".fms;.flp")
+local confirmed, chosen_path, still_open = imgui.OpenFileDialog("Select Flight Plan", is_dialog_open, "Output/FMS plans/", ".fms;.flp", "Load")
 if confirmed then
     load_flight_plan(chosen_path)
 end
 is_dialog_open = still_open
 ```
 
-#### `confirmed, save_path, still_open = imgui.SaveFileDialog(title, is_open, [starting_dir], [default_filename], [extensions])`
-A modal in-cockpit file saver with filename text input and automatic extension enforcement (if the user omits `.md`, the extension is automatically appended).
+#### `confirmed, save_path, still_open = imgui.SaveFileDialog(title, is_open, [starting_dir], [default_filename], [extensions], [confirm_label])`
+A modal in-cockpit file saver with clickable **`Path:`** / **`/`** Go-to-Path jump, filename text input, automatic extension enforcement (if the user omits `.md`, the extension is automatically appended), overwrite confirmation, and an optional custom confirm button label (`confirm_label`, default `"Save"`).
 ```lua
 local confirmed, save_path, still_open = imgui.SaveFileDialog("Save Notes As", is_save_open, "FlyWithLua/Scripts/CockpitNotes/notes/", "cockpit_notes.md", ".md")
 if confirmed then
@@ -1185,7 +1185,7 @@ FlyWithLua provides comprehensive alias coverage matching both standard ImGui Pa
 
 ## 11. Complete Interactive Script Recipe
 
-Here is a minimal, complete `v2.8.25+` script using `create_luigee_window(...)` -- automatic Zoom, 5 Themes, Glass/Opacity, command + macro registration, and persistent prefs in ~40 lines of Lua:
+Here is a minimal, complete `v2.9.0+` script using `create_luigee_window(...)` -- automatic Zoom, 5 Themes, Glass/Opacity, command + macro registration, and persistent prefs in ~40 lines of Lua:
 
 ```lua
 if not SUPPORTS_FLOATING_WINDOWS or not create_luigee_window then return end
