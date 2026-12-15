@@ -1969,6 +1969,21 @@ protected:
                 }
                 ImGui::TimedTooltip::TextMD("Browse from the top-level `Resources/plugins/FlyWithLua/` directory.");
 
+                char sysPathBuf[1024] = {0};
+                XPLMGetSystemPath(sysPathBuf);
+                std::string sysPathStr(sysPathBuf);
+                while (sysPathStr.size() > 1 && (sysPathStr.back() == '/' || sysPathStr.back() == '\\')) {
+                    if (sysPathStr.size() == 3 && sysPathStr[1] == ':') break;
+                    sysPathStr.pop_back();
+                }
+                if (!sysPathStr.empty()) {
+                    const std::filesystem::path xpRootDir(sysPathStr);
+                    if (ImGui::ButtonLink("X-Plane Folder/ ...##RunFileXPRoot", ImVec2(210.0f, 0.0f))) {
+                        openBrowserIn(xpRootDir);
+                    }
+                    ImGui::TimedTooltip::TextMD("Browse from the top-level X-Plane root folder (e.g. to reach Aircraft or other folders).");
+                }
+
                 if (smallFont) ImGui::PopFont();
                 ImGui::EndPopup();
             }
