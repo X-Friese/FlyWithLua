@@ -291,9 +291,17 @@ flowchart TD
 
 ---
 
-## 6. Complete Demo Script
+## 6. Complete Demo Scripts
 
-A complete, working reference script is included in your FlyWithLua installation at:
-`Resources/plugins/FlyWithLua/Scripts (disabled)/imgui_named_fonts_demo.lua`
+Working font reference scripts are included in your FlyWithLua installation under `Resources/plugins/FlyWithLua/Scripts (disabled)/`:
 
-Run it straight from the Developer Console's **Run File** menu (or `run_script("Scripts (disabled)/imgui_named_fonts_demo.lua")`), or copy it into your `Scripts/` folder to explore all the features in real time!
+- `imgui_named_fonts_demo.lua` -- named fonts, dynamic sizing, and live `imgui.get_font_list()` enumeration
+- `LuiGee_Font_Demo.lua` -- LuiGee managed window showcasing typography, styles, and zoom scaling
+
+Copy and paste into the **Developer Console** `lua>` prompt to run immediately:
+
+```lua
+run_script("Scripts (disabled)/imgui_named_fonts_demo.lua")
+```
+
+Or launch any script interactively from the Developer Console's **Run File** menu (press **`/`** or click the **`Path:`** bar inside the file picker to type or jump directly to any folder path), or copy the script into your `Scripts/` folder to load it automatically on startup!
