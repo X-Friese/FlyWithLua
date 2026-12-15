@@ -2794,6 +2794,11 @@ protected:
             if (pasted.empty()) {
                 return;
             }
+            if (pasted.size() >= sizeof(mReplBuf)) {
+                devcon::AppendConsoleMessage(
+                    "Clipboard text exceeded the 64 KB console prompt buffer and was truncated (save larger scripts to a .lua file and use Run File).",
+                    devcon::ConsolePrintLevel::Warning, false);
+            }
             std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", pasted.c_str());
             if (pasted.find('\n') != std::string::npos) {
                 mMultilineRepl = true;
@@ -2895,7 +2900,12 @@ protected:
                     if (std::strchr(clip, '\n') != nullptr) {
                         std::string pasted(clip);
                         pasted.erase(std::remove(pasted.begin(), pasted.end(), '\r'), pasted.end());
-                        std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", pasted.c_str());
+                        if (pasted.size() >= sizeof(mReplBuf)) {
+                devcon::AppendConsoleMessage(
+                    "Clipboard text exceeded the 64 KB console prompt buffer and was truncated (save larger scripts to a .lua file and use Run File).",
+                    devcon::ConsolePrintLevel::Warning, false);
+            }
+            std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", pasted.c_str());
                         mMultilineRepl = true;
                         mAcLastText = mReplBuf;
                         mAcLastCursor = static_cast<int>(std::strlen(mReplBuf));
@@ -4166,7 +4176,7 @@ private:
     int mSelAnchor = -1;
 
     char mSearchBuf[128] = {};
-    char mReplBuf[4096] = {};
+    char mReplBuf[65536] = {};
     std::vector<std::string> mHistory;
     int mHistoryPos = -1;
 
