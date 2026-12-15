@@ -7859,7 +7859,7 @@ static std::string FormatLoadedScriptRegistrationHint(const LoadedScriptRecord& 
             out += EscapeStyledConsoleText(rec.macros[i]);
             out += "\"</color>";
         }
-        out += " (open via <pill color=#2563eb>Macros</pill> above)";
+        out += " (open via <badge color=#2563eb>Macros</badge> above)";
     }
     if (!rec.commands.empty())
     {
@@ -7910,7 +7910,7 @@ static bool RunScriptFileOnce(const std::string& resolvedPath,
             {
                 msg += " -- registered " + hint;
             }
-            msg += ". (Pass <color=#fbbf24>true</color> as 2nd arg or click <pill color=#475569>Reload Scripts</pill> to force a re-run.)";
+            msg += ". (Pass <color=#fbbf24>true</color> as 2nd arg or click <badge color=#475569>Reload Scripts</badge> to force a re-run.)";
             devcon::AppendConsoleMessage(msg, devcon::ConsolePrintLevel::ConsoleIO, /*styled=*/true);
         }
         return false;
