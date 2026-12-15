@@ -1,7 +1,9 @@
 #include <stdio.h>
+#include <algorithm>
 #include <deque>
 #include <cstring>
 #include <cstdlib>
+#include <new>
 #include <vector>
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -139,11 +141,30 @@ static int impl_##name(lua_State *L) { \
   const char * name = luaL_checklstring(L, arg++, &(i_##name##_size));
   
 #define LABEL_POINTER_ARG(name) \
-  size_t i_##name##_size; \
-  const char * content = luaL_checklstring(L, arg++, &(i_##name##_size)); \
-  size_t buf_size = luaL_checknumber(L, arg++); \
-  char * name = new char [buf_size]; \
-  std::strcpy(name, content);
+  size_t i_##name##_size = 0; \
+  const char * i_##name##_content = luaL_checklstring(L, arg++, &(i_##name##_size)); \
+  const lua_Number i_##name##_raw_buf = luaL_checknumber(L, arg++); \
+  const size_t i_##name##_max_buf = 16u * 1024u * 1024u; \
+  size_t buf_size = (i_##name##_raw_buf > 1.0) \
+      ? ((i_##name##_raw_buf >= static_cast<lua_Number>(i_##name##_max_buf)) \
+          ? i_##name##_max_buf \
+          : static_cast<size_t>(i_##name##_raw_buf)) \
+      : static_cast<size_t>(1); \
+  if (i_##name##_size >= buf_size) { \
+    const size_t i_##name##_grown = (i_##name##_size <= i_##name##_max_buf - 4096u) \
+        ? (i_##name##_size + 4096u) \
+        : i_##name##_max_buf; \
+    buf_size = std::max(buf_size, i_##name##_grown); \
+  } \
+  char * name = new (std::nothrow) char [buf_size]; \
+  if (name == NULL) { \
+    return luaL_error(L, "imgui text input buffer allocation failed (%zu bytes)", buf_size); \
+  } \
+  const size_t i_##name##_copy_len = std::min(i_##name##_size, buf_size - 1u); \
+  if (i_##name##_copy_len > 0u) { \
+    std::memcpy(name, i_##name##_content, i_##name##_copy_len); \
+  } \
+  name[i_##name##_copy_len] = '\0';
 
 #define END_LABEL_POINTER(name) \
   if (name != NULL) { \

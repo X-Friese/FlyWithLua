@@ -169,7 +169,7 @@ function fmt_on_build(fmt_wnd, x, y)
 	
 	imgui.SetCursorPosY(300)
 	
-	local changed, newVal = imgui.SliderFloat("", com1_channel_volume, 0, 5, "Com1 Channel Volume: %.2f")
+	local changed, newVal = imgui.SliderFloat("##com1_vol", com1_channel_volume, 0, 5, "Com1 Channel Volume: %.2f")
 
 	if changed then
 		com1_channel_volume = newVal
@@ -192,7 +192,7 @@ function fmt_on_build(fmt_wnd, x, y)
         imgui.SetCursorPosY(350)
         
         
-	local changed, newVal = imgui.SliderFloat("  ", interior_channel_volume, 0, 5, "Interior Channel Volume: %.2f")
+	local changed, newVal = imgui.SliderFloat("##interior_vol", interior_channel_volume, 0, 5, "Interior Channel Volume: %.2f")
 
 	if changed then
 		interior_channel_volume = newVal
@@ -213,7 +213,7 @@ function fmt_on_build(fmt_wnd, x, y)
         imgui.SetCursorPosY(400)                
         
 	
-	local changed, newVal = imgui.SliderFloat("   ", ui_channel_volume, 0, 5, "Ui Channel Volume: %.2f")
+	local changed, newVal = imgui.SliderFloat("##ui_vol", ui_channel_volume, 0, 5, "Ui Channel Volume: %.2f")
 
 	if changed then
 		ui_channel_volume = newVal
@@ -234,7 +234,7 @@ function fmt_on_build(fmt_wnd, x, y)
         imgui.SetCursorPosY(450)                
         
 	
-	local changed, newVal = imgui.SliderFloat("    ", master_channel_volume, 0, 5, "Master Channel Volume: %.2f")
+	local changed, newVal = imgui.SliderFloat("##master_vol", master_channel_volume, 0, 5, "Master Channel Volume: %.2f")
 
 	if changed then
 		master_channel_volume = newVal

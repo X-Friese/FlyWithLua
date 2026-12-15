@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstdint>
+#include <filesystem>
 #include <sys/stat.h>
 
 #include "XPLMUtilities.h"
@@ -296,9 +297,42 @@ static bool IsIntegerPrintfFormat(const char* fmt) {
 static void DefaultMarkdownLinkCallback(ImGui::MarkdownLinkCallbackData data) {
     if (!data.isImage && data.link && data.linkLength > 0) {
         std::string url(data.link, data.linkLength);
+        if (flwnd::TryOpenBuiltInGuideForLink(url)) {
+            return;
+        }
 #ifdef USE_LEGACY_LOCAL_DOCUMENT_RESOLVER
         OpenURLOrDocument(url);
 #else
+        const bool isWebOrScheme =
+            (url.rfind("http://", 0) == 0 ||
+             url.rfind("https://", 0) == 0 ||
+             url.rfind("mailto:", 0) == 0 ||
+             url[0] == '#');
+        if (!isWebOrScheme) {
+            std::string rel = url;
+            if (rel.rfind("local:", 0) == 0) {
+                rel = rel.substr(6);
+            } else if (rel.rfind("file://", 0) == 0) {
+                rel = rel.substr(7);
+            }
+            const bool isAbsWin = (rel.size() >= 3 &&
+                std::isalpha(static_cast<unsigned char>(rel[0])) != 0 &&
+                rel[1] == ':' && (rel[2] == '/' || rel[2] == '\\'));
+            const bool isAbsUnix = (!rel.empty() && (rel[0] == '/' || rel[0] == '\\'));
+            if (!rel.empty() && !isAbsWin && !isAbsUnix) {
+                const ImGui::MarkdownConfig* activeCfg = ImGui::GetActiveMarkdownConfig()
+                    ? ImGui::GetActiveMarkdownConfig()
+                    : ImGui::GetDefaultMarkdownConfig();
+                if (activeCfg && activeCfg->baseDir && activeCfg->baseDir[0] != '\0') {
+                    std::error_code ec;
+                    std::filesystem::path candidate = std::filesystem::path(activeCfg->baseDir) / std::filesystem::path(rel);
+                    std::filesystem::path normalized = std::filesystem::weakly_canonical(candidate, ec);
+                    if (!ec && std::filesystem::exists(normalized, ec)) {
+                        url = normalized.string();
+                    }
+                }
+            }
+        }
         ImGui::OpenURL(url.c_str());
 #endif
     }
@@ -391,18 +425,6 @@ static ImGui::TimedTooltip::TooltipConfig& GetFWLTooltipConfig() {
 }
 
 void UpdateImGeeMarkdownFonts() {
-    ImFont* h1 = flywithlua::GetFontByName("Roboto-Medium-20");
-    if (!h1) h1 = flywithlua::GetFontByName("Roboto-Medium");
-    if (!h1) h1 = flywithlua::GetDefaultFont();
-
-    ImFont* h2 = flywithlua::GetFontByName("Roboto-Medium-16");
-    if (!h2) h2 = flywithlua::GetFontByName("Roboto-Medium");
-    if (!h2) h2 = flywithlua::GetDefaultFont();
-
-    ImFont* h3 = flywithlua::GetFontByName("Roboto-Regular-16");
-    if (!h3) h3 = flywithlua::GetFontByName("Roboto-Regular");
-    if (!h3) h3 = flywithlua::GetDefaultFont();
-
     ImFont* regular = flywithlua::GetFontByName("Roboto-Regular-16");
     if (!regular) regular = flywithlua::GetFontByName("Roboto-Regular");
     if (!regular) regular = flywithlua::GetDefaultFont();
@@ -418,6 +440,10 @@ void UpdateImGeeMarkdownFonts() {
     if (!bold) bold = flywithlua::GetFontByName("Roboto-Medium");
     if (!bold) bold = flywithlua::GetDefaultFont();
 
+    ImFont* bold_large = flywithlua::GetFontByName("Roboto-Bold-20");
+    if (!bold_large) bold_large = flywithlua::GetFontByName("Roboto-Medium-20");
+    if (!bold_large) bold_large = bold;
+
     ImFont* bold_italic = flywithlua::GetFontByName("Roboto-BoldItalic-16");
     if (!bold_italic) bold_italic = flywithlua::GetFontByName("Roboto-BoldItalic");
     if (!bold_italic) bold_italic = bold;
@@ -428,12 +454,8 @@ void UpdateImGeeMarkdownFonts() {
     if (!italic) italic = flywithlua::GetFontByName("Roboto-Light");
     if (!italic) italic = flywithlua::GetDefaultFont();
 
-    ImFont* h1_italic = flywithlua::GetFontByName("Roboto-Italic-20");
-    if (!h1_italic) h1_italic = flywithlua::GetFontByName("Roboto-Italic");
-    if (!h1_italic) h1_italic = italic;
-
-    ImFont* h2_italic = flywithlua::GetFontByName("Roboto-Italic-16");
-    if (!h2_italic) h2_italic = italic;
+    ImFont* h1_italic = bold_italic;
+    ImFont* h2_italic = bold_italic;
 
     ImFont* mono = flywithlua::GetFontByName("RobotoMono-Regular-16");
     if (!mono) mono = flywithlua::GetFontByName("RobotoMono-Regular");
@@ -447,9 +469,9 @@ void UpdateImGeeMarkdownFonts() {
     if (!mono_medium) mono_medium = flywithlua::GetFontByName("RobotoMono-Bold");
     if (!mono_medium) mono_medium = mono;
 
-    s_FWLMarkdownConfig.h1Font            = h1;
-    s_FWLMarkdownConfig.h2Font            = h2;
-    s_FWLMarkdownConfig.h3Font            = h3;
+    s_FWLMarkdownConfig.h1Font            = nullptr;
+    s_FWLMarkdownConfig.h2Font            = nullptr;
+    s_FWLMarkdownConfig.h3Font            = nullptr;
     s_FWLMarkdownConfig.h1ItalicFont      = h1_italic;
     s_FWLMarkdownConfig.h2ItalicFont      = h2_italic;
     s_FWLMarkdownConfig.h3ItalicFont      = h2_italic;
@@ -461,10 +483,12 @@ void UpdateImGeeMarkdownFonts() {
     s_FWLMarkdownConfig.regularFont       = regular;
     s_FWLMarkdownConfig.captionFont       = small_font;
 
-    s_FWLMarkdownConfig.headingFormats[0] = { h1, true };
-    s_FWLMarkdownConfig.headingFormats[1] = { h2, true };
-    s_FWLMarkdownConfig.headingFormats[2] = { h3, false };
-    s_FWLMarkdownConfig.headingFormats[3] = { bold, false };
+    // ImGee v1.6.1 proportional bold heading hierarchy (~20.5 / 18.4 / 16.6 / 16px on 16px body):
+    s_FWLMarkdownConfig.ApplyProportionalHeadings(bold, 1.28f, 1.15f, 1.04f, 1.00f);
+    s_FWLMarkdownConfig.headingFormats[0].separator = true;
+    s_FWLMarkdownConfig.headingFormats[1].separator = true;
+    s_FWLMarkdownConfig.headingFormats[2].separator = false;
+    s_FWLMarkdownConfig.headingFormats[3].separator = false;
 
     s_FWLMarkdownConfig.linkCallback    = DefaultMarkdownLinkCallback;
     s_FWLMarkdownConfig.tooltipCallback = FWLMarkdownTooltipCallback;
@@ -473,17 +497,17 @@ void UpdateImGeeMarkdownFonts() {
 
     // Synchronize semantic Font Role registry with active FlyWithLua font atlas
     ImGui::SetFontRole(ImGui::ImFontRole::Regular, regular);
-    ImGui::SetFontRole(ImGui::ImFontRole::Title, h2);
+    ImGui::SetFontRole(ImGui::ImFontRole::Title, bold_large);
     ImGui::SetFontRole(ImGui::ImFontRole::Small, small_font);
     ImGui::SetFontRole(ImGui::ImFontRole::Bold, bold);
-    ImGui::SetFontRole(ImGui::ImFontRole::BoldLarge, h1);
+    ImGui::SetFontRole(ImGui::ImFontRole::BoldLarge, bold_large);
     ImGui::SetFontRole(ImGui::ImFontRole::Monospace, mono);
     ImGui::SetFontRole(ImGui::ImFontRole::Italic, italic);
     ImGui::SetFontRole(ImGui::ImFontRole::MonospaceMedium, mono_medium);
     ImGui::SetFontRole(ImGui::ImFontRole::BoldItalic, bold_italic);
-    ImGui::SetFontRole(ImGui::ImFontRole::Heading1, h1);
-    ImGui::SetFontRole(ImGui::ImFontRole::Heading2, h2);
-    ImGui::SetFontRole(ImGui::ImFontRole::Heading3, h3);
+    ImGui::SetFontRole(ImGui::ImFontRole::Heading1, bold_large);
+    ImGui::SetFontRole(ImGui::ImFontRole::Heading2, bold);
+    ImGui::SetFontRole(ImGui::ImFontRole::Heading3, bold);
     ImGui::SetFontRole(ImGui::ImFontRole::Tiny, small_font);
 
     auto& tt_cfg = GetFWLTooltipConfig();
@@ -2443,6 +2467,77 @@ static int LuaButtonIcon(lua_State* L) {
     return 1;
 }
 
+static const char* LookupFontAwesomeGlyph(const char* rawName) {
+    if (!rawName || rawName[0] == '\0') return nullptr;
+    struct FAEntry { const char* name; const char* utf8; };
+    static const FAEntry kEntries[] = {
+#include "FWLFontAwesomeTable.inl"
+    };
+    static const std::unordered_map<std::string, const char*> kMap = []() {
+        std::unordered_map<std::string, const char*> m;
+        m.reserve(sizeof(kEntries) / sizeof(kEntries[0]) * 2);
+        for (const auto& e : kEntries) {
+            m.emplace(e.name, e.utf8);
+        }
+        return m;
+    }();
+
+    std::string norm;
+    norm.reserve(std::strlen(rawName));
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(rawName); *p != '\0'; ++p) {
+        if (*p == '-' || *p == ' ') norm.push_back('_');
+        else norm.push_back(static_cast<char>(std::toupper(*p)));
+    }
+    if (norm.rfind("ICON_FA_", 0) == 0) norm.erase(0, 8);
+    else if (norm.rfind("FA_", 0) == 0) norm.erase(0, 3);
+
+    auto it = kMap.find(norm);
+    return (it != kMap.end()) ? it->second : nullptr;
+}
+
+static int LuaFAIcon(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    const char* glyph = LookupFontAwesomeGlyph(name);
+    lua_pushstring(L, glyph ? glyph : "");
+    return 1;
+}
+
+static int LuaFATableIndex(lua_State* L) {
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        const char* glyph = LookupFontAwesomeGlyph(lua_tostring(L, 2));
+        if (glyph) {
+            lua_pushstring(L, glyph);
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static void RegisterFontAwesomeLuaTable(lua_State* L) {
+    // Expects the `imgui` table at top of stack (-1).
+    struct FAEntry { const char* name; const char* utf8; };
+    static const FAEntry kEntries[] = {
+#include "FWLFontAwesomeTable.inl"
+    };
+    const int count = static_cast<int>(sizeof(kEntries) / sizeof(kEntries[0]));
+    lua_createtable(L, 0, count);
+    for (const auto& e : kEntries) {
+        lua_pushstring(L, e.utf8);
+        lua_setfield(L, -2, e.name);
+    }
+    // Metatable for case-insensitive / hyphen-tolerant / ICON_FA_* lookup
+    lua_createtable(L, 0, 1);
+    lua_pushcfunction(L, LuaFATableIndex);
+    lua_setfield(L, -2, "__index");
+    lua_setmetatable(L, -2);
+
+    // Expose as imgui.FA and alias imgui.ICON_FA
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -3, "ICON_FA");
+    lua_setfield(L, -2, "FA");
+}
+
 static int LuaAttachItemCursor(lua_State* L) {
     ImGuiMouseCursor cursor = (lua_gettop(L) >= 1 && lua_isnumber(L, 1))
                                   ? static_cast<ImGuiMouseCursor>(lua_tointeger(L, 1))
@@ -2559,9 +2654,10 @@ static int LuaOpenFileDialog(lua_State* L) {
     bool is_open = lua_toboolean(L, 2);
     const char* starting_dir = (lua_gettop(L) >= 3 && lua_isstring(L, 3)) ? lua_tostring(L, 3) : ".";
     const char* extensions = (lua_gettop(L) >= 4 && lua_isstring(L, 4)) ? lua_tostring(L, 4) : nullptr;
+    const char* confirm_label = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : "Open";
 
     std::string chosen_path;
-    bool confirmed = ImGui::OpenFileDialog(title, &is_open, &chosen_path, starting_dir, extensions);
+    bool confirmed = ImGui::OpenFileDialog(title, &is_open, &chosen_path, starting_dir, extensions, confirm_label);
 
     lua_pushboolean(L, confirmed);
     if (confirmed) {
@@ -2585,9 +2681,10 @@ static int LuaSaveFileDialog(lua_State* L) {
     const char* starting_dir = (lua_gettop(L) >= 3 && lua_isstring(L, 3)) ? lua_tostring(L, 3) : ".";
     const char* default_filename = (lua_gettop(L) >= 4 && lua_isstring(L, 4)) ? lua_tostring(L, 4) : "";
     const char* extensions = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : nullptr;
+    const char* confirm_label = (lua_gettop(L) >= 6 && lua_isstring(L, 6)) ? lua_tostring(L, 6) : "Save";
 
     std::string save_path;
-    bool confirmed = ImGui::SaveFileDialog(title, &is_open, &save_path, starting_dir, default_filename, extensions);
+    bool confirmed = ImGui::SaveFileDialog(title, &is_open, &save_path, starting_dir, default_filename, extensions, confirm_label);
 
     lua_pushboolean(L, confirmed);
     if (confirmed) {
@@ -4536,15 +4633,24 @@ static int LuaGetImGeeDemoZoom(lua_State* L) {
 #endif // IMGEE_DEMO_H
 
 // --- Live Hardware Modifier Key Query (ImgWindow::GetModifierKeys / XP 12.4.4+) ---
-// Returns: flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+// imgui.GetModifierKeys([fall_back]) -> flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+// Default fall_back = true (native XPLM 440 on XP 12.4.4+, OS live fallback on older X-Plane).
+// Pass false for strict XPLM 440-only behavior (returns nil on older X-Plane builds).
 static int LuaGetModifierKeys(lua_State* L) {
+    const bool allowFallback = lua_isnoneornil(L, 1) ? true : (lua_toboolean(L, 1) != 0);
+    if (!allowFallback && !dyna::Has_XPLMGetModifierKeys()) {
+        lua_pushnil(L);
+        return 1;
+    }
     bool isLive = false;
-    XPLMKeyFlags flags = ImgWindow::GetModifierKeys(&isLive);
+    const XPLMKeyFlags flags = allowFallback
+        ? ImgWindow::GetModifierKeys(&isLive)
+        : (isLive = true, dyna::XPLMGetModifierKeys());
     lua_pushinteger(L, static_cast<lua_Integer>(flags));
     lua_pushboolean(L, (flags & xplm_ShiftFlag) != 0);
     lua_pushboolean(L, (flags & xplm_ControlFlag) != 0);
     lua_pushboolean(L, (flags & xplm_OptionAltFlag) != 0);
-    lua_pushboolean(L, isLive);
+    lua_pushboolean(L, isLive ? 1 : 0);
     return 5;
 }
 
@@ -5094,6 +5200,10 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaIconButton);                lua_setfield(L, -2, "icon_button");
     lua_pushcfunction(L, LuaButtonIcon);                lua_setfield(L, -2, "ButtonIcon");
     lua_pushcfunction(L, LuaButtonIcon);                lua_setfield(L, -2, "button_icon");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "fa");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "FAIcon");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "fa_icon");
+    RegisterFontAwesomeLuaTable(L);
 
     lua_pushcfunction(L, LuaButtonLink);                lua_setfield(L, -2, "ButtonLink");
     lua_pushcfunction(L, LuaButtonLink);                lua_setfield(L, -2, "button_link");

@@ -1,36 +1,47 @@
 button_debug_string = "No button pressed!"
 button_sniffer_active = false
 
+function button_sniffer_start()
+    button_sniffer_active = true
+    if open_console_window then open_console_window() end
+    if console_print then
+        console_print("Joystick button sniffer ACTIVE -- press any joystick or switch button to see its number here (toggle the macro off to stop).")
+    else
+        print("Joystick button sniffer ACTIVE -- press any joystick or switch button.")
+    end
+end
+
+function button_sniffer_stop()
+    if button_sniffer_active then
+        button_sniffer_active = false
+        if console_print then
+            console_print("Joystick button sniffer stopped.")
+        end
+    end
+end
+
 function button_sniffer_event_handler()
     if button_sniffer_active then
-        print_message = false
         for i = 0, 3199, 1 do
             if not last_button(i) and button(i) then
-                print_message = true
                 button_debug_string = "Button no. " .. i .. " was pressed."
+                if console_print then
+                    console_print("Joystick <pill color=#0284c7>BTN " .. i .. "</pill> <color=#fbbf24>pressed</color>", { styled = true })
+                else
+                    print(button_debug_string)
+                end
             end
             if last_button(i) and not button(i) then
-                print_message = true
                 button_debug_string = "Button no. " .. i .. " was released."
+                if console_print then
+                    console_print("Joystick <pill color=#0284c7>BTN " .. i .. "</pill> <color=#f87171>released</color>", { styled = true })
+                else
+                    print(button_debug_string)
+                end
             end
         end
-        if print_message then print(button_debug_string) end
-	end
+    end
 end
 
 do_every_frame("button_sniffer_event_handler()")
-
-function print_button_sniffer_result()
-    if button_sniffer_active then
-        glColor4f(0, 0, 0, 255)
-        draw_string_Helvetica_18(50-1, SCREEN_HIGHT-100-1, button_debug_string)
-        draw_string_Helvetica_18(50+1, SCREEN_HIGHT-100+1, button_debug_string)
-        draw_string_Helvetica_18(50+1, SCREEN_HIGHT-100-1, button_debug_string)
-        draw_string_Helvetica_18(50-1, SCREEN_HIGHT-100+1, button_debug_string)
-        glColor4f(255, 255, 255, 255)
-        draw_string_Helvetica_18(50, SCREEN_HIGHT-100, button_debug_string)
-	end
-end
-
-do_every_draw("print_button_sniffer_result()")
-add_macro("Show joystick button numbers", "button_sniffer_active = true", "button_sniffer_active = false", "deactivate")
+add_macro("Show joystick button numbers", "button_sniffer_start()", "button_sniffer_stop()", "deactivate")

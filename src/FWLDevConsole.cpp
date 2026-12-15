@@ -1,5 +1,6 @@
 #include "FWLDevConsole.h"
 
+#include "FloatingWindows/FWLIntegration.h"
 #include "FWLMacroBrowser.h"
 #include "FlyWithLua.h"
 #include "FlyWithLuaImGui.h"
@@ -7,6 +8,7 @@
 #include "FWLWindowChrome.h"
 #include "ImgWindow.h"
 #include "contrib/imgee.h"
+#include "contrib/DynaXPLM/dyna_XPLMDataAccess.h"
 #include "imgui_internal.h"
 
 #include <XPLMDataAccess.h>
@@ -29,6 +31,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace flywithlua {
@@ -46,6 +49,538 @@ constexpr size_t kMaxLogEntries = 2500;
 constexpr size_t kMaxReplHistory = 100;
 constexpr double kQuarantineScanIntervalSec = 1.5;
 constexpr const char* kReplHistoryFilePath = "./Resources/plugins/FlyWithLua/dev_console_history.txt";
+constexpr size_t kMaxAcCandidates = 40;
+
+enum class AcKind {
+    None = 0,
+    ColonCmd,
+    DataRef,
+    LuaMember,
+    LuaGlobal
+};
+
+struct AcCandidate {
+    std::string text;
+    std::string badge;
+    int         rank = 0;       // 0 = exact-case prefix, 1 = ci prefix, 2 = ci substring
+    int         matchStart = 0; // byte offset in text where query matched
+    int         matchLen = 0;   // byte length of matched segment
+    bool        isTable = false;
+    bool        isWritable = false;
+};
+
+struct AcQueryContext {
+    AcKind                   kind = AcKind::None;
+    int                      tokenStart = 0;
+    int                      tokenEnd = 0;
+    std::string              query;
+    std::vector<std::string> tableChain;
+    bool                     isMethodCall = false;
+};
+
+struct CachedDataRefEntry {
+    std::string name;
+    std::string lowerName;
+    std::string badge;
+    bool        writable = false;
+};
+
+std::vector<CachedDataRefEntry> gDataRefAcCache;
+bool gDataRefAcCacheLoaded = false;
+
+void InvalidateDataRefAcCache() {
+    gDataRefAcCache.clear();
+    gDataRefAcCacheLoaded = false;
+}
+
+std::string ToLowerAscii(const std::string& s) {
+    std::string out = s;
+    for (char& c : out) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
+
+bool IsLuaIdentChar(char c) {
+    const unsigned char uc = static_cast<unsigned char>(c);
+    return (std::isalnum(uc) != 0) || (c == '_');
+}
+
+bool IsDataRefPathChar(char c) {
+    const unsigned char uc = static_cast<unsigned char>(c);
+    return (std::isalnum(uc) != 0) || c == '_' || c == '/' || c == '-' || c == '.';
+}
+
+std::string FormatDataRefTypeBadge(XPLMDataTypeID t, bool writable) {
+    std::string b;
+    if ((t & xplmType_Data) != 0) b = "str";
+    else if ((t & xplmType_FloatArray) != 0) b = "f[]";
+    else if ((t & xplmType_IntArray) != 0) b = "i[]";
+    else if ((t & xplmType_Double) != 0) b = "dbl";
+    else if ((t & xplmType_Float) != 0) b = "flt";
+    else if ((t & xplmType_Int) != 0) b = "int";
+    else b = "dr";
+    if (writable) {
+        b += " W";
+    }
+    return b;
+}
+
+void EnsureDataRefAcCacheLoaded() {
+    if (gDataRefAcCacheLoaded) {
+        return;
+    }
+    gDataRefAcCacheLoaded = true;
+    if (!dyna::Has400() || !dyna::Has_XPLMCountDataRefs() || !dyna::Has_XPLMGetDataRefsByIndex() || !dyna::Has_XPLMGetDataRefInfo()) {
+        return;
+    }
+    const int total = dyna::XPLMCountDataRefs();
+    if (total <= 0) {
+        return;
+    }
+    gDataRefAcCache.reserve(static_cast<size_t>(total));
+    constexpr int kChunk = 512;
+    std::vector<XPLMDataRef> refs(static_cast<size_t>(kChunk));
+    for (int offset = 0; offset < total; offset += kChunk) {
+        const int want = std::min(kChunk, total - offset);
+        dyna::XPLMGetDataRefsByIndex(offset, want, refs.data());
+        for (int i = 0; i < want; ++i) {
+            if (refs[static_cast<size_t>(i)] == nullptr) continue;
+            dyna::XPLMDataRefInfo_t info{};
+            if (!dyna::GetDataRefInfoSafe(refs[static_cast<size_t>(i)], &info)) continue;
+            if (info.name == nullptr || info.name[0] == '\0') continue;
+            CachedDataRefEntry e;
+            e.name = info.name;
+            e.lowerName = ToLowerAscii(e.name);
+            e.writable = (info.writable != 0);
+            e.badge = FormatDataRefTypeBadge(info.type, e.writable);
+            gDataRefAcCache.push_back(std::move(e));
+        }
+    }
+}
+
+AcQueryContext ParseAutocompleteContext(const char* buf, int cursorPos, bool forced) {
+    AcQueryContext ctx;
+    if (buf == nullptr) {
+        return ctx;
+    }
+    const int bufLen = static_cast<int>(std::strlen(buf));
+    if (cursorPos < 0) cursorPos = 0;
+    if (cursorPos > bufLen) cursorPos = bufLen;
+
+    // Find start of current line
+    int lineStart = cursorPos;
+    while (lineStart > 0 && buf[lineStart - 1] != '\n') {
+        --lineStart;
+    }
+
+    // 1. Check if cursor is inside an open string literal on the current line
+    char openQuote = '\0';
+    int quotePos = -1;
+    for (int i = lineStart; i < cursorPos; ++i) {
+        const char ch = buf[i];
+        if (openQuote != '\0') {
+            if (ch == '\\' && i + 1 < cursorPos) {
+                ++i; // skip escaped char
+                continue;
+            }
+            if (ch == openQuote) {
+                openQuote = '\0';
+                quotePos = -1;
+            }
+        } else if (ch == '"' || ch == '\'') {
+            openQuote = ch;
+            quotePos = i;
+        }
+    }
+    if (openQuote != '\0' && quotePos >= lineStart) {
+        const int start = quotePos + 1;
+        const std::string inner(buf + start, static_cast<size_t>(cursorPos - start));
+        const bool hasSlash = (inner.find('/') != std::string::npos);
+        const bool looksLikeDr = hasSlash || (forced && inner.size() >= 2 &&
+            std::all_of(inner.begin(), inner.end(), [](char c) { return IsDataRefPathChar(c); }));
+        if (looksLikeDr && (forced || inner.size() >= 3)) {
+            ctx.kind = AcKind::DataRef;
+            ctx.tokenStart = start;
+            ctx.tokenEnd = cursorPos;
+            ctx.query = inner;
+        }
+        return ctx;
+    }
+
+    // 2. Console :command on first line
+    if (lineStart == 0) {
+        int ws = 0;
+        while (ws < cursorPos && (buf[ws] == ' ' || buf[ws] == '\t')) ++ws;
+        if (ws < cursorPos && buf[ws] == ':') {
+            bool hasSpaceAfter = false;
+            for (int i = ws + 1; i < cursorPos; ++i) {
+                if (buf[i] == ' ' || buf[i] == '\t') {
+                    hasSpaceAfter = true;
+                    break;
+                }
+            }
+            if (!hasSpaceAfter) {
+                ctx.kind = AcKind::ColonCmd;
+                ctx.tokenStart = ws;
+                ctx.tokenEnd = cursorPos;
+                ctx.query.assign(buf + ws, static_cast<size_t>(cursorPos - ws));
+                return ctx;
+            }
+        }
+
+        // 3. Bare DataRef inspection path on first line (e.g. sim/flightmodel/pos)
+        if (ws < cursorPos && buf[ws] != '=') {
+            bool allPathChars = true;
+            bool hasSlash = false;
+            for (int i = ws; i < cursorPos; ++i) {
+                if (!IsDataRefPathChar(buf[i])) {
+                    allPathChars = false;
+                    break;
+                }
+                if (buf[i] == '/') hasSlash = true;
+            }
+            if (allPathChars && hasSlash && (forced || (cursorPos - ws) >= 3)) {
+                ctx.kind = AcKind::DataRef;
+                ctx.tokenStart = ws;
+                ctx.tokenEnd = cursorPos;
+                ctx.query.assign(buf + ws, static_cast<size_t>(cursorPos - ws));
+                return ctx;
+            }
+        }
+    }
+
+    // 4. Lua identifier or nested table chain (a.b.c or a:b)
+    int identStart = cursorPos;
+    while (identStart > lineStart && IsLuaIdentChar(buf[identStart - 1])) {
+        --identStart;
+    }
+    const std::string ident(buf + identStart, static_cast<size_t>(cursorPos - identStart));
+
+    if (identStart > lineStart && (buf[identStart - 1] == '.' || buf[identStart - 1] == ':')) {
+        const bool isMethodSep = (buf[identStart - 1] == ':');
+        // Walk backward to gather dot-separated table chain before the separator
+        std::vector<std::string> revChain;
+        int pos = identStart - 1;
+        while (pos > lineStart && (buf[pos] == '.' || buf[pos] == ':')) {
+            const int segEnd = pos;
+            int segStart = segEnd;
+            while (segStart > lineStart && IsLuaIdentChar(buf[segStart - 1])) {
+                --segStart;
+            }
+            if (segStart == segEnd) {
+                revChain.clear();
+                break;
+            }
+            revChain.emplace_back(buf + segStart, static_cast<size_t>(segEnd - segStart));
+            pos = segStart - 1;
+            if (pos >= lineStart && buf[pos] != '.') {
+                break;
+            }
+        }
+        if (!revChain.empty()) {
+            std::reverse(revChain.begin(), revChain.end());
+            ctx.kind = AcKind::LuaMember;
+            ctx.tokenStart = identStart;
+            ctx.tokenEnd = cursorPos;
+            ctx.query = ident;
+            ctx.tableChain = std::move(revChain);
+            ctx.isMethodCall = isMethodSep;
+            return ctx;
+        }
+    }
+
+    // Global Lua identifier: auto-open at 2+ chars (and non-digit start), or 1+ char when forced via Tab
+    if (!ident.empty() && !std::isdigit(static_cast<unsigned char>(ident[0]))) {
+        if (forced || ident.size() >= 2) {
+            ctx.kind = AcKind::LuaGlobal;
+            ctx.tokenStart = identStart;
+            ctx.tokenEnd = cursorPos;
+            ctx.query = ident;
+        }
+    }
+    return ctx;
+}
+
+bool TryScoreCandidate(
+    const std::string& text,
+    const std::string& lowerText,
+    const std::string& query,
+    const std::string& lowerQuery,
+    bool allowSubstring,
+    int& outRank,
+    int& outMatchStart,
+    int& outMatchLen) {
+    if (query.empty()) {
+        outRank = 0;
+        outMatchStart = 0;
+        outMatchLen = 0;
+        return true;
+    }
+    if (text.size() >= query.size() && text.compare(0, query.size(), query) == 0) {
+        outRank = 0;
+        outMatchStart = 0;
+        outMatchLen = static_cast<int>(query.size());
+        return true;
+    }
+    if (lowerText.size() >= lowerQuery.size() && lowerText.compare(0, lowerQuery.size(), lowerQuery) == 0) {
+        outRank = 1;
+        outMatchStart = 0;
+        outMatchLen = static_cast<int>(lowerQuery.size());
+        return true;
+    }
+    if (allowSubstring && lowerQuery.size() >= 3) {
+        const size_t pos = lowerText.find(lowerQuery);
+        if (pos != std::string::npos) {
+            outRank = 2;
+            outMatchStart = static_cast<int>(pos);
+            outMatchLen = static_cast<int>(lowerQuery.size());
+            return true;
+        }
+    }
+    return false;
+}
+
+const char* LuaTypeBadge(int luaType) {
+    switch (luaType) {
+        case LUA_TFUNCTION: return "fn";
+        case LUA_TTABLE:    return "tbl";
+        case LUA_TNUMBER:   return "num";
+        case LUA_TSTRING:   return "str";
+        case LUA_TBOOLEAN:  return "bool";
+        case LUA_TUSERDATA:
+        case LUA_TLIGHTUSERDATA: return "ud";
+        default:            return "val";
+    }
+}
+
+// Safely check if a Lua value at `idx` is callable (function, or has a metatable `__call` entry)
+// without executing any Lua code. Leaves the Lua stack unchanged.
+bool IsLuaValueCallable(lua_State* L, int idx) {
+    if (lua_type(L, idx) == LUA_TFUNCTION) {
+        return true;
+    }
+    if (!lua_getmetatable(L, idx)) {
+        return false;
+    }
+    lua_pushliteral(L, "__call");
+    lua_rawget(L, -2);
+    const bool callable = !lua_isnil(L, -1);
+    lua_pop(L, 2); // pop __call value + metatable
+    return callable;
+}
+
+// Safely resolve a string field `key` on the Lua object at `objIdx`, following raw table keys
+// and table-only metatable `__index` chains (up to 4 hops, cycle-safe, never invoking `__index`
+// functions). On success, pushes the resolved value onto the stack and returns true.
+bool SafeResolveLuaField(lua_State* L, int objIdx, const std::string& key) {
+    constexpr int kMaxMetaDepth = 4;
+    lua_pushvalue(L, objIdx);
+    std::vector<const void*> visited;
+    visited.reserve(kMaxMetaDepth + 1);
+
+    for (int depth = 0; depth <= kMaxMetaDepth; ++depth) {
+        if (lua_istable(L, -1)) {
+            const void* ptr = lua_topointer(L, -1);
+            if (std::find(visited.begin(), visited.end(), ptr) != visited.end()) {
+                lua_pop(L, 1);
+                return false;
+            }
+            visited.push_back(ptr);
+
+            lua_pushlstring(L, key.c_str(), key.size());
+            lua_rawget(L, -2);
+            if (!lua_isnil(L, -1)) {
+                lua_remove(L, -2); // drop table, keep resolved value
+                return true;
+            }
+            lua_pop(L, 1); // pop nil
+        }
+
+        if (!lua_getmetatable(L, -1)) {
+            lua_pop(L, 1);
+            return false;
+        }
+        lua_pushliteral(L, "__index");
+        lua_rawget(L, -2);
+        lua_remove(L, -2); // pop metatable
+        lua_remove(L, -2); // pop previous object
+
+        if (!lua_istable(L, -1)) {
+            lua_pop(L, 1);
+            return false;
+        }
+    }
+    lua_pop(L, 1);
+    return false;
+}
+
+void CollectLuaTableMembers(
+    lua_State* L,
+    int tableIdx,
+    const AcQueryContext& ctx,
+    const std::string& lowerQuery,
+    bool showLeadingUnderscore,
+    std::unordered_set<std::string>& seenKeys,
+    std::vector<AcCandidate>& out) {
+    if (tableIdx < 0) {
+        tableIdx = lua_gettop(L) + 1 + tableIdx;
+    }
+    lua_pushnil(L);
+    while (lua_next(L, tableIdx) != 0) {
+        if (lua_type(L, -2) == LUA_TSTRING) {
+            size_t keyLen = 0;
+            const char* keyStr = lua_tolstring(L, -2, &keyLen);
+            if (keyStr != nullptr && keyLen > 0) {
+                if (showLeadingUnderscore || keyStr[0] != '_') {
+                    const std::string key(keyStr, keyLen);
+                    if (seenKeys.insert(key).second) {
+                        if (!ctx.isMethodCall || IsLuaValueCallable(L, -1)) {
+                            const std::string lowerKey = ToLowerAscii(key);
+                            int rank = 0, mStart = 0, mLen = 0;
+                            if (TryScoreCandidate(key, lowerKey, ctx.query, lowerQuery, true, rank, mStart, mLen)) {
+                                const int valType = lua_type(L, -1);
+                                out.push_back(AcCandidate{
+                                    key,
+                                    LuaTypeBadge(valType),
+                                    rank,
+                                    mStart,
+                                    mLen,
+                                    (valType == LUA_TTABLE),
+                                    false
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        lua_pop(L, 1); // pop value, keep key
+    }
+}
+
+void CollectAutocompleteCandidates(
+    const AcQueryContext& ctx,
+    bool forced,
+    std::vector<AcCandidate>& out) {
+    out.clear();
+    if (ctx.kind == AcKind::None) {
+        return;
+    }
+    const std::string lowerQuery = ToLowerAscii(ctx.query);
+
+    if (ctx.kind == AcKind::ColonCmd) {
+        static const char* kColonCmds[] = {
+            ":help", ":manual", ":reload", ":qt", ":quarantine", ":clear", ":cls"
+        };
+        for (const char* cmd : kColonCmds) {
+            const std::string text(cmd);
+            int rank = 0, mStart = 0, mLen = 0;
+            if (TryScoreCandidate(text, ToLowerAscii(text), ctx.query, lowerQuery, false, rank, mStart, mLen)) {
+                out.push_back(AcCandidate{text, "cmd", rank, mStart, mLen, false, false});
+            }
+        }
+    } else if (ctx.kind == AcKind::DataRef) {
+        EnsureDataRefAcCacheLoaded();
+        for (const auto& dr : gDataRefAcCache) {
+            int rank = 0, mStart = 0, mLen = 0;
+            if (TryScoreCandidate(dr.name, dr.lowerName, ctx.query, lowerQuery, true, rank, mStart, mLen)) {
+                out.push_back(AcCandidate{dr.name, dr.badge, rank, mStart, mLen, false, dr.writable});
+            }
+        }
+    } else if (ctx.kind == AcKind::LuaMember || ctx.kind == AcKind::LuaGlobal) {
+        lua_State* L = flywithlua::FWLLua;
+        if (L != nullptr && flywithlua::LuaIsRunning) {
+            const int savedTop = lua_gettop(L);
+            lua_pushvalue(L, LUA_GLOBALSINDEX);
+            bool validObj = lua_istable(L, -1);
+
+            if (ctx.kind == AcKind::LuaMember) {
+                for (const std::string& seg : ctx.tableChain) {
+                    if (!validObj) break;
+                    if (!SafeResolveLuaField(L, -1, seg)) {
+                        validObj = false;
+                        break;
+                    }
+                    lua_remove(L, -2); // drop parent, keep resolved child
+                    validObj = !lua_isnil(L, -1);
+                }
+            }
+
+            if (validObj) {
+                const bool showLeadingUnderscore = (!ctx.query.empty() && ctx.query[0] == '_');
+                std::unordered_set<std::string> seenKeys;
+                std::vector<const void*> visitedTables;
+                constexpr int kMaxMetaDepth = 4;
+
+                // Walk own table (if table) + table-only metatable `__index` chain (handles
+                // LuiGee window handles, LuaSocket/LuaXML objects, Lua strings, OOP tables, etc.)
+                lua_pushvalue(L, -1);
+                for (int depth = 0; depth <= kMaxMetaDepth; ++depth) {
+                    if (lua_istable(L, -1)) {
+                        const void* ptr = lua_topointer(L, -1);
+                        if (std::find(visitedTables.begin(), visitedTables.end(), ptr) != visitedTables.end()) {
+                            break;
+                        }
+                        visitedTables.push_back(ptr);
+                        CollectLuaTableMembers(L, -1, ctx, lowerQuery, showLeadingUnderscore, seenKeys, out);
+                    }
+                    if (!lua_getmetatable(L, -1)) {
+                        break;
+                    }
+                    lua_pushliteral(L, "__index");
+                    lua_rawget(L, -2);
+                    lua_remove(L, -2); // pop metatable
+                    lua_remove(L, -2); // pop previous object
+                    if (!lua_istable(L, -1)) {
+                        break;
+                    }
+                }
+            }
+            lua_settop(L, savedTop);
+        }
+
+        if (ctx.kind == AcKind::LuaGlobal) {
+            static const char* kLuaKeywords[] = {
+                "and", "break", "do", "else", "elseif", "end", "false", "for",
+                "function", "if", "in", "local", "nil", "not", "or", "repeat",
+                "return", "then", "true", "until", "while"
+            };
+            for (const char* kw : kLuaKeywords) {
+                const std::string text(kw);
+                int rank = 0, mStart = 0, mLen = 0;
+                if (TryScoreCandidate(text, text, ctx.query, lowerQuery, false, rank, mStart, mLen)) {
+                    out.push_back(AcCandidate{text, "kw", rank, mStart, mLen, false, false});
+                }
+            }
+        }
+    }
+
+    std::sort(out.begin(), out.end(), [](const AcCandidate& a, const AcCandidate& b) {
+        if (a.rank != b.rank) return a.rank < b.rank;
+        const std::string la = ToLowerAscii(a.text);
+        const std::string lb = ToLowerAscii(b.text);
+        if (la != lb) return la < lb;
+        return a.text < b.text;
+    });
+
+    // Deduplicate identical names (e.g., if a global matched a keyword)
+    out.erase(
+        std::unique(out.begin(), out.end(), [](const AcCandidate& a, const AcCandidate& b) {
+            return a.text == b.text;
+        }),
+        out.end());
+
+    // If not forced and the user already typed the exact sole match, close politely
+    if (!forced && out.size() == 1 && out[0].text == ctx.query) {
+        out.clear();
+        return;
+    }
+
+    if (out.size() > kMaxAcCandidates) {
+        out.resize(kMaxAcCandidates);
+    }
+}
 
 std::string EscapeHistoryLine(const std::string& raw) {
     std::string out;
@@ -85,13 +620,18 @@ std::string CollapseNewlinesToSpaces(const std::string& s) {
     std::string out;
     out.reserve(s.size());
     bool prevSpace = false;
+    bool skipIndent = false;
     for (char c : s) {
         if (c == '\n' || c == '\r') {
             if (!prevSpace) {
                 out.push_back(' ');
                 prevSpace = true;
             }
+            skipIndent = true;
+        } else if (skipIndent && (c == ' ' || c == '\t')) {
+            continue;
         } else {
+            skipIndent = false;
             out.push_back(c);
             prevSpace = (c == ' ');
         }
@@ -154,15 +694,44 @@ enum class LogSeverity {
 struct LogEntry {
     std::string timestamp;
     std::string text;
+    std::string plainText;
     LogSeverity severity = LogSeverity::Info;
+    bool        styled   = false;
 };
+
+std::string StripStyledXmlTags(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    size_t i = 0;
+    const size_t n = input.size();
+    while (i < n) {
+        if (input[i] == '<' && i + 1 < n) {
+            const unsigned char next = static_cast<unsigned char>(input[i + 1]);
+            if (std::isalpha(next) || next == '/') {
+                size_t closePos = input.find('>', i + 1);
+                if (closePos != std::string::npos) {
+                    i = closePos + 1;
+                    continue;
+                }
+            }
+        }
+        out.push_back(input[i]);
+        ++i;
+    }
+    return out;
+}
+
+const std::string& EntryPlainText(const LogEntry& e) {
+    return e.styled ? e.plainText : e.text;
+}
 
 enum class PendingAction {
     None = 0,
     ReturnQuarantined,
     WriteDebugFile,
     StopLua,
-    ResumeLua
+    ResumeLua,
+    OpenReferenceManual
 };
 
 // Shared console state (protected by gLogMutex for log buffer; UI/flight-loop
@@ -174,6 +743,7 @@ size_t gWarningCount = 0;
 uint64_t gLogGeneration = 0;
 bool gPendingAutoOpen = false;
 bool gSuppressAutoOpen = false;
+bool gStoppedByUser = false;
 
 PendingAction gPendingAction = PendingAction::None;
 std::string gPendingReplCommand;
@@ -248,7 +818,7 @@ LogSeverity ClassifyMessage(const std::string& msg) {
     return LogSeverity::Info;
 }
 
-void AppendEntryInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen) {
+void AppendEntryInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen, bool styled = false) {
     std::string cleaned = text;
     while (!cleaned.empty() && (cleaned.back() == '\n' || cleaned.back() == '\r')) {
         cleaned.pop_back();
@@ -271,6 +841,10 @@ void AppendEntryInternal(const std::string& text, LogSeverity severity, bool all
     LogEntry entry;
     entry.timestamp = CurrentLocalTimestamp();
     entry.text = std::move(cleaned);
+    entry.styled = styled;
+    if (styled) {
+        entry.plainText = StripStyledXmlTags(entry.text);
+    }
     entry.severity = severity;
 
     if (severity == LogSeverity::Error) {
@@ -290,7 +864,7 @@ void AppendEntryInternal(const std::string& text, LogSeverity severity, bool all
     }
 }
 
-void AppendMultilineInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen) {
+void AppendMultilineInternal(const std::string& text, LogSeverity severity, bool allowAutoOpen, bool styled = false) {
     std::istringstream iss(text);
     std::string line;
     bool any = false;
@@ -299,12 +873,12 @@ void AppendMultilineInternal(const std::string& text, LogSeverity severity, bool
             line.pop_back();
         }
         if (!line.empty()) {
-            AppendEntryInternal(line, severity, allowAutoOpen);
+            AppendEntryInternal(line, severity, allowAutoOpen, styled);
             any = true;
         }
     }
     if (!any && !text.empty()) {
-        AppendEntryInternal(text, severity, allowAutoOpen);
+        AppendEntryInternal(text, severity, allowAutoOpen, styled);
     }
 }
 
@@ -404,14 +978,6 @@ bool SplitDataRefIndex(const std::string& expr, std::string& outBase, int& outIn
     outBase = expr.substr(0, openPos);
     outIndex = std::atoi(expr.c_str() + openPos + 1);
     return true;
-}
-
-std::string ToLowerAscii(const std::string& s) {
-    std::string out = s;
-    for (char& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
 }
 
 bool TryInspectDataRef(const std::string& rawExpr) {
@@ -728,14 +1294,30 @@ void PrintReplHelp() {
     AppendEntryInternal("  =<expr>         Evaluate & pretty-print a Lua expression (e.g. =SCREEN_WIDTH, =1+2)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  path/to/dr[i]   Inspect any DataRef or array element (with or without =; works even if Lua is halted)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  <lua code>      Run any protected Lua statement (print() outputs directly here)", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  run_script(p)   Safely run a script once per session (relative to FlyWithLua/ or full path; 2nd arg true forces re-run)", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :reload         Reload all Lua scripts cleanly", LogSeverity::ReplOutput, false);
+    AppendEntryInternal("  :manual         Open the built-in FlyWithLua Reference Manual", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :qt             List scripts currently in Scripts (Quarantine)/", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :clear          Clear the console log buffer", LogSeverity::ReplOutput, false);
     AppendEntryInternal("  :help           Show this help message", LogSeverity::ReplOutput, false);
 }
 
+std::string StripReplPromptPrefix(const std::string& raw) {
+    std::string s = Trim(raw);
+    if (s.rfind("> ", 0) == 0) {
+        return Trim(s.substr(2));
+    }
+    if (s.rfind("lua> ", 0) == 0) {
+        return Trim(s.substr(5));
+    }
+    if (s.rfind("halted> ", 0) == 0) {
+        return Trim(s.substr(8));
+    }
+    return s;
+}
+
 void ExecuteReplCommand(const std::string& rawCmd) {
-    std::string cmd = Trim(rawCmd);
+    std::string cmd = StripReplPromptPrefix(rawCmd);
     if (cmd.empty()) {
         return;
     }
@@ -755,6 +1337,11 @@ void ExecuteReplCommand(const std::string& rawCmd) {
     }
     if (cmdLower == ":reload") {
         XPLMCommandOnce(flywithlua::MyReloadScriptsCommand);
+        return;
+    }
+    if (cmdLower == ":manual" || cmdLower == ":ref" || cmdLower == ":docs") {
+        gPendingAction = PendingAction::OpenReferenceManual;
+        AppendEntryInternal("Opening FlyWithLua Reference Manual...", LogSeverity::ReplOutput, false);
         return;
     }
     if (cmdLower == ":qt" || cmdLower == ":quarantine") {
@@ -831,8 +1418,15 @@ void ExecuteReplCommand(const std::string& rawCmd) {
         const int errHandlerIdx = lua_gettop(L) - 1;
         lua_insert(L, errHandlerIdx);
 
-        const int callBase = lua_gettop(L) - 1; // index of chunk (results start here)
+        const int callBase = lua_gettop(L); // index of chunk (results start here)
+        const bool wasRunningBeforeRepl = flywithlua::LuaIsRunning;
         int callStatus = lua_pcall(L, 0, LUA_MULTRET, errHandlerIdx);
+        // Protect the live Lua engine from legacy C++ bindings that directly set LuaIsRunning = false
+        // on bad arguments instead of raising a Lua error.
+        if (wasRunningBeforeRepl && !flywithlua::LuaIsRunning) {
+            flywithlua::LuaIsRunning = true;
+            AppendEntryInternal("(Protected prompt: Lua engine kept running.)", LogSeverity::ReplOutput, false);
+        }
         if (callStatus != 0) {
             const char* err = lua_tostring(L, -1);
             AppendMultilineInternal(std::string("REPL Error: ") + (err ? err : "(unknown)"),
@@ -877,6 +1471,32 @@ WindowGeometry MakeDefaultConsoleGeometry() {
         bottom = top - h;
     }
     return WindowGeometry(left, top, left + w, bottom);
+}
+
+static std::string BuildRunScriptReplCommand(const std::string& chosenPath) {
+    std::string displayPath = chosenPath;
+    std::error_code ec;
+    const std::filesystem::path canonChosen = std::filesystem::weakly_canonical(std::filesystem::path(chosenPath), ec);
+    std::error_code ecMain;
+    const std::filesystem::path canonMain = std::filesystem::weakly_canonical(std::filesystem::path(flywithlua::pluginMainDir), ecMain);
+    if (!ec && !ecMain && !canonChosen.empty() && !canonMain.empty()) {
+        std::error_code ecRel;
+        const std::filesystem::path rel = std::filesystem::relative(canonChosen, canonMain, ecRel);
+        if (!ecRel && !rel.empty()) {
+            const std::string relStr = rel.generic_string();
+            if (relStr.rfind("..", 0) != 0) {
+                displayPath = relStr;
+            }
+        }
+    }
+    std::replace(displayPath.begin(), displayPath.end(), '\\', '/');
+    std::string escaped;
+    escaped.reserve(displayPath.size() + 4);
+    for (char ch : displayPath) {
+        if (ch == '"') escaped += "\\\"";
+        else escaped.push_back(ch);
+    }
+    return "run_script(\"" + escaped + "\")";
 }
 
 class FWLDevConsoleWindow : public ImgWindow {
@@ -1009,14 +1629,19 @@ protected:
                 chromeCfg,
                 []() {
                     if (flywithlua::LuaIsRunning) {
+                        gStoppedByUser = false;
                         ImGui::Badge("LUA RUNNING", ImGui::ImGuiBadgeVariant_Success);
+                    } else if (gStoppedByUser) {
+                        ImGui::Badge("LUA PAUSED", ImGui::ImGuiBadgeVariant_Warning);
                     } else {
                         ImGui::Badge("LUA HALTED", ImGui::ImGuiBadgeVariant_Danger);
                     }
                     ImGui::TimedTooltip::TextMD(
                         flywithlua::LuaIsRunning
                             ? "**Lua Engine Active:** Scripts are running normally."
-                            : "**Lua Engine Halted:** Fix the error below, then click **Reload Scripts** to restart cleanly.");
+                            : (gStoppedByUser
+                                   ? "**Lua Engine Paused:** Paused by user via **Pause Lua**. Click **Resume Lua** to continue cleanly."
+                                   : "**Lua Engine Halted:** Fix the error below, then click **Reload Scripts** to restart cleanly."));
                 },
                 []() {
                     bool autoOpen = (flywithlua::dev_console_auto_open_on_error != 0);
@@ -1048,8 +1673,40 @@ protected:
                         macrosOpen
                             ? "**FlyWithLua Macros**  <badge=success>OPEN</badge>\n\nClick to close the Macros Browser window."
                             : "**FlyWithLua Macros**  <pill bg=#555B66 fg=#F0F2F5>CLOSED</pill>\n\nClick to open the searchable Macros Browser window.");
+
+                    ImGui::SameLine(0.0f, 6.0f);
+                    if (ImGui::ButtonLink("Reference Manual##DevConRefManual")) {
+                        gPendingAction = PendingAction::OpenReferenceManual;
+                    }
+                    ImGui::TimedTooltip::TextMD(
+                        "**FlyWithLua Reference Manual**\n\n"
+                        "Opens (or brings to front) the built-in searchable **FlyWithLua NG+ Reference Manual** right inside X-Plane.\n\n"
+                        "*Also available via `Plugins > FlyWithLua > Reference Manual` or typing `:manual` in the prompt below.*");
                 })) {
             flywithlua::EndWindowChromeBody();
+
+        // Modal Lua Script File Picker (called unconditionally so ImGee's FileDialogState resets cleanly
+        // when closed, guaranteeing each preset folder opens in its requested directory).
+        if (ImGui::OpenFileDialog("Run Lua Script##DevConRunFile",
+                                  &mRunFileDialogOpen,
+                                  &mRunFileChosenPath,
+                                  mRunFileStartDir.c_str(),
+                                  ".lua;.fwl",
+                                  "Run"))
+        {
+            if (!mRunFileChosenPath.empty()) {
+                const std::string cmd = BuildRunScriptReplCommand(mRunFileChosenPath);
+                if (mHistory.empty() || mHistory.back() != cmd) {
+                    mHistory.push_back(cmd);
+                    if (mHistory.size() > kMaxReplHistory) {
+                        mHistory.erase(mHistory.begin());
+                    }
+                    SaveReplHistoryToDisk(mHistory);
+                }
+                mHistoryPos = -1;
+                gPendingReplCommand = cmd;
+            }
+        }
             if (bodyFont) ImGui::PopFont();
             return;
         }
@@ -1073,7 +1730,7 @@ protected:
                 if (e.severity == LogSeverity::Warning && !mShowWarnings) continue;
                 if (e.severity == LogSeverity::Info && !mShowInfo) continue;
                 if (isRepl && !mShowRepl) continue;
-                if (mSearchBuf[0] != '\0' && !ContainsCaseInsensitive(e.text, mSearchBuf)) continue;
+                if (mSearchBuf[0] != '\0' && !ContainsCaseInsensitive(EntryPlainText(e), mSearchBuf)) continue;
                 filtered.push_back(e);
             }
         }
@@ -1090,15 +1747,18 @@ protected:
 
         ImGui::SameLine();
         if (flywithlua::LuaIsRunning) {
-            if (ImGui::ButtonLink("Stop Lua")) {
+            if (ImGui::ButtonLink("Pause Lua")) {
                 gPendingAction = PendingAction::StopLua;
             }
-            ImGui::TimedTooltip::TextMD("**Stop Lua Engine**\n\nPauses Lua script execution without unloading FlyWithLua.");
+            ImGui::TimedTooltip::TextMD("**Pause Lua Engine**\n\nPauses Lua script execution without unloading FlyWithLua. Click **Resume Lua** afterward to continue right where you left off.");
         } else {
-            if (ImGui::ButtonLink("Resume")) {
+            if (ImGui::ButtonLink(gStoppedByUser ? "Resume Lua" : "Resume")) {
                 gPendingAction = PendingAction::ResumeLua;
             }
-            ImGui::TimedTooltip::TextMD("**Try to Resume Lua Engine**\n\nClears the Lua stack and sets `LuaIsRunning = true` without reloading scripts.");
+            ImGui::TimedTooltip::TextMD(
+                gStoppedByUser
+                    ? "**Resume Lua Engine**\n\nResumes running your loaded Lua scripts right where they were paused."
+                    : "**Try to Resume Lua Engine**\n\nClears the Lua stack and sets `LuaIsRunning = true` without reloading scripts.");
         }
 
         ImGui::SameLine();
@@ -1122,9 +1782,9 @@ protected:
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.52f, 0.12f, 1.0f));
             } else if (noQuarantine) {
                 std::snprintf(qtBtnLabel, sizeof(qtBtnLabel), "Quarantine: Off   ##QtMenuBtn");
-                // Muted caution yellow/amber: safety guard bypassed in Developer Mode
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.46f, 0.37f, 0.10f, 0.90f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.58f, 0.47f, 0.14f, 0.96f));
+                // Soft caution amber: safety guard bypassed in Developer Mode (visible without shouting)
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.46f, 0.36f, 0.10f, 0.52f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.56f, 0.44f, 0.13f, 0.70f));
             } else {
                 std::snprintf(qtBtnLabel, sizeof(qtBtnLabel), "Quarantine: On   ##QtMenuBtn");
             }
@@ -1232,6 +1892,97 @@ protected:
             }
         }
 
+        // Run File... dropdown button (opens ImGee's modal file picker in Scripts (disabled)/, Scripts/, etc.)
+        {
+            ImGui::SameLine();
+            if (ImGui::ButtonLink("Run File   ##RunFileMenuBtn")) {
+                ImGui::OpenPopup("##DevConRunFilePopup");
+            }
+            const ImVec2 rfBtnMin = ImGui::GetItemRectMin();
+            const ImVec2 rfBtnMax = ImGui::GetItemRectMax();
+            const bool rfBtnHov = ImGui::IsItemHovered();
+            {
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float cx = rfBtnMax.x - 9.0f;
+                const float cy = 0.5f * (rfBtnMin.y + rfBtnMax.y) + 0.5f;
+                const ImU32 caretCol = rfBtnHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 226, 234, 210);
+                dl->AddTriangleFilled(ImVec2(cx - 3.5f, cy - 2.0f),
+                                      ImVec2(cx + 3.5f, cy - 2.0f),
+                                      ImVec2(cx, cy + 2.5f),
+                                      caretCol);
+            }
+            ImGui::TimedTooltip::TextMD(
+                "**Run a Lua Script File**\n\n"
+                "Browse and execute any `.lua` or `.fwl` script directly inside the running Lua VM -- "
+                "great for trying demos in `Scripts (disabled)/` without moving files.");
+
+            if (ImGui::BeginPopup("##DevConRunFilePopup")) {
+                if (ImGui::IsWindowAppearing()) {
+                    ImGui::TimedTooltip::ClearActiveTooltip();
+                }
+                if (smallFont) ImGui::PushFont(smallFont);
+                ImGui::TextDisabled("Open Lua Script Browser In:");
+                ImGui::Separator();
+
+                auto openBrowserIn = [&](const std::filesystem::path& dirPath) {
+                    std::error_code ec;
+                    if (std::filesystem::exists(dirPath, ec) && std::filesystem::is_directory(dirPath, ec)) {
+                        mRunFileStartDir = dirPath.string();
+                    } else if (!flywithlua::pluginMainDir.empty()) {
+                        mRunFileStartDir = std::filesystem::path(flywithlua::pluginMainDir).string();
+                    } else {
+                        mRunFileStartDir = ".";
+                    }
+                    mRunFileDialogOpen = true;
+                    ImGui::CloseCurrentPopup();
+                };
+
+                const std::filesystem::path mainDir(flywithlua::pluginMainDir);
+                const std::filesystem::path disabledDir = mainDir / "Scripts (disabled)";
+                const std::filesystem::path legacyDir   = disabledDir / "Legacy_OpenGL";
+
+                if (ImGui::ButtonLink("Scripts (disabled)/ ...##RunFileDisabled", ImVec2(210.0f, 0.0f))) {
+                    openBrowserIn(disabledDir);
+                }
+                ImGui::TimedTooltip::TextMD("Browse demo scripts in `Scripts (disabled)/` and run one safely via `run_script()`.");
+
+                int xpVer = 0, sdkVer = 0;
+                XPLMHostApplicationID hostId = xplm_Host_Unknown;
+                XPLMGetVersions(&xpVer, &sdkVer, &hostId);
+                std::error_code ec;
+                if (xpVer < 12000 && std::filesystem::exists(legacyDir, ec) && std::filesystem::is_directory(legacyDir, ec)) {
+                    if (ImGui::ButtonLink("Scripts (disabled)/Legacy_OpenGL/ ...##RunFileLegacy", ImVec2(210.0f, 0.0f))) {
+                        openBrowserIn(legacyDir);
+                    }
+                    ImGui::TimedTooltip::TextMD("Browse archived legacy OpenGL & plain floating-window demos.");
+                }
+
+                ImGui::Separator();
+                if (ImGui::ButtonLink("FlyWithLua Folder/ ...##RunFileRoot", ImVec2(210.0f, 0.0f))) {
+                    openBrowserIn(mainDir);
+                }
+                ImGui::TimedTooltip::TextMD("Browse from the top-level `Resources/plugins/FlyWithLua/` directory.");
+
+                char sysPathBuf[1024] = {0};
+                XPLMGetSystemPath(sysPathBuf);
+                std::string sysPathStr(sysPathBuf);
+                while (sysPathStr.size() > 1 && (sysPathStr.back() == '/' || sysPathStr.back() == '\\')) {
+                    if (sysPathStr.size() == 3 && sysPathStr[1] == ':') break;
+                    sysPathStr.pop_back();
+                }
+                if (!sysPathStr.empty()) {
+                    const std::filesystem::path xpRootDir(sysPathStr);
+                    if (ImGui::ButtonLink("X-Plane Folder/ ...##RunFileXPRoot", ImVec2(210.0f, 0.0f))) {
+                        openBrowserIn(xpRootDir);
+                    }
+                    ImGui::TimedTooltip::TextMD("Browse from the top-level X-Plane root folder (e.g. to reach Aircraft or other folders).");
+                }
+
+                if (smallFont) ImGui::PopFont();
+                ImGui::EndPopup();
+            }
+        }
+
         // Right-aligned display mode toggles on Row 1: (*) Auto-scroll   (*) Wrap (flush right)
         {
             const float leftEndX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
@@ -1289,6 +2040,13 @@ protected:
         // --------------------------------------------------------------------
         if (smallFont) ImGui::PushFont(smallFont);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 3.5f));
+        const float row2BaseY = ImGui::GetCursorPosY() + 2.0f;
+        const float row2Height = ImGui::GetFrameHeight();
+
+        // Compact proportionate checkboxes (~14x14 matching 13px text) vertically centered on Row 2
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 0.5f));
+        const float cbOffsetY = std::floor(std::max(0.0f, (row2Height - ImGui::GetFrameHeight()) * 0.5f));
+        ImGui::SetCursorPosY(row2BaseY + cbOffsetY);
 
         char errLabel[48];
         std::snprintf(errLabel, sizeof(errLabel), "Errors (%zu)##flt_err", errCount);
@@ -1298,6 +2056,7 @@ protected:
         ImGui::TimedTooltip::TextMD("Show or hide error lines (`FlyWithLua Error`, stack traces, prompt errors).");
 
         ImGui::SameLine(0.0f, 8.0f);
+        ImGui::SetCursorPosY(row2BaseY + cbOffsetY);
         char warnLabel[48];
         std::snprintf(warnLabel, sizeof(warnLabel), "Warnings (%zu)##flt_warn", warnCount);
         if (ImGui::CheckboxLink(warnLabel, &mShowWarnings)) {
@@ -1306,18 +2065,21 @@ protected:
         ImGui::TimedTooltip::TextMD("Show or hide warning & quarantine notices.");
 
         ImGui::SameLine(0.0f, 8.0f);
+        ImGui::SetCursorPosY(row2BaseY + cbOffsetY);
         if (ImGui::CheckboxLink("Info##flt_info", &mShowInfo)) {
             flywithlua::scu::UpdatePrefInIniFile("DevConShowInfo", mShowInfo ? "1" : "0");
         }
         ImGui::TimedTooltip::TextMD("Show or hide informational log lines.");
 
         ImGui::SameLine(0.0f, 8.0f);
+        ImGui::SetCursorPosY(row2BaseY + cbOffsetY);
         char replLabel[48];
         std::snprintf(replLabel, sizeof(replLabel), "Console I/O (%zu)##flt_repl", replCount);
         if (ImGui::CheckboxLink(replLabel, &mShowRepl)) {
             flywithlua::scu::UpdatePrefInIniFile("DevConShowRepl", mShowRepl ? "1" : "0");
         }
         ImGui::TimedTooltip::TextMD("Show or hide commands entered in the prompt below and their responses (Lua, DataRefs, `:help`, `:qt`).");
+        ImGui::PopStyleVar(); // restore Row 2 FramePadding (4.0, 3.5)
 
         // Clamp active row selection to current filtered size
         const int filteredCount = static_cast<int>(filtered.size());
@@ -1359,27 +2121,39 @@ protected:
             const float rightGroupW = copyW + actionGap + clearLogW;
             const float rightStartX = contentMaxX - rightGroupW;
 
-            // Middle filter text box (crisp 16px bodyFont, easy to click, capped at 195px) + [x] clear button
+            // Middle filter label (bright white matching checkboxes) + 16px input box + [x] clear button
             const float clearTxtW = 22.0f;
             const float clearTxtGap = 3.0f;
+            const float filterLblGap = 5.0f;
+            const float filterLblW = ImGui::CalcTextSize("Filter:").x;
             const float availMidW = rightStartX - (leftEndX + 10.0f) - 10.0f;
-            const float filterW = std::clamp(availMidW - clearTxtW - clearTxtGap, 110.0f, 195.0f);
+            const float filterW = std::clamp(availMidW - filterLblW - filterLblGap - clearTxtW - clearTxtGap, 100.0f, 220.0f);
 
             ImGui::SameLine(0.0f, 10.0f);
+            ImGui::SetCursorPosY(row2BaseY + std::floor(std::max(0.0f, (row2Height - ImGui::GetTextLineHeight()) * 0.5f)));
+            ImGui::TextUnformatted("Filter:");
+            ImGui::SameLine(0.0f, filterLblGap);
+            ImGui::SetCursorPosY(row2BaseY);
             if (smallFont) ImGui::PopFont(); // Render filter input at crisp 16px bodyFont!
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.0f));
             flywithlua::DrawFilterInputWithHint(
                 "##DevConSearch",
-                "Filter log entries below...",
+                "Type to filter log below...",
                 mSearchBuf,
                 sizeof(mSearchBuf),
-                filterW);
+                filterW,
+                0,
+                nullptr,
+                nullptr,
+                nullptr,
+                std::max(10.0f, ImGui::GetFontSize() - 2.0f));
             mSearchItemId = ImGui::GetItemID();
             mLastSearchRectMin = ImGui::GetItemRectMin();
             mLastSearchRectMax = ImGui::GetItemRectMax();
             ImGui::TimedTooltip::TextMD("**Filter Log Entries**\n\nType any substring to filter the visible log lines below (case-insensitive).");
 
             ImGui::SameLine(0.0f, clearTxtGap);
+            ImGui::SetCursorPosY(row2BaseY);
             const bool hasSearchText = (mSearchBuf[0] != '\0');
             const float filterRowH = ImGui::GetFrameHeight();
             if (flywithlua::DrawClearFilterButton(
@@ -1396,6 +2170,7 @@ protected:
 
             const float afterFilterX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
             ImGui::SameLine(std::max(afterFilterX + 8.0f, rightStartX));
+            ImGui::SetCursorPosY(row2BaseY);
 
             // Native ImGee v1.5.4 CopyButton with explicit custom idle tooltip + built-in "Copied!" flash
             char copyFullLabel[64];
@@ -1403,6 +2178,15 @@ protected:
 
             std::string copyPayload;
             {
+                bool pureReplSelection = (hasSelection && !mCopyTimestamps);
+                if (pureReplSelection) {
+                    for (int idx = mSelStart; idx <= mSelEnd; ++idx) {
+                        if (filtered[static_cast<size_t>(idx)].severity != LogSeverity::ReplInput) {
+                            pureReplSelection = false;
+                            break;
+                        }
+                    }
+                }
                 std::ostringstream oss;
                 auto appendLine = [&](const LogEntry& e, bool trailingNewline) {
                     if (e.severity == LogSeverity::Divider) {
@@ -1415,7 +2199,11 @@ protected:
                         if (mCopyTimestamps) {
                             oss << "[" << e.timestamp << "] ";
                         }
-                        oss << e.text;
+                        if (pureReplSelection && e.severity == LogSeverity::ReplInput) {
+                            oss << StripReplPromptPrefix(e.text);
+                        } else {
+                            oss << EntryPlainText(e);
+                        }
                     }
                     if (trailingNewline) {
                         oss << "\n";
@@ -1474,6 +2262,7 @@ protected:
             }
 
             ImGui::SameLine(0.0f, actionGap);
+            ImGui::SetCursorPosY(row2BaseY);
             if (ImGui::ButtonLink("Clear")) {
                 ClearEntriesInternal();
                 mSelStart = mSelEnd = mSelAnchor = -1;
@@ -1486,20 +2275,112 @@ protected:
 
         ImGui::Separator();
 
+        // Prominent inline alert banner whenever the Lua engine is PAUSED or HALTED (0px height when running!)
+        if (!flywithlua::LuaIsRunning) {
+            const bool userPaused = gStoppedByUser;
+            ImGui::PushStyleColor(ImGuiCol_ChildBg,
+                                  userPaused ? ImVec4(0.30f, 0.24f, 0.08f, 0.90f)
+                                             : ImVec4(0.36f, 0.08f, 0.09f, 0.92f));
+            ImGui::PushStyleColor(ImGuiCol_Border,
+                                  userPaused ? ImVec4(0.84f, 0.66f, 0.22f, 0.88f)
+                                             : ImVec4(0.90f, 0.28f, 0.28f, 0.92f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 5.0f));
+            const float bannerH = ImGui::GetFrameHeight() + 10.0f;
+            if (ImGui::BeginChild("##DevConHaltedBanner", ImVec2(0.0f, bannerH), true,
+                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                ImGui::AlignTextToFramePadding();
+                if (userPaused) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.92f, 0.72f, 1.0f), "LUA ENGINE PAUSED");
+                    ImGui::SameLine(0.0f, 8.0f);
+                    ImGui::TextColored(ImVec4(0.94f, 0.84f, 0.62f, 0.95f), "-- Paused by user.");
+                } else {
+                    ImGui::TextColored(ImVec4(1.0f, 0.84f, 0.84f, 1.0f), "LUA ENGINE HALTED");
+                    ImGui::SameLine(0.0f, 8.0f);
+                    ImGui::TextColored(ImVec4(0.95f, 0.72f, 0.72f, 0.95f), "-- Scripts are paused.");
+                }
+
+                const char* primaryLbl   = userPaused ? "Resume Lua" : "Reload Scripts";
+                const char* secondaryLbl = userPaused ? "Reload Scripts" : "Try Resume";
+                const float primaryW   = ImGui::CalcTextSize(primaryLbl).x + ImGui::GetStyle().FramePadding.x * 2.0f + 10.0f;
+                const float secondaryW = ImGui::CalcTextSize(secondaryLbl).x + ImGui::GetStyle().FramePadding.x * 2.0f + 6.0f;
+                const float rightBtnsW = primaryW + ImGui::GetStyle().ItemSpacing.x + secondaryW;
+                const float targetX = ImGui::GetWindowContentRegionMax().x - rightBtnsW;
+                if (targetX > ImGui::GetCursorPosX() + 12.0f) {
+                    ImGui::SameLine(targetX);
+                } else {
+                    ImGui::SameLine(0.0f, 12.0f);
+                }
+
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.52f, 0.28f, 0.96f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.64f, 0.35f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.44f, 0.23f, 1.0f));
+                if (userPaused) {
+                    if (ImGui::ButtonLink("Resume Lua##HaltedBannerPrimary", ImVec2(primaryW, 0.0f))) {
+                        gPendingAction = PendingAction::ResumeLua;
+                    }
+                    ImGui::PopStyleColor(3);
+                    ImGui::TimedTooltip::TextMD(
+                        "**Resume Lua Engine**\n\n"
+                        "Resumes running your existing loaded Lua scripts cleanly right where they left off.");
+
+                    ImGui::SameLine();
+                    if (ImGui::ButtonLink("Reload Scripts##HaltedBannerSecondary", ImVec2(secondaryW, 0.0f))) {
+                        flywithlua::EnqueueFollowupCommand(flywithlua::MyReloadScriptsCommand);
+                    }
+                    ImGui::TimedTooltip::TextMD(
+                        "**Reload All Lua Scripts**\n\n"
+                        "Restarts the Lua VM and reloads every script fresh from disk.");
+                } else {
+                    if (ImGui::ButtonLink("Reload Scripts##HaltedBannerPrimary", ImVec2(primaryW, 0.0f))) {
+                        flywithlua::EnqueueFollowupCommand(flywithlua::MyReloadScriptsCommand);
+                    }
+                    ImGui::PopStyleColor(3);
+                    ImGui::TimedTooltip::TextMD(
+                        "**Reload All Lua Scripts** *(Recommended)*\n\n"
+                        "Cleanly restarts the Lua VM and reloads every script in `Scripts/`.");
+
+                    ImGui::SameLine();
+                    if (ImGui::ButtonLink("Try Resume##HaltedBannerSecondary", ImVec2(secondaryW, 0.0f))) {
+                        gPendingAction = PendingAction::ResumeLua;
+                    }
+                    ImGui::TimedTooltip::TextMD(
+                        "**Try to Resume Lua Engine**\n\n"
+                        "Clears the Lua stack and flips Lua back to running **without** reloading scripts. "
+                        "Use **Reload Scripts** for a guaranteed clean restart after a script error.");
+                }
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(2);
+        }
+
         // --------------------------------------------------------------------
         // ZOOMABLE LOG VIEWPORT (Single-line Clipper OR Hanging-Indent Wrap)
         // --------------------------------------------------------------------
-        // Bottom prompt bar stays at fixed 100% chrome scale (never zoomed) for predictable layout
+        // Bottom prompt bar stays at fixed 100% chrome scale (never zoomed) for predictable layout.
+        // In Multi mode, auto-grow smoothly from 3 lines (~61px, matching the stacked [x]/[Up]/[Down] column)
+        // up to 6 lines (~102px) as newlines are added, switching to a scrollbar at 7+ lines.
+        int replLineCount = 1;
+        for (const char* p = mReplBuf; *p != '\0'; ++p) {
+            if (*p == '\n') ++replLineCount;
+        }
+        const int multiVisibleLines = std::clamp(replLineCount, 3, 6);
+        const float stackBtnH = 19.0f;
+        const float stackGapY = 2.0f;
+        const float minMultiStackH = 3.0f * stackBtnH + 2.0f * stackGapY;
         const float replBoxH = mMultilineRepl
-                                   ? (ImGui::GetTextLineHeight() * 4.0f + ImGui::GetStyle().FramePadding.y * 2.0f)
+                                   ? std::max(minMultiStackH, ImGui::GetTextLineHeight() * static_cast<float>(multiVisibleLines) + ImGui::GetStyle().FramePadding.y * 2.0f)
                                    : ImGui::GetFrameHeight();
         const float footerHeight = replBoxH + ImGui::GetStyle().ItemSpacing.y + 5.0f;
         const ImGuiWindowFlags logFlags = mWrapLines ? ImGuiWindowFlags_None : ImGuiWindowFlags_HorizontalScrollbar;
+        const float logTopScreenY = ImGui::GetCursorScreenPos().y;
 
         if (ImGui::BeginChild("##DevConLogRegion", ImVec2(0.0f, -footerHeight), true, logFlags)) {
             ImGui::SetWindowFontScale(mChromeState.contentZoom);
-            if (monoFont) {
-                ImGui::PushFont(monoFont);
+            ImFont* logFont = replFont ? replFont : monoFont;
+            if (logFont) {
+                ImGui::PushFont(logFont, 15.0f);
             }
 
             auto colorForSeverity = [](LogSeverity sev) -> ImVec4 {
@@ -1548,9 +2429,32 @@ protected:
 
             auto handleRowSelection = [&](int row, const LogEntry& e, bool doubleClicked) {
                 if (doubleClicked) {
+                    if (e.severity == LogSeverity::ReplInput) {
+                        const std::string cleanCmd = StripReplPromptPrefix(e.text);
+                        ImGui::SetClipboardText(cleanCmd.c_str());
+                        mCopiedToastTimer = 1.5f;
+                        // Also recall straight into the lua> prompt (great on Wayland/VR without clipboard!)
+                        if (!mMultilineRepl && cleanCmd.find('\n') != std::string::npos) {
+                            mMultilineRepl = true;
+                        }
+                        std::string recallText = mMultilineRepl ? cleanCmd : CollapseNewlinesToSpaces(cleanCmd);
+                        recallText.erase(std::remove(recallText.begin(), recallText.end(), '\r'), recallText.end());
+                        std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", recallText.c_str());
+                        mHistoryPos = -1;
+                        mHistoryPopupOpen = false;
+                        CloseAutocomplete(true);
+                        mAcLastText = recallText;
+                        mAcLastCursor = 0;
+                        if (!IsInVR()) {
+                            mRefocusRepl = true;
+                            mPendingCursorMove = 1;
+                        }
+                        mSelStart = mSelEnd = mSelAnchor = row;
+                        return;
+                    }
                     std::string clipText = (e.severity == LogSeverity::Divider)
                                                ? ("--- " + e.text + " [" + e.timestamp + "] ---")
-                                               : e.text;
+                                               : EntryPlainText(e);
                     ImGui::SetClipboardText(clipText.c_str());
                     mCopiedToastTimer = 1.5f;
                     mSelStart = mSelEnd = mSelAnchor = row;
@@ -1591,6 +2495,15 @@ protected:
                         mSelStart = mSelEnd = mSelAnchor = next;
                     }
                 } else if ((io.KeyCtrl || io.KeySuper) && ImGui::IsKeyPressed(ImGuiKey_C) && mSelStart >= 0 && mSelEnd >= mSelStart) {
+                    bool pureReplSelection = !mCopyTimestamps;
+                    if (pureReplSelection) {
+                        for (int idx = mSelStart; idx <= mSelEnd && idx < filteredCount; ++idx) {
+                            if (filtered[static_cast<size_t>(idx)].severity != LogSeverity::ReplInput) {
+                                pureReplSelection = false;
+                                break;
+                            }
+                        }
+                    }
                     std::ostringstream oss;
                     for (int idx = mSelStart; idx <= mSelEnd && idx < filteredCount; ++idx) {
                         const auto& e = filtered[static_cast<size_t>(idx)];
@@ -1604,7 +2517,11 @@ protected:
                             if (mCopyTimestamps) {
                                 oss << "[" << e.timestamp << "] ";
                             }
-                            oss << e.text;
+                            if (pureReplSelection && e.severity == LogSeverity::ReplInput) {
+                                oss << StripReplPromptPrefix(e.text);
+                            } else {
+                                oss << EntryPlainText(e);
+                            }
                         }
                         if (mSelStart != mSelEnd) {
                             oss << "\n";
@@ -1614,6 +2531,16 @@ protected:
                     mCopiedToastTimer = 1.5f;
                 }
             }
+
+            const bool pureReplSelection = [&]() {
+                if (mSelStart < 0 || mSelEnd < mSelStart || mCopyTimestamps) return false;
+                for (int idx = mSelStart; idx <= mSelEnd && idx < filteredCount; ++idx) {
+                    if (filtered[static_cast<size_t>(idx)].severity != LogSeverity::ReplInput) {
+                        return false;
+                    }
+                }
+                return true;
+            }();
 
             if (filtered.empty()) {
                 ImGui::TextDisabled("(No matching log entries -- type :help in the Lua prompt below to get started)");
@@ -1667,17 +2594,49 @@ protected:
 
                         ImGui::TableSetColumnIndex(1);
                         ImGui::PushID(row);
-                        ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
-                        ImGui::TextWrapped("%s", e.text.c_str());
-                        ImGui::PopStyleColor();
+                        const bool stripPromptVisual =
+                            isSelected && pureReplSelection &&
+                            e.severity == LogSeverity::ReplInput &&
+                            e.text.rfind("> ", 0) == 0;
+                        if (stripPromptVisual) {
+                            ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
+                            ImGui::TextUnformatted("> ");
+                            ImGui::SameLine(0.0f, 0.0f);
+                            const ImVec2 codePos = ImGui::GetCursorScreenPos();
+                            const float wrapW = std::max(20.0f, ImGui::GetContentRegionAvail().x);
+                            const char* codeStr = e.text.c_str() + 2;
+                            const ImVec2 codeSz = ImGui::CalcTextSize(codeStr, nullptr, false, wrapW);
+                            dl->AddRectFilled(
+                                ImVec2(codePos.x - 1.0f, codePos.y),
+                                ImVec2(winRight, codePos.y + std::max(lineH, codeSz.y)),
+                                IM_COL32(55, 110, 185, 115));
+                            ImGui::BeginGroup();
+                            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapW);
+                            ImGui::TextUnformatted(codeStr);
+                            ImGui::PopTextWrapPos();
+                            ImGui::EndGroup();
+                            ImGui::PopStyleColor();
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
+                            if (e.styled) {
+                                ImGui::BeginGroup();
+                                ImGui::StyledTextWrappedUnformatted(e.text.c_str());
+                                ImGui::EndGroup();
+                            } else {
+                                ImGui::TextWrapped("%s", e.text.c_str());
+                            }
+                            ImGui::PopStyleColor();
+                        }
                         const float rowY1 = ImGui::GetItemRectMax().y;
                         const bool rowHovered = logHovered &&
                                                 ImGui::IsMouseHoveringRect(ImVec2(winLeft, rowY0), ImVec2(winRight, rowY1));
                         if (isSelected) {
-                            // Visually match what gets copied: full row when Copy Timestamps is ON, message column only when OFF
-                            ImGui::TableSetBgColor(
-                                mCopyTimestamps ? ImGuiTableBgTarget_RowBg1 : ImGuiTableBgTarget_CellBg,
-                                IM_COL32(55, 110, 185, 115));
+                            if (!stripPromptVisual) {
+                                // Visually match what gets copied: full row when Copy Timestamps is ON, message column only when OFF
+                                ImGui::TableSetBgColor(
+                                    mCopyTimestamps ? ImGuiTableBgTarget_RowBg1 : ImGuiTableBgTarget_CellBg,
+                                    IM_COL32(55, 110, 185, 115));
+                            }
                         } else if (rowHovered) {
                             ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(255, 255, 255, 22));
                         }
@@ -1743,16 +2702,57 @@ protected:
                         }
                         ImGui::TextDisabled("%s", tsBuf);
                         ImGui::SameLine(0.0f, 6.0f);
+                        const bool stripPromptVisual =
+                            isSelected && pureReplSelection &&
+                            e.severity == LogSeverity::ReplInput &&
+                            e.text.rfind("> ", 0) == 0;
+                        const char* selLabel = e.text.c_str();
+                        if (stripPromptVisual) {
+                            ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
+                            ImGui::TextUnformatted("> ");
+                            ImGui::PopStyleColor();
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                                    handleRowSelection(row, e, true);
+                                } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                                    handleRowSelection(row, e, false);
+                                }
+                            }
+                            ImGui::SameLine(0.0f, 0.0f);
+                            selLabel = e.text.c_str() + 2;
+                        }
                         ImGui::PushStyleColor(
                             ImGuiCol_HeaderHovered,
                             isSelected ? ImVec4(0.26f, 0.49f, 0.80f, 0.58f) : ImVec4(1.0f, 1.0f, 1.0f, 0.09f));
                         ImGui::PushStyleColor(ImGuiCol_Text, colorForSeverity(e.severity));
-                        if (ImGui::Selectable(e.text.c_str(), isSelected, ImGuiSelectableFlags_AllowDoubleClick)) {
-                            handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
-                        }
-                        ImGui::PopStyleColor(2);
-                        if (ImGui::IsItemHovered()) {
-                            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                        if (e.styled && !stripPromptVisual) {
+                            const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+                            if (ImGui::Selectable("##DevConStyledRow", isSelected,
+                                                  ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0.0f, lineH))) {
+                                handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+                            }
+                            const bool styledHovered = ImGui::IsItemHovered();
+                            const ImVec2 afterRow = ImGui::GetCursorScreenPos();
+                            ImGui::SetCursorScreenPos(rowStart);
+                            ImGui::StyledTextUnformatted(e.text.c_str());
+                            // Restore exact clipper row cadence and clear ImGui's DC.IsSetPos flag
+                            // so ImGui v1.92+ ErrorCheckUsingSetCursorPosToExtendParentBoundaries()
+                            // never fires when a styled row is the last visible line in the log.
+                            ImGui::SetCursorScreenPos(ImVec2(afterRow.x, afterRow.y - ImGui::GetStyle().ItemSpacing.y));
+                            ImGui::Dummy(ImVec2(0.0f, 0.0f));
+                            ImGui::PopStyleColor(2);
+                            if (styledHovered) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                            }
+                        } else {
+                            if (ImGui::Selectable(selLabel, isSelected, ImGuiSelectableFlags_AllowDoubleClick)) {
+                                handleRowSelection(row, e, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+                            }
+                            ImGui::PopStyleColor(2);
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                            }
                         }
                         ImGui::PopID();
                     }
@@ -1764,7 +2764,7 @@ protected:
                 ImGui::SetScrollHereY(1.0f);
             }
 
-            if (monoFont) {
+            if (logFont) {
                 ImGui::PopFont();
             }
             ImGui::SetWindowFontScale(1.0f);
@@ -1780,28 +2780,95 @@ protected:
             mCopiedToastTimer -= ImGui::GetIO().DeltaTime;
         }
 
-        ImGui::AlignTextToFramePadding();
-        if (flywithlua::LuaIsRunning) {
-            ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "lua>");
-        } else {
-            ImGui::TextDisabled("halted>");
-        }
-        ImGui::SameLine();
-
         const bool inVR = IsInVR();
-        const bool showHistArrows = inVR;
-        const bool showRunBtn = mMultilineRepl || inVR;
+        auto pasteFromClipboard = [&]() {
+            const char* clip = ImGui::GetClipboardText();
+            if (!clip || clip[0] == '\0') {
+                return;
+            }
+            std::string pasted(clip);
+            pasted.erase(std::remove(pasted.begin(), pasted.end(), '\r'), pasted.end());
+            while (!pasted.empty() && pasted.back() == '\n') {
+                pasted.pop_back();
+            }
+            if (pasted.empty()) {
+                return;
+            }
+            if (pasted.size() >= sizeof(mReplBuf)) {
+                devcon::AppendConsoleMessage(
+                    "Clipboard text exceeded the 64 KB console prompt buffer and was truncated (save larger scripts to a .lua file and use Run File).",
+                    devcon::ConsolePrintLevel::Warning, false);
+            }
+            std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", pasted.c_str());
+            if (pasted.find('\n') != std::string::npos) {
+                mMultilineRepl = true;
+            }
+            mAcLastText = mReplBuf;
+            mAcLastCursor = static_cast<int>(std::strlen(mReplBuf));
+            mHistoryPos = -1;
+            mHistoryPopupOpen = false;
+            CloseAutocomplete(true);
+            ImGui::ClearActiveID();
+            if (!inVR) {
+                mRefocusRepl = true;
+                mPendingCursorMove = 2;
+            }
+        };
+
         const float promptBtnH = ImGui::GetFrameHeight();
+        auto drawPasteBtn = [&]() {
+            if (smallFont) ImGui::PushFont(smallFont);
+            if (ImGui::ButtonLink("Paste##DevConPasteBtn", ImVec2(0.0f, mMultilineRepl ? 0.0f : promptBtnH))) {
+                pasteFromClipboard();
+            }
+            if (smallFont) ImGui::PopFont();
+            ImGui::TimedTooltip::TextMD(
+                "**Paste from Clipboard**\n\n"
+                "Pastes clipboard text into the prompt (automatically expands **Multi** for multiline snippets -- "
+                "ideal in VR for running **Copy**'d manual examples without opening the VR keyboard).");
+        };
+
+        if (mMultilineRepl) {
+            // Stack "lua>" with a compact [Paste] button directly underneath in the left gutter.
+            ImGui::BeginGroup();
+            ImGui::AlignTextToFramePadding();
+            if (flywithlua::LuaIsRunning) {
+                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "lua>");
+            } else {
+                ImGui::TextDisabled("halted>");
+            }
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.0f);
+            drawPasteBtn();
+            ImGui::EndGroup();
+            ImGui::SameLine();
+        } else {
+            ImGui::AlignTextToFramePadding();
+            if (flywithlua::LuaIsRunning) {
+                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "lua>");
+            } else {
+                ImGui::TextDisabled("halted>");
+            }
+            if (inVR) {
+                ImGui::SameLine(0.0f, 6.0f);
+                drawPasteBtn();
+            }
+            ImGui::SameLine();
+        }
+        const bool showHistArrows = inVR || mMultilineRepl;
+        const bool stackPromptCluster = mMultilineRepl;
+        const bool showRunBtn = mMultilineRepl || inVR;
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
         const float clusterGap = 2.0f;
         const float clearReplW = 22.0f;
         const float histBtnW = 22.0f;
-        const float promptClusterW = clusterGap + clearReplW + (showHistArrows ? (2.0f * (clusterGap + histBtnW)) : 0.0f);
-        const float actionSlotW = showRunBtn ? 68.0f : (promptBtnH - 2.0f);
+        const float promptClusterW = stackPromptCluster
+                                         ? (clusterGap + clearReplW)
+                                         : (clusterGap + clearReplW + (showHistArrows ? (2.0f * (clusterGap + histBtnW)) : 0.0f));
+        const float actionSlotW = mMultilineRepl ? 0.0f : (showRunBtn ? 68.0f : (promptBtnH - 2.0f));
         // Associate [x] (+ VR [Up]/[Down] or borderless (i)) tightly with the input box and give generous
         // breathing room (16px right gap) before the Multi toggle in 2D 1-line mode.
-        const float gapBeforeAction = showRunBtn ? spacing : 4.0f;
-        const float gapAfterAction = showRunBtn ? spacing : 16.0f;
+        const float gapBeforeAction = mMultilineRepl ? spacing : (showRunBtn ? spacing : 4.0f);
+        const float gapAfterAction = mMultilineRepl ? 0.0f : (showRunBtn ? spacing : 16.0f);
         const float fontSzBody = ImGui::GetFontSize();
         const float togScaleBody = (ImGui::ToggleButtonDetail::GetToggleConfig().scale > 0.0f)
                                        ? ImGui::ToggleButtonDetail::GetToggleConfig().scale
@@ -1810,11 +2877,15 @@ protected:
         const float multiPillW = std::floor(multiPillH * 1.90f + 0.5f);
         const float multiToggleW = multiPillW + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Multi").x;
         const float helpBtnWidth = 54.0f;
+        const float rightStackW = multiToggleW + spacing + helpBtnWidth;
         const float inputWidth = std::max(
             140.0f,
-            ImGui::GetContentRegionAvail().x - promptClusterW - gapBeforeAction - actionSlotW - gapAfterAction - multiToggleW - spacing - helpBtnWidth);
+            ImGui::GetContentRegionAvail().x - promptClusterW - gapBeforeAction - actionSlotW - gapAfterAction - rightStackW);
 
         bool submitted = false;
+        bool replActive = false;
+        bool replHovered = false;
+        bool historyNavTriggered = false;
         ImVec2 replRectMin(0.0f, 0.0f);
         ImVec2 replRectMax(0.0f, 0.0f);
         if (replFont) {
@@ -1822,6 +2893,34 @@ protected:
         }
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.60f, 0.66f, 0.76f, 0.85f));
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.14f, 0.17f, 0.22f, 0.94f));
+        if (!mMultilineRepl && mReplBuf[0] == '\0' && mReplItemId != 0 && ImGui::GetActiveID() == mReplItemId) {
+            const ImGuiIO& io = ImGui::GetIO();
+            if ((io.KeyCtrl || io.KeySuper) && ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+                if (const char* clip = ImGui::GetClipboardText()) {
+                    if (std::strchr(clip, '\n') != nullptr) {
+                        std::string pasted(clip);
+                        pasted.erase(std::remove(pasted.begin(), pasted.end(), '\r'), pasted.end());
+                        if (pasted.size() >= sizeof(mReplBuf)) {
+                devcon::AppendConsoleMessage(
+                    "Clipboard text exceeded the 64 KB console prompt buffer and was truncated (save larger scripts to a .lua file and use Run File).",
+                    devcon::ConsolePrintLevel::Warning, false);
+            }
+            std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", pasted.c_str());
+                        mMultilineRepl = true;
+                        mAcLastText = mReplBuf;
+                        mAcLastCursor = static_cast<int>(std::strlen(mReplBuf));
+                        mHistoryPos = -1;
+                        mHistoryPopupOpen = false;
+                        CloseAutocomplete(true);
+                        ImGui::ClearActiveID();
+                        if (!inVR) {
+                            mRefocusRepl = true;
+                            mPendingCursorMove = 2;
+                        }
+                    }
+                }
+            }
+        }
         if (mRefocusRepl) {
             if (!inVR) {
                 ImGui::SetKeyboardFocusHere();
@@ -1829,13 +2928,16 @@ protected:
             mRefocusRepl = false;
         }
         if (mMultilineRepl) {
-            mVrWheelLatch.Reset();
-            ImGui::InputTextMultiline(
+            const ImGuiInputTextFlags multiFlags =
+                ImGuiInputTextFlags_EnterReturnsTrue |
+                ImGuiInputTextFlags_CallbackAlways |
+                ImGuiInputTextFlags_CallbackCompletion;
+            submitted = ImGui::InputTextMultiline(
                 "##DevConReplMulti",
                 mReplBuf,
                 sizeof(mReplBuf),
                 ImVec2(inputWidth, replBoxH),
-                ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_CallbackAlways,
+                multiFlags,
                 &FWLDevConsoleWindow::ReplHistoryCallbackStub,
                 this);
             mReplItemId = ImGui::GetItemID();
@@ -1843,12 +2945,35 @@ protected:
             replRectMax = ImGui::GetItemRectMax();
             mLastReplRectMin = replRectMin;
             mLastReplRectMax = replRectMax;
-            if (ImGui::IsItemActive()) {
+            replActive = ImGui::IsItemActive();
+            replHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+            if (replActive) {
                 const ImGuiIO& io = ImGui::GetIO();
-                if ((io.KeyCtrl || io.KeySuper) &&
-                    (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))) {
-                    submitted = true;
+                if (io.KeyAlt && !mHistory.empty()) {
+                    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+                        mPendingHistoryDelta -= 1;
+                        historyNavTriggered = true;
+                    } else if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+                        mPendingHistoryDelta += 1;
+                        historyNavTriggered = true;
+                    }
                 }
+            }
+            // Allow mouse-wheel history stepping in Multi mode whenever no vertical scrollbar is needed
+            // (<= 6 lines) OR while the History popup is already open (so rolling past a tall entry won't trap the wheel).
+            if ((replLineCount <= 6 || mHistoryPopupOpen) && !mHistory.empty()) {
+                const float wheel = mVrWheelLatch.EndItem(inVR, replRectMin, replRectMax, replHovered, true);
+                if (std::fabs(wheel) > 0.001f) {
+                    const int delta = (wheel > 0.0f) ? -1 : 1;
+                    historyNavTriggered = true;
+                    if (replActive) {
+                        mPendingHistoryDelta += delta;
+                    } else {
+                        StepHistory(delta, false);
+                    }
+                }
+            } else {
+                mVrWheelLatch.Reset();
             }
         } else {
             ImGui::SetNextItemWidth(inputWidth);
@@ -1856,7 +2981,7 @@ protected:
                 "##DevConReplInput",
                 mReplBuf,
                 sizeof(mReplBuf),
-                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackAlways,
+                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackAlways,
                 &FWLDevConsoleWindow::ReplHistoryCallbackStub,
                 this);
             mReplItemId = ImGui::GetItemID();
@@ -1864,6 +2989,8 @@ protected:
             replRectMax = ImGui::GetItemRectMax();
             mLastReplRectMin = replRectMin;
             mLastReplRectMax = replRectMax;
+            replActive = ImGui::IsItemActive();
+            replHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
 
             // Mouse-wheel / VR thumbstick history stepping ("thumbstickin' roll-up")
             // with forgiving VR capture halo so wrist drift never slips off onto the log above.
@@ -1876,7 +3003,8 @@ protected:
             if (std::fabs(wheel) > 0.001f) {
                 // Wheel UP (> 0) -> older history (same as Up arrow); wheel DOWN (< 0) -> newer / empty
                 const int delta = (wheel > 0.0f) ? -1 : 1;
-                if (ImGui::IsItemActive()) {
+                historyNavTriggered = true;
+                if (replActive) {
                     mPendingHistoryDelta += delta;
                 } else {
                     StepHistory(delta, false);
@@ -1886,6 +3014,78 @@ protected:
         ImGui::PopStyleColor(2);
         if (replFont) {
             ImGui::PopFont();
+        }
+
+        // Handle Esc dismissal & Enter acceptance when user explicitly navigated suggestions
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (mAcOpen) {
+                CloseAutocomplete(true);
+            } else if (mHistoryPopupOpen) {
+                mHistoryPopupOpen = false;
+            }
+        }
+        if (submitted && mAcOpen && mAcUserNavigated && !mAcCandidates.empty()) {
+            const int selIdx = std::max(0, std::min(mAcSelected, static_cast<int>(mAcCandidates.size()) - 1));
+            QueueAcAcceptance(mAcCandidates[static_cast<size_t>(selIdx)]);
+            submitted = false;
+            if (!inVR) {
+                mRefocusRepl = true;
+            }
+        }
+
+        // Draw crisp 2-line hint with matching mini 3D keycaps inside empty Multi box
+        if (mMultilineRepl && mReplBuf[0] == '\0' && replRectMax.x > replRectMin.x) {
+            ImFont* hf = replFont ? replFont : monoFont;
+            if (hf) ImGui::PushFont(hf);
+            const float hfSize = 14.0f;
+            const ImGuiStyle& st = ImGui::GetStyle();
+            const ImVec2 clipMin(replRectMin.x + st.FramePadding.x, replRectMin.y + st.FramePadding.y);
+            const ImVec2 clipMax(replRectMax.x - st.FramePadding.x, replRectMax.y - st.FramePadding.y);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImU32 hintCol = IM_COL32(172, 184, 202, 178);
+            const float capFontSz = 12.0f;
+            const float capH = 16.0f;
+            const float capPadX = 4.0f;
+            const float capBevel = 1.0f;
+
+            auto drawTextRun = [&](float& x, float lineY, const char* txt) {
+                dl->AddText(ImGui::GetFont(), hfSize, ImVec2(x, lineY), hintCol, txt);
+                x += ImGui::GetFont()->CalcTextSizeA(hfSize, FLT_MAX, 0.0f, txt).x;
+            };
+            auto drawKeycap = [&](float& x, float lineY, const char* label) {
+                const ImVec2 lsz = ImGui::GetFont()->CalcTextSizeA(capFontSz, FLT_MAX, 0.0f, label);
+                const float kw = std::floor(lsz.x + capPadX * 2.0f + 0.5f);
+                const float kx = std::floor(x + 2.0f + 0.5f);
+                const float ky = std::floor(lineY + (hfSize - capH) * 0.5f + 0.5f);
+                const ImVec2 kMin(kx, ky);
+                const ImVec2 kMax(kx + kw, ky + capH);
+                dl->AddRectFilled(ImVec2(kMin.x, kMin.y + capBevel), kMax, IM_COL32(16, 18, 24, 170), 3.0f);
+                dl->AddRectFilled(kMin, ImVec2(kMax.x, kMax.y - capBevel), IM_COL32(46, 51, 62, 182), 3.0f);
+                dl->AddRect(kMin, ImVec2(kMax.x, kMax.y - capBevel), IM_COL32(124, 136, 156, 160), 3.0f, 0, 1.0f);
+                const float ty = std::floor(kMin.y + ((capH - capBevel) - capFontSz) * 0.5f + 0.5f);
+                dl->AddText(ImGui::GetFont(), capFontSz, ImVec2(kMin.x + capPadX, ty), hintCol, label);
+                x = kMax.x + 2.0f;
+            };
+
+            dl->PushClipRect(clipMin, clipMax, true);
+            const float line1Y = std::floor(clipMin.y + 3.0f);
+            float x1 = clipMin.x;
+            drawTextRun(x1, line1Y, "Enter Lua here (");
+            drawKeycap(x1, line1Y, "Enter");
+            drawTextRun(x1, line1Y, " adds new line; arrows edit text)");
+
+            const float line2Y = std::floor(line1Y + hfSize + 7.0f);
+            float x2 = clipMin.x;
+            drawTextRun(x2, line2Y, "Press ");
+            drawKeycap(x2, line2Y, "Ctrl+Enter");
+            drawTextRun(x2, line2Y, " or ");
+            drawKeycap(x2, line2Y, "Run");
+            drawTextRun(x2, line2Y, " to execute; ");
+            drawKeycap(x2, line2Y, "Alt+Up/Dn");
+            drawTextRun(x2, line2Y, " or wheel for history");
+
+            dl->PopClipRect();
+            if (hf) ImGui::PopFont();
         }
 
         // Draw crisp 1-step-smaller monospace hint + inline [Up] keycap when 1-line prompt is empty
@@ -1935,23 +3135,31 @@ protected:
         }
 
         // Inline prompt cluster immediately right of input box:
-        // - Always show [x] Clear (matches Filter [x] above; preserves history).
-        // - In VR only, also show [Up] / [Down] history buttons (never reclaiming keyboard focus
-        //   so X-Plane's giant VR keyboard doesn't pop up during wand-driven history recall).
+        // - In Multi mode: vertical 22px column [x] / [Up] / [Down] hugging the right edge (+48px wider box!).
+        // - In 1-line mode: horizontal [x] (+ [Up] [Down] in VR only).
         ImGui::SameLine(0.0f, clusterGap);
         const bool hasReplText = (mReplBuf[0] != '\0' || mHistoryPos != -1);
+        const float clusterBtnH = stackPromptCluster ? stackBtnH : promptBtnH;
+        if (stackPromptCluster) {
+            ImGui::BeginGroup();
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, stackGapY));
+        }
         if (flywithlua::DrawClearFilterButton(
                 "##ClearDevConRepl",
                 hasReplText,
                 clearReplW,
-                promptBtnH,
+                clusterBtnH,
                 "**Clear Prompt Input**\n\nClears the current input line and resets back to a fresh prompt (saved command history is preserved).",
                 "**Clear Prompt Input**  <pill bg=#555B66 fg=#F0F2F5>EMPTY</pill>\n\nThe prompt is already empty.")) {
             mReplBuf[0] = '\0';
             mHistoryPos = -1;
+            mHistoryPopupOpen = false;
+            CloseAutocomplete(false);
+            mAcLastText.clear();
+            mAcLastCursor = 0;
             if (!inVR) {
                 mRefocusRepl = true;
-                mMoveCursorToEnd = true;
+                mPendingCursorMove = 1;
             }
         }
 
@@ -1961,16 +3169,23 @@ protected:
                 bool clicked = false;
                 if (isDisabled) {
                     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.42f);
-                    ImGui::Button(id, ImVec2(histBtnW, promptBtnH));
+                    ImGui::Button(id, ImVec2(histBtnW, clusterBtnH));
                     ImGui::PopStyleVar();
                 } else {
-                    clicked = ImGui::ButtonLink(id, ImVec2(histBtnW, promptBtnH));
+                    clicked = ImGui::ButtonLink(id, ImVec2(histBtnW, clusterBtnH));
                 }
                 const ImVec2 bMin = ImGui::GetItemRectMin();
                 const ImVec2 bMax = ImGui::GetItemRectMax();
                 const bool hov = ImGui::IsItemHovered();
+                if (hov && !mHistory.empty()) {
+                    const float mw = ImGui::GetIO().MouseWheel;
+                    if (std::fabs(mw) > 0.001f) {
+                        StepHistory((mw > 0.0f) ? -1 : 1, !inVR);
+                        historyNavTriggered = true;
+                    }
+                }
                 ImDrawList* dl = ImGui::GetWindowDrawList();
-                const float iconSz = std::max(10.0f, std::floor(std::min(histBtnW, promptBtnH) * 0.50f));
+                const float iconSz = std::max(9.0f, std::floor(std::min(histBtnW, clusterBtnH) * 0.50f));
                 const float ix = std::floor(0.5f * (bMin.x + bMax.x - iconSz) + 0.5f);
                 const float iy = std::floor(0.5f * (bMin.y + bMax.y - iconSz) + 0.5f);
                 ImVec4 txtCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -1984,35 +3199,47 @@ protected:
                 return clicked;
             };
 
-            ImGui::SameLine(0.0f, clusterGap);
+            if (!stackPromptCluster) {
+                ImGui::SameLine(0.0f, clusterGap);
+            }
             const bool canStepOlder = !mHistory.empty() && mHistoryPos != 0;
             if (drawHistoryArrowBtn(
                     "##DevConHistUp",
                     "arrow-up",
                     canStepOlder,
-                    "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)\n\nRecalls the previous command from persistent history without opening the VR keyboard.",
+                    inVR
+                        ? "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)\n\nRecalls the previous command from persistent history without opening the VR keyboard."
+                        : "**Previous Command** (<kbd>Alt+\xE2\x86\x91</kbd>)\n\nRecalls the previous command from persistent history (also via <kbd>Alt+\xE2\x86\x91</kbd> or mouse wheel).",
                     mHistory.empty()
-                        ? "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)  <pill bg=#555B66 fg=#F0F2F5>EMPTY</pill>\n\nNo saved commands in history yet."
-                        : "**Previous Command** (<kbd>\xE2\x86\x91</kbd>)  <pill bg=#555B66 fg=#F0F2F5>OLDEST</pill>\n\nAlready at the oldest entry in command history.")) {
+                        ? "**Previous Command**  <pill bg=#555B66 fg=#F0F2F5>EMPTY</pill>\n\nNo saved commands in history yet."
+                        : "**Previous Command**  <pill bg=#555B66 fg=#F0F2F5>OLDEST</pill>\n\nAlready at the oldest entry in command history.")) {
                 StepHistory(-1);
+                historyNavTriggered = true;
             }
 
-            ImGui::SameLine(0.0f, clusterGap);
+            if (!stackPromptCluster) {
+                ImGui::SameLine(0.0f, clusterGap);
+            }
             const bool canStepNewer = (mHistoryPos != -1);
             if (drawHistoryArrowBtn(
                     "##DevConHistDown",
                     "arrow-down",
                     canStepNewer,
-                    "**Next Command** (<kbd>\xE2\x86\x93</kbd>)\n\nSteps forward to a newer command in history (or returns to a fresh empty prompt).",
-                    "**Next Command** (<kbd>\xE2\x86\x93</kbd>)  <pill bg=#555B66 fg=#F0F2F5>NEWEST</pill>\n\nAlready at the newest prompt line.")) {
+                    inVR
+                        ? "**Next Command** (<kbd>\xE2\x86\x93</kbd>)\n\nSteps forward to a newer command in history (or returns to a fresh empty prompt)."
+                        : "**Next Command** (<kbd>Alt+\xE2\x86\x93</kbd>)\n\nSteps forward to a newer command in history (also via <kbd>Alt+\xE2\x86\x93</kbd> or mouse wheel).",
+                    "**Next Command**  <pill bg=#555B66 fg=#F0F2F5>NEWEST</pill>\n\nAlready at the newest prompt line.")) {
                 StepHistory(+1);
+                historyNavTriggered = true;
             }
         }
+        if (stackPromptCluster) {
+            ImGui::PopStyleVar();
+            ImGui::EndGroup();
+        }
 
-        ImGui::SameLine(0.0f, gapBeforeAction);
-        if (showRunBtn) {
-            // Multiline mode OR VR 1-line mode: crisp vector Return-arrow [ ↵ Run ] button
-            if (ImGui::ButtonLink("##DevConRunBtn", ImVec2(actionSlotW, promptBtnH))) {
+        auto drawHorizontalRunButton = [&](float btnW, float btnH) {
+            if (ImGui::ButtonLink("##DevConRunBtn", ImVec2(btnW, btnH))) {
                 submitted = true;
             }
             const ImVec2 bMin = ImGui::GetItemRectMin();
@@ -2021,12 +3248,11 @@ protected:
             {
                 ImDrawList* dl = ImGui::GetWindowDrawList();
                 const ImVec2 lblSz = ImGui::CalcTextSize("Run");
-                const float arrowW = 11.0f;
-                const float gap = 5.0f;
+                const float arrowW = 12.0f;
+                const float gap = 6.0f;
                 const float startX = bMin.x + (bMax.x - bMin.x - (arrowW + gap + lblSz.x)) * 0.5f;
                 const float cy = 0.5f * (bMin.y + bMax.y);
                 const ImU32 col = bHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(230, 236, 242, 235);
-                // Vector carriage-return glyph (down-then-left with arrowhead)
                 const ImVec2 shaft[3] = {
                     ImVec2(startX + arrowW - 1.0f, cy - 4.0f),
                     ImVec2(startX + arrowW - 1.0f, cy + 2.0f),
@@ -2043,70 +3269,98 @@ protected:
             ImGui::TimedTooltip::TextMD(
                 "%s",
                 mMultilineRepl
-                    ? "**Run Multiline Lua Block** (<kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd>)\n\nExecutes safely via `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts."
+                    ? "**Run Multiline Lua Block** (<kbd>Ctrl+Enter</kbd>)\n\nExecutes safely via `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts."
                     : "**Run Lua Prompt** (<kbd>Enter</kbd>)\n\nExecutes the prompt line safely via `lua_pcall` without needing a keyboard -- syntax or runtime errors print in red and **never** halt Lua or quarantine scripts.");
-        } else {
-            // Single-line mode: clean borderless circular (i) icon hugging the input box
-            // (click toggles tooltip ON/OFF immediately!)
-            const ImVec2 pMin = ImGui::GetCursorScreenPos();
-            const ImVec2 pMax(pMin.x + actionSlotW, pMin.y + promptBtnH);
-            ImGui::InvisibleButton("##DevConPromptInfoPill", ImVec2(actionSlotW, promptBtnH));
-            ImGui::Detail::RegisterItemTooltipToggle(true);
-            const bool infoHov = ImGui::IsItemHovered();
-            if (infoHov) {
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            }
-            {
-                ImDrawList* dl = ImGui::GetWindowDrawList();
-                const float cx = std::floor(0.5f * (pMin.x + pMax.x)) + 0.5f;
-                const float cy = std::floor(0.5f * (pMin.y + pMax.y)) + 0.5f;
-                const float r = std::max(6.5f, std::floor(promptBtnH * 0.34f));
+        };
 
-                if (infoHov) {
-                    dl->AddCircleFilled(ImVec2(cx, cy), r + 2.5f, IM_COL32(130, 175, 240, 55), 24);
+        auto drawMultiAndHelpRow = [&]() {
+            if (ImGui::ToggleButton("Multi##ToggleMulti", &mMultilineRepl)) {
+                flywithlua::scu::UpdatePrefInIniFile("DevConMultiline", mMultilineRepl ? "1" : "0");
+                if (mMultilineRepl && mHistoryPos >= 0 && mHistoryPos < static_cast<int>(mHistory.size())) {
+                    std::string raw = mHistory[static_cast<size_t>(mHistoryPos)];
+                    raw.erase(std::remove(raw.begin(), raw.end(), '\r'), raw.end());
+                    std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", raw.c_str());
+                    mAcLastText = mReplBuf;
+                    mAcLastCursor = 0;
                 }
-                // Crisp circular (i) badge without outer rectangular frame
-                dl->AddCircleFilled(ImVec2(cx, cy), r, infoHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(216, 224, 236, 225), 24);
-                dl->AddCircleFilled(ImVec2(cx, cy - r * 0.42f), std::max(1.1f, r * 0.16f), IM_COL32(30, 34, 42, 255), 12);
-                dl->AddRectFilled(
-                    ImVec2(cx - r * 0.15f, cy - r * 0.12f),
-                    ImVec2(cx + r * 0.15f, cy + r * 0.52f),
-                    IM_COL32(30, 34, 42, 255),
-                    0.5f);
+                if (!inVR) {
+                    mRefocusRepl = true;
+                }
             }
             ImGui::TimedTooltip::TextMD(
-                "**Protected Lua Prompt** (Press <kbd>Enter</kbd> to Run)\n\n"
-                "Everything typed here executes safely inside `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or move scripts to Quarantine.\n\n"
-                "* Press <kbd>Enter</kbd> to run (toggle **Multi** for a 4-line editor)\n"
-                "* Press <kbd>\xE2\x86\x91</kbd> / <kbd>\xE2\x86\x93</kbd> (or scroll wheel over prompt) for persistent command history\n"
-                "* Type `=expr` or any `path/to/dataref[i]` to inspect values directly (even when Lua is halted)");
-        }
+                mMultilineRepl
+                    ? "**Multiline Editor Mode**  <badge=success>ON</badge>\n\nAuto-growing Lua editor (<kbd>Enter</kbd> adds newlines; click **Run** or press <kbd>Ctrl+Enter</kbd> to execute; use the **\xE2\x86\x91** / **\xE2\x86\x93** buttons, <kbd>Alt+\xE2\x86\x91</kbd> / <kbd>Alt+\xE2\x86\x93</kbd>, or mouse wheel for history). Toggle OFF to return to 1-line mode."
+                    : "**Multiline Editor Mode**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nSingle-line mode (<kbd>Enter</kbd> executes, <kbd>\xE2\x86\x91</kbd>/<kbd>\xE2\x86\x93</kbd> recalls history). Toggle ON to expand into a multiline Lua editor.");
 
-        ImGui::SameLine(0.0f, gapAfterAction);
-        if (ImGui::ToggleButton("Multi##ToggleMulti", &mMultilineRepl)) {
-            flywithlua::scu::UpdatePrefInIniFile("DevConMultiline", mMultilineRepl ? "1" : "0");
-            if (!inVR) {
-                mRefocusRepl = true;
+            ImGui::SameLine();
+            if (replFont) ImGui::PushFont(replFont);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 1.0f, 1.0f));
+            if (ImGui::ButtonLink(":help##DevConHelpCmd", ImVec2(helpBtnWidth, promptBtnH))) {
+                ExecuteReplCommand(":help");
             }
-        }
-        ImGui::TimedTooltip::TextMD(
-            mMultilineRepl
-                ? "**Multiline Editor Mode**  <badge=success>ON</badge>\n\n4-line Lua editor (`Enter` adds newlines; click **Run** or press `Ctrl/Cmd+Enter` to execute). Toggle OFF to return to 1-line mode."
-                : "**Multiline Editor Mode**  <pill bg=#555B66 fg=#F0F2F5>OFF</pill>\n\nSingle-line mode (<kbd>Enter</kbd> executes, <kbd>\xE2\x86\x91</kbd>/<kbd>\xE2\x86\x93</kbd> recalls history). Toggle ON to expand into a 4-line Lua editor.");
+            ImGui::PopStyleColor();
+            if (replFont) ImGui::PopFont();
+            ImGui::TimedTooltip::TextMD(
+                "**Run `:help`**\n\nInjects `:help` into the console above to list prompt shortcuts (`=expr`, `path/to/dr[i]`, `:manual`, `:reload`, `:qt`, `:clear`).");
+        };
 
-        ImGui::SameLine();
-        if (replFont) ImGui::PushFont(replFont);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.85f, 1.0f, 1.0f));
-        if (ImGui::ButtonLink(":help##DevConHelpCmd", ImVec2(helpBtnWidth, promptBtnH))) {
-            ExecuteReplCommand(":help");
+        ImGui::SameLine(0.0f, gapBeforeAction);
+        if (mMultilineRepl) {
+            // Multiline mode: stack [(*) Multi  :help] on Row 1 directly ABOVE a full-width [ ↵ Run ] button
+            // on Rows 2-3 -- maximizes input box width while keeping Multi pinned in the exact same spot!
+            ImGui::BeginGroup();
+            drawMultiAndHelpRow();
+            const float runRowH = std::max(promptBtnH, minMultiStackH - promptBtnH - 5.0f);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1.0f);
+            drawHorizontalRunButton(rightStackW, runRowH);
+            ImGui::EndGroup();
+        } else {
+            if (showRunBtn) {
+                drawHorizontalRunButton(actionSlotW, promptBtnH);
+            } else {
+                // Single-line 2D mode: clean borderless circular (i) icon hugging the input box
+                const ImVec2 pMin = ImGui::GetCursorScreenPos();
+                const ImVec2 pMax(pMin.x + actionSlotW, pMin.y + promptBtnH);
+                ImGui::InvisibleButton("##DevConPromptInfoPill", ImVec2(actionSlotW, promptBtnH));
+                ImGui::Detail::RegisterItemTooltipToggle(true);
+                const bool infoHov = ImGui::IsItemHovered();
+                if (infoHov) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                }
+                {
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    const float cx = std::floor(0.5f * (pMin.x + pMax.x)) + 0.5f;
+                    const float cy = std::floor(0.5f * (pMin.y + pMax.y)) + 0.5f;
+                    const float r = std::max(6.5f, std::floor(promptBtnH * 0.34f));
+
+                    if (infoHov) {
+                        dl->AddCircleFilled(ImVec2(cx, cy), r + 2.5f, IM_COL32(130, 175, 240, 55), 24);
+                    }
+                    dl->AddCircleFilled(ImVec2(cx, cy), r, infoHov ? IM_COL32(255, 255, 255, 255) : IM_COL32(216, 224, 236, 225), 24);
+                    dl->AddCircleFilled(ImVec2(cx, cy - r * 0.42f), std::max(1.1f, r * 0.16f), IM_COL32(30, 34, 42, 255), 12);
+                    dl->AddRectFilled(
+                        ImVec2(cx - r * 0.15f, cy - r * 0.12f),
+                        ImVec2(cx + r * 0.15f, cy + r * 0.52f),
+                        IM_COL32(30, 34, 42, 255),
+                        0.5f);
+                }
+                ImGui::TimedTooltip::TextMD(
+                    "**Protected Lua Prompt** (Press <kbd>Enter</kbd> to Run)\n\n"
+                    "Everything typed here executes safely inside `lua_pcall` -- syntax or runtime errors print in red and **never** halt Lua or move scripts to Quarantine.\n\n"
+                    "* **Live Autocomplete:** Pops up automatically for Lua globals, `table.member`, `:commands`, and XP12 DataRefs inside quotes -- press <kbd>Tab</kbd> (or click) to accept, <kbd>\xE2\x86\x91</kbd>/<kbd>\xE2\x86\x93</kbd> to pick, <kbd>Esc</kbd> to close\n"
+                    "* Press <kbd>Enter</kbd> to run (toggle **Multi** for an auto-growing multiline editor)\n"
+                    "* Press <kbd>\xE2\x86\x91</kbd> / <kbd>\xE2\x86\x93</kbd> (or scroll wheel over prompt) for persistent command history, or double-click any `> ...` line in the log above to recall it\n"
+                    "* Type `=expr` or any `path/to/dataref[i]` to inspect values directly (even when Lua is halted)");
+            }
+
+            ImGui::SameLine(0.0f, gapAfterAction);
+            drawMultiAndHelpRow();
         }
-        ImGui::PopStyleColor();
-        if (replFont) ImGui::PopFont();
-        ImGui::TimedTooltip::TextMD(
-            "**Run `:help`**\n\nInjects `:help` into the console above to list prompt shortcuts (`=expr`, `path/to/dr[i]`, `:reload`, `:qt`, `:clear`).");
 
         if (submitted) {
-            std::string cmd = Trim(mReplBuf);
+            CloseAutocomplete(false);
+            mHistoryPopupOpen = false;
+            std::string cmd = StripReplPromptPrefix(mReplBuf);
             if (!cmd.empty()) {
                 if (mHistory.empty() || mHistory.back() != cmd) {
                     mHistory.push_back(cmd);
@@ -2119,12 +3373,82 @@ protected:
                 gPendingReplCommand = cmd;
             }
             mReplBuf[0] = '\0';
+            mAcLastText.clear();
+            mAcLastCursor = 0;
             if (!inVR) {
                 mRefocusRepl = true;
             }
         }
 
+        const ImVec2 consoleWinPos = ImGui::GetWindowPos();
+        const ImVec2 consoleWinSize = ImGui::GetWindowSize();
+
         flywithlua::EndWindowChromeBody();
+
+        // Modal Lua Script File Picker (called unconditionally so ImGee's FileDialogState resets cleanly
+        // when closed, guaranteeing each preset folder opens in its requested directory).
+        if (ImGui::OpenFileDialog("Run Lua Script##DevConRunFile",
+                                  &mRunFileDialogOpen,
+                                  &mRunFileChosenPath,
+                                  mRunFileStartDir.c_str(),
+                                  ".lua;.fwl",
+                                  "Run"))
+        {
+            if (!mRunFileChosenPath.empty()) {
+                const std::string cmd = BuildRunScriptReplCommand(mRunFileChosenPath);
+                if (mHistory.empty() || mHistory.back() != cmd) {
+                    mHistory.push_back(cmd);
+                    if (mHistory.size() > kMaxReplHistory) {
+                        mHistory.erase(mHistory.begin());
+                    }
+                    SaveReplHistoryToDisk(mHistory);
+                }
+                mHistoryPos = -1;
+                gPendingReplCommand = cmd;
+            }
+        }
+
+        // Subtle half-opacity crimson outer frame perimeter when halted by a script error
+        // (drawn AFTER EndWindowChromeBody so it sits cleanly on the true outer window edge).
+        if (!flywithlua::LuaIsRunning && !gStoppedByUser) {
+            const ImVec2 outerPos = ImGui::GetWindowPos();
+            const ImVec2 outerSize = ImGui::GetWindowSize();
+            ImDrawList* outerDl = ImGui::GetWindowDrawList();
+            const float r = ImGui::GetStyle().WindowRounding;
+            outerDl->AddRect(
+                ImVec2(outerPos.x + 1.0f, outerPos.y + 1.0f),
+                ImVec2(outerPos.x + outerSize.x - 1.0f, outerPos.y + outerSize.y - 1.0f),
+                IM_COL32(230, 68, 68, 110),
+                r,
+                0,
+                2.0f);
+        }
+
+        // Draw floating live autocomplete popup OR history context popup strictly inside Dev Console bounds
+        if (mAcOpen && !mAcCandidates.empty()) {
+            mHistoryPopupOpen = false;
+            mHistoryPopupHovered = false;
+            if (!replActive && !mAcPopupHovered && !mPendingAcApply && !mRefocusRepl) {
+                CloseAutocomplete(false);
+            } else {
+                DrawAutocompletePopup(consoleWinPos, consoleWinSize, replRectMin, replRectMax, replFont ? replFont : monoFont, inVR);
+            }
+        } else {
+            mAcPopupHovered = false;
+            if (mHistoryPopupOpen && !mHistory.empty() && mHistoryPos >= 0 && mHistoryPos < static_cast<int>(mHistory.size())) {
+                const bool clickedOutside =
+                    (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) &&
+                    !replActive && !replHovered && !mHistoryPopupHovered && !historyNavTriggered;
+                if (clickedOutside) {
+                    mHistoryPopupOpen = false;
+                } else {
+                    DrawHistoryPopup(consoleWinPos, consoleWinSize, logTopScreenY, replRectMin, replRectMax, replFont ? replFont : monoFont, inVR);
+                }
+            } else {
+                mHistoryPopupOpen = false;
+                mHistoryPopupHovered = false;
+            }
+        }
 
         if (bodyFont) {
             ImGui::PopFont();
@@ -2151,16 +3475,492 @@ private:
             }
         }
         if (prevPos != mHistoryPos) {
+            CloseAutocomplete(true);
             if (mHistoryPos >= 0) {
                 const std::string& raw = mHistory[static_cast<size_t>(mHistoryPos)];
-                const std::string text = mMultilineRepl ? raw : CollapseNewlinesToSpaces(raw);
+                std::string text = mMultilineRepl ? raw : CollapseNewlinesToSpaces(raw);
+                text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
                 std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", text.c_str());
+                mHistoryPopupOpen = true;
+                mHistoryScrollToSelected = true;
             } else {
                 mReplBuf[0] = '\0';
+                mHistoryPopupOpen = false;
             }
+            mAcLastText = mReplBuf;
+            mAcLastCursor = 0;
             if (refocusIn2D && !IsInVR()) {
                 mRefocusRepl = true;
-                mMoveCursorToEnd = true;
+                mPendingCursorMove = 1;
+            }
+        } else if (mHistoryPos >= 0) {
+            mHistoryPopupOpen = true;
+            mHistoryScrollToSelected = true;
+        }
+    }
+
+    void CloseAutocomplete(bool dismissed) {
+        mAcOpen = false;
+        mAcCandidates.clear();
+        mAcSelected = 0;
+        mAcUserNavigated = false;
+        mAcScrollToSelected = false;
+        mAcPopupHovered = false;
+        if (dismissed) {
+            mAcDismissed = true;
+        }
+    }
+
+    void QueueAcAcceptance(const AcCandidate& cand) {
+        mPendingAcApply = true;
+        mPendingAcStart = mAcCtx.tokenStart;
+        mPendingAcEnd = mAcCtx.tokenEnd;
+        mPendingAcText = cand.text;
+        mPendingAcIsTable = cand.isTable;
+        CloseAutocomplete(false);
+    }
+
+    void RefreshAutocomplete(const char* buf, int cursorPos, bool forced) {
+        if (!forced && mAcDismissed) {
+            return;
+        }
+        AcQueryContext ctx = ParseAutocompleteContext(buf, cursorPos, forced);
+        if (ctx.kind == AcKind::None) {
+            CloseAutocomplete(false);
+            return;
+        }
+        std::vector<AcCandidate> next;
+        CollectAutocompleteCandidates(ctx, forced, next);
+        if (next.empty()) {
+            CloseAutocomplete(false);
+            return;
+        }
+        // Preserve previously selected candidate text if still present
+        std::string prevText;
+        if (mAcOpen && mAcSelected >= 0 && mAcSelected < static_cast<int>(mAcCandidates.size())) {
+            prevText = mAcCandidates[static_cast<size_t>(mAcSelected)].text;
+        }
+        mAcCtx = std::move(ctx);
+        mAcCandidates = std::move(next);
+        mAcOpen = true;
+        mAcSelected = 0;
+        mAcUserNavigated = false;
+        if (!prevText.empty()) {
+            for (size_t i = 0; i < mAcCandidates.size(); ++i) {
+                if (mAcCandidates[i].text == prevText) {
+                    mAcSelected = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+        mAcScrollToSelected = true;
+    }
+
+    void DrawAutocompletePopup(
+        const ImVec2& consoleWinPos,
+        const ImVec2& consoleWinSize,
+        const ImVec2& replRectMin,
+        const ImVec2& replRectMax,
+        ImFont* monoFont,
+        bool inVR) {
+        const size_t count = mAcCandidates.size();
+        if (count == 0 || replRectMax.x <= replRectMin.x) {
+            return;
+        }
+
+        const float pad = 8.0f;
+        const float maxAvailW = std::max(220.0f, consoleWinSize.x - 2.0f * pad);
+        const float desiredW = (mAcCtx.kind == AcKind::DataRef)
+            ? std::min(maxAvailW, std::max(420.0f, replRectMax.x - replRectMin.x))
+            : std::min(maxAvailW, std::max(300.0f, std::min(480.0f, replRectMax.x - replRectMin.x)));
+
+        const float rowH = 21.0f;
+        const float footerH = 20.0f;
+        const int visibleRows = std::min(static_cast<int>(count), 9);
+        const float maxAvailH = std::max(72.0f, (replRectMin.y - consoleWinPos.y) - 16.0f);
+        const float listH = std::min(static_cast<float>(visibleRows) * rowH + 6.0f, std::max(rowH + 6.0f, maxAvailH - footerH - 12.0f));
+        const float popupH = listH + footerH + 12.0f;
+
+        float popupX = replRectMin.x;
+        if (popupX + desiredW > consoleWinPos.x + consoleWinSize.x - pad) {
+            popupX = consoleWinPos.x + consoleWinSize.x - pad - desiredW;
+        }
+        if (popupX < consoleWinPos.x + pad) {
+            popupX = consoleWinPos.x + pad;
+        }
+        const float popupY = std::max(consoleWinPos.y + pad, replRectMin.y - popupH - 4.0f);
+
+        ImGui::SetNextWindowPos(ImVec2(std::floor(popupX), std::floor(popupY)), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(std::floor(desiredW), std::floor(popupH)), ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 5.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.095f, 0.115f, 0.150f, 0.97f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.35f, 0.52f, 0.76f, 0.85f));
+
+        const ImGuiWindowFlags flags =
+            ImGuiWindowFlags_NoTitleBar |
+            ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoFocusOnAppearing |
+            ImGuiWindowFlags_NoNav |
+            ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse;
+
+        bool hoveredAny = false;
+        if (ImGui::Begin("##DevConAcPopup", nullptr, flags)) {
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+            hoveredAny = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+
+            if (ImGui::BeginChild("##DevConAcList", ImVec2(0.0f, listH), false)) {
+                if (ImGui::IsWindowHovered()) {
+                    hoveredAny = true;
+                }
+                if (monoFont) {
+                    ImGui::PushFont(monoFont);
+                }
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float badgeAreaW = (mAcCtx.kind == AcKind::DataRef) ? 48.0f : 38.0f;
+
+                for (size_t i = 0; i < count; ++i) {
+                    const AcCandidate& c = mAcCandidates[i];
+                    const bool isSel = (static_cast<int>(i) == mAcSelected);
+
+                    ImGui::PushID(static_cast<int>(i));
+                    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+                    const float rowW = std::max(100.0f, ImGui::GetContentRegionAvail().x);
+                    const ImVec2 rowMax(rowMin.x + rowW, rowMin.y + rowH);
+
+                    const bool clicked = ImGui::InvisibleButton("##ac_row", ImVec2(rowW, rowH));
+                    const bool rowHov = ImGui::IsItemHovered();
+                    if (rowHov) {
+                        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                        hoveredAny = true;
+                    }
+
+                    if (isSel) {
+                        const ImU32 bgCol = mAcUserNavigated
+                            ? IM_COL32(52, 92, 146, 225)
+                            : IM_COL32(42, 68, 108, 175);
+                        dl->AddRectFilled(rowMin, rowMax, bgCol, 3.0f);
+                        if (mAcScrollToSelected) {
+                            ImGui::SetScrollHereY(0.5f);
+                            mAcScrollToSelected = false;
+                        }
+                    } else if (rowHov) {
+                        dl->AddRectFilled(rowMin, rowMax, IM_COL32(46, 56, 74, 155), 3.0f);
+                    }
+
+                    // Candidate text with highlighted matching prefix/substring
+                    const float textY = std::floor(rowMin.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f);
+                    const float textX = rowMin.x + 6.0f;
+                    const float textMaxX = rowMax.x - badgeAreaW - 6.0f;
+                    dl->PushClipRect(ImVec2(textX, rowMin.y), ImVec2(textMaxX, rowMax.y), true);
+
+                    const ImU32 baseCol = isSel ? IM_COL32(246, 250, 255, 255) : IM_COL32(214, 222, 234, 240);
+                    const ImU32 hiCol = IM_COL32(105, 206, 255, 255);
+                    if (c.matchLen > 0 && c.matchStart >= 0 &&
+                        static_cast<size_t>(c.matchStart + c.matchLen) <= c.text.size()) {
+                        float x = textX;
+                        if (c.matchStart > 0) {
+                            const char* p0 = c.text.c_str();
+                            const char* p1 = p0 + c.matchStart;
+                            dl->AddText(ImVec2(x, textY), baseCol, p0, p1);
+                            x += ImGui::CalcTextSize(p0, p1).x;
+                        }
+                        const char* m0 = c.text.c_str() + c.matchStart;
+                        const char* m1 = m0 + c.matchLen;
+                        dl->AddText(ImVec2(x, textY), hiCol, m0, m1);
+                        x += ImGui::CalcTextSize(m0, m1).x;
+                        if (static_cast<size_t>(c.matchStart + c.matchLen) < c.text.size()) {
+                            const char* t0 = m1;
+                            const char* t1 = c.text.c_str() + c.text.size();
+                            dl->AddText(ImVec2(x, textY), baseCol, t0, t1);
+                        }
+                    } else {
+                        dl->AddText(ImVec2(textX, textY), baseCol, c.text.c_str());
+                    }
+                    dl->PopClipRect();
+
+                    // Color-coded right-aligned type badge
+                    ImU32 badgeCol = IM_COL32(148, 163, 184, 220);
+                    if (c.badge == "fn") badgeCol = IM_COL32(110, 195, 255, 240);
+                    else if (c.badge == "tbl") badgeCol = IM_COL32(250, 196, 102, 240);
+                    else if (c.badge == "cmd") badgeCol = IM_COL32(94, 234, 212, 240);
+                    else if (c.badge == "kw") badgeCol = IM_COL32(186, 152, 255, 235);
+                    else if (c.isWritable) badgeCol = IM_COL32(116, 224, 154, 240);
+                    else if (c.badge == "num" || c.badge == "int" || c.badge == "flt" || c.badge == "dbl") badgeCol = IM_COL32(138, 224, 184, 230);
+                    else if (c.badge == "str") badgeCol = IM_COL32(248, 165, 134, 230);
+
+                    const ImVec2 bSz = ImGui::CalcTextSize(c.badge.c_str());
+                    dl->AddText(ImVec2(rowMax.x - bSz.x - 6.0f, textY), badgeCol, c.badge.c_str());
+
+                    if (clicked) {
+                        QueueAcAcceptance(c);
+                        if (!inVR) {
+                            mRefocusRepl = true;
+                        }
+                    }
+                    ImGui::PopID();
+                }
+
+                if (monoFont) {
+                    ImGui::PopFont();
+                }
+            }
+            ImGui::EndChild();
+
+            // Subtle hint footer
+            ImGui::Separator();
+            const char* kindLabel = "Lua";
+            if (mAcCtx.kind == AcKind::DataRef) kindLabel = "DataRef";
+            else if (mAcCtx.kind == AcKind::ColonCmd) kindLabel = "Command";
+            else if (mAcCtx.kind == AcKind::LuaMember) kindLabel = "Member";
+
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.58f, 0.66f, 0.78f, 0.90f));
+            ImGui::SetWindowFontScale(0.86f);
+            ImGui::Text("%s (%zu%s)  |  Tab accept   Up/Dn pick   Esc close",
+                        kindLabel,
+                        count,
+                        (count >= kMaxAcCandidates) ? "+" : "");
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::PopStyleColor();
+        }
+        ImGui::End();
+        mAcPopupHovered = hoveredAny;
+
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(3);
+    }
+
+    void DrawHistoryPopup(
+        const ImVec2& consoleWinPos,
+        const ImVec2& consoleWinSize,
+        float logTopScreenY,
+        const ImVec2& replRectMin,
+        const ImVec2& replRectMax,
+        ImFont* monoFont,
+        bool inVR) {
+        const size_t count = mHistory.size();
+        if (count == 0 || replRectMax.x <= replRectMin.x) {
+            mHistoryPopupHovered = false;
+            return;
+        }
+
+        const float pad = 8.0f;
+        const float maxAvailW = std::max(260.0f, consoleWinSize.x - 2.0f * pad);
+        const float desiredW = std::min(maxAvailW, std::max(440.0f, (replRectMax.x - replRectMin.x) + 64.0f));
+
+        const float rowH = 21.0f;
+        const float rowGapY = 2.0f;
+        const float footerH = 20.0f;
+        const int visibleRows = std::min(static_cast<int>(count), 10);
+        const float minTopY = std::max(consoleWinPos.y + pad, logTopScreenY + 2.0f);
+        const float maxAvailH = std::max(72.0f, (replRectMin.y - minTopY) - 6.0f);
+        const float listH = std::min(static_cast<float>(visibleRows) * (rowH + rowGapY) + 4.0f, std::max(rowH + 6.0f, maxAvailH - footerH - 12.0f));
+        const float popupH = listH + footerH + 12.0f;
+
+        float popupX = replRectMin.x;
+        if (popupX + desiredW > consoleWinPos.x + consoleWinSize.x - pad) {
+            popupX = consoleWinPos.x + consoleWinSize.x - pad - desiredW;
+        }
+        if (popupX < consoleWinPos.x + pad) {
+            popupX = consoleWinPos.x + pad;
+        }
+        const float popupY = std::max(minTopY, replRectMin.y - popupH - 4.0f);
+
+        ImGui::SetNextWindowPos(ImVec2(std::floor(popupX), std::floor(popupY)), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(std::floor(desiredW), std::floor(popupH)), ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 5.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.095f, 0.115f, 0.150f, 0.97f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.35f, 0.52f, 0.76f, 0.85f));
+
+        const ImGuiWindowFlags flags =
+            ImGuiWindowFlags_NoTitleBar |
+            ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoFocusOnAppearing |
+            ImGuiWindowFlags_NoNav |
+            ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse;
+
+        bool hoveredAny = false;
+        int clickedIdx = -1;
+        bool clickedRunNow = false;
+        if (ImGui::Begin("##DevConHistoryPopup", nullptr, flags)) {
+            ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+            hoveredAny = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+
+            if (ImGui::BeginChild("##DevConHistoryList", ImVec2(0.0f, listH), false)) {
+                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, rowGapY));
+                if (ImGui::IsWindowHovered()) {
+                    hoveredAny = true;
+                }
+                if (monoFont) {
+                    ImGui::PushFont(monoFont);
+                }
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float idxColW = 30.0f;
+
+                for (size_t i = 0; i < count; ++i) {
+                    const std::string& raw = mHistory[i];
+                    const bool isMultilineEntry = (raw.find('\n') != std::string::npos || raw.find('\r') != std::string::npos);
+                    const std::string preview = CollapseNewlinesToSpaces(raw);
+                    const bool isSel = (static_cast<int>(i) == mHistoryPos);
+
+                    ImGui::PushID(static_cast<int>(i));
+                    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+                    const float rowW = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+                    const ImVec2 rowMax(rowMin.x + rowW, rowMin.y + rowH);
+
+                    const bool clicked = ImGui::InvisibleButton("##hist_row", ImVec2(rowW, rowH));
+                    const bool rowHov = ImGui::IsItemHovered();
+                    const bool dblClicked = (rowHov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+                    if (rowHov) {
+                        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                        hoveredAny = true;
+                    }
+
+                    if (isSel) {
+                        dl->AddRectFilled(rowMin, rowMax, IM_COL32(52, 92, 146, 225), 3.0f);
+                        if (mHistoryScrollToSelected) {
+                            ImGui::SetScrollHereY(0.5f);
+                            mHistoryScrollToSelected = false;
+                        }
+                    } else if (rowHov) {
+                        dl->AddRectFilled(rowMin, rowMax, IM_COL32(46, 56, 74, 155), 3.0f);
+                    }
+
+                    const float textY = std::floor(rowMin.y + (rowH - ImGui::GetTextLineHeight()) * 0.5f);
+                    char idxBuf[16];
+                    std::snprintf(idxBuf, sizeof(idxBuf), "%2zu", i + 1);
+                    const ImU32 idxCol = isSel ? IM_COL32(175, 212, 255, 235) : IM_COL32(126, 138, 158, 195);
+                    dl->AddText(ImVec2(rowMin.x + 5.0f, textY), idxCol, idxBuf);
+
+                    const char* badgeLbl = "multi";
+                    const ImVec2 bSz = isMultilineEntry ? ImGui::CalcTextSize(badgeLbl) : ImVec2(0.0f, 0.0f);
+                    const float pillPadX = 5.0f;
+                    const float pillW = isMultilineEntry ? (bSz.x + 2.0f * pillPadX) : 0.0f;
+                    const float rightReserve = isMultilineEntry ? (pillW + 12.0f) : 8.0f;
+                    const float textX = rowMin.x + idxColW;
+                    const float textMaxX = rowMax.x - rightReserve;
+                    const float availTextW = std::max(24.0f, textMaxX - textX);
+                    const ImVec2 fullSz = ImGui::CalcTextSize(preview.c_str());
+                    const bool isClipped = (fullSz.x > availTextW);
+                    const ImU32 textCol = isSel ? IM_COL32(246, 250, 255, 255) : IM_COL32(214, 222, 234, 240);
+
+                    if (!isClipped) {
+                        dl->AddText(ImVec2(textX, textY), textCol, preview.c_str());
+                    } else {
+                        const float ellipsisW = ImGui::CalcTextSize("...").x;
+                        const float maxPrefixW = std::max(8.0f, availTextW - ellipsisW - 1.0f);
+                        size_t fitLen = 0;
+                        size_t pos = 0;
+                        const size_t totalLen = preview.size();
+                        while (pos < totalLen) {
+                            size_t nextPos = pos + 1;
+                            while (nextPos < totalLen && (static_cast<unsigned char>(preview[nextPos]) & 0xC0) == 0x80) {
+                                ++nextPos;
+                            }
+                            if (ImGui::CalcTextSize(preview.c_str(), preview.c_str() + nextPos).x > maxPrefixW) {
+                                break;
+                            }
+                            fitLen = nextPos;
+                            pos = nextPos;
+                        }
+                        while (fitLen > 0 && (preview[fitLen - 1] == ' ' || preview[fitLen - 1] == '\t')) {
+                            --fitLen;
+                        }
+                        std::string clippedStr = preview.substr(0, fitLen);
+                        clippedStr += "...";
+                        dl->AddText(ImVec2(textX, textY), textCol, clippedStr.c_str());
+                    }
+
+                    if (isMultilineEntry) {
+                        const float pillX1 = rowMax.x - 5.0f;
+                        const float pillX0 = pillX1 - pillW;
+                        const float pillY0 = rowMin.y + 2.0f;
+                        const float pillY1 = rowMax.y - 2.0f;
+                        dl->AddRectFilled(ImVec2(pillX0, pillY0), ImVec2(pillX1, pillY1), IM_COL32(94, 72, 148, 105), 3.0f);
+                        dl->AddRect(ImVec2(pillX0, pillY0), ImVec2(pillX1, pillY1), IM_COL32(186, 152, 255, 135), 3.0f, 0, 1.0f);
+                        dl->AddText(ImVec2(pillX0 + pillPadX, textY), IM_COL32(222, 200, 255, 245), badgeLbl);
+                    }
+
+                    if (rowHov && (isClipped || isMultilineEntry)) {
+                        ImGui::TimedTooltip::TextMD("**History #%zu**\n\n```lua\n%s\n```", i + 1, raw.c_str());
+                    }
+
+                    if (dblClicked) {
+                        clickedIdx = static_cast<int>(i);
+                        clickedRunNow = true;
+                    } else if (clicked) {
+                        clickedIdx = static_cast<int>(i);
+                    }
+                    ImGui::PopID();
+                }
+
+                if (monoFont) {
+                    ImGui::PopFont();
+                }
+                ImGui::PopStyleVar();
+            }
+            ImGui::EndChild();
+
+            ImGui::Separator();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.54f, 0.61f, 0.72f, 0.82f));
+            ImGui::SetWindowFontScale(0.84f);
+            ImGui::Text("History %d / %zu -- Click to load, double-click to run, Esc to close",
+                        mHistoryPos + 1,
+                        count);
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::PopStyleColor();
+        }
+        ImGui::End();
+        mHistoryPopupHovered = hoveredAny;
+
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(3);
+
+        if (clickedIdx >= 0 && clickedIdx < static_cast<int>(mHistory.size())) {
+            const std::string raw = mHistory[static_cast<size_t>(clickedIdx)];
+            CloseAutocomplete(true);
+            if (clickedRunNow) {
+                if (mHistory.empty() || mHistory.back() != raw) {
+                    mHistory.push_back(raw);
+                    if (mHistory.size() > kMaxReplHistory) {
+                        mHistory.erase(mHistory.begin());
+                    }
+                    SaveReplHistoryToDisk(mHistory);
+                }
+                gPendingReplCommand = raw;
+                mReplBuf[0] = '\0';
+                mHistoryPos = -1;
+                mHistoryPopupOpen = false;
+                mAcLastText.clear();
+                mAcLastCursor = 0;
+                if (!inVR) {
+                    mRefocusRepl = true;
+                }
+            } else {
+                mHistoryPos = clickedIdx;
+                if (!mMultilineRepl && raw.find('\n') != std::string::npos) {
+                    mMultilineRepl = true;
+                }
+                std::string text = mMultilineRepl ? raw : CollapseNewlinesToSpaces(raw);
+                text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+                std::snprintf(mReplBuf, sizeof(mReplBuf), "%s", text.c_str());
+                mAcLastText = mReplBuf;
+                mAcLastCursor = 0;
+                mHistoryPopupOpen = true;
+                mHistoryScrollToSelected = true;
+                if (!inVR) {
+                    mRefocusRepl = true;
+                    mPendingCursorMove = 1;
+                }
             }
         }
     }
@@ -2172,9 +3972,27 @@ private:
 
     int HandleReplHistory(ImGuiInputTextCallbackData* data) {
         if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways) {
+            if (mPendingAcApply) {
+                mPendingAcApply = false;
+                const int start = std::max(0, std::min(mPendingAcStart, data->BufTextLen));
+                const int end = std::max(start, std::min(mPendingAcEnd, data->BufTextLen));
+                if (end > start) {
+                    data->DeleteChars(start, end - start);
+                }
+                data->InsertChars(start, mPendingAcText.c_str());
+                const int newPos = std::min(data->BufTextLen, start + static_cast<int>(mPendingAcText.size()));
+                data->CursorPos = newPos;
+                data->SelectionStart = newPos;
+                data->SelectionEnd = newPos;
+                mAcLastText.assign(data->Buf, static_cast<size_t>(data->BufTextLen));
+                mAcLastCursor = data->CursorPos;
+                mAcDismissed = false;
+                return 0;
+            }
             if (mPendingHistoryDelta != 0 && !mHistory.empty()) {
                 const int delta = mPendingHistoryDelta;
                 mPendingHistoryDelta = 0;
+                CloseAutocomplete(false);
                 const int prevPos = mHistoryPos;
                 if (delta < 0) {
                     if (mHistoryPos == -1) {
@@ -2191,48 +4009,136 @@ private:
                 if (prevPos != mHistoryPos) {
                     std::string text;
                     if (mHistoryPos >= 0) {
-                        text = CollapseNewlinesToSpaces(mHistory[static_cast<size_t>(mHistoryPos)]);
+                        const std::string& raw = mHistory[static_cast<size_t>(mHistoryPos)];
+                        text = mMultilineRepl ? raw : CollapseNewlinesToSpaces(raw);
+                        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+                        mHistoryPopupOpen = true;
+                        mHistoryScrollToSelected = true;
+                    } else {
+                        mHistoryPopupOpen = false;
                     }
                     data->DeleteChars(0, data->BufTextLen);
                     data->InsertChars(0, text.c_str());
-                    data->CursorPos = data->BufTextLen;
-                    data->SelectionStart = data->BufTextLen;
-                    data->SelectionEnd = data->BufTextLen;
+                    data->CursorPos = 0;
+                    data->SelectionStart = 0;
+                    data->SelectionEnd = 0;
+                    mAcLastText.assign(data->Buf, static_cast<size_t>(data->BufTextLen));
+                    mAcLastCursor = 0;
+                } else if (mHistoryPos >= 0) {
+                    mHistoryPopupOpen = true;
+                    mHistoryScrollToSelected = true;
                 }
             }
-            if (mMoveCursorToEnd) {
-                data->CursorPos = data->BufTextLen;
-                data->SelectionStart = data->BufTextLen;
-                data->SelectionEnd = data->BufTextLen;
-                mMoveCursorToEnd = false;
+            if (mPendingCursorMove != 0) {
+                const int targetPos = (mPendingCursorMove == 1) ? 0 : data->BufTextLen;
+                data->CursorPos = targetPos;
+                data->SelectionStart = targetPos;
+                data->SelectionEnd = targetPos;
+                mPendingCursorMove = 0;
             }
-            return 0;
-        }
-        if (data->EventFlag != ImGuiInputTextFlags_CallbackHistory || mHistory.empty()) {
-            return 0;
-        }
-        const int prevPos = mHistoryPos;
-        if (data->EventKey == ImGuiKey_UpArrow) {
-            if (mHistoryPos == -1) {
-                mHistoryPos = static_cast<int>(mHistory.size()) - 1;
-            } else if (mHistoryPos > 0) {
-                --mHistoryPos;
-            }
-        } else if (data->EventKey == ImGuiKey_DownArrow) {
-            if (mHistoryPos != -1) {
-                if (++mHistoryPos >= static_cast<int>(mHistory.size())) {
-                    mHistoryPos = -1;
+
+            // Detect live text/cursor edits to drive as-you-type autocomplete
+            const std::string curText(data->Buf, static_cast<size_t>(data->BufTextLen));
+            if (curText != mAcLastText || data->CursorPos != mAcLastCursor) {
+                const bool textChanged = (curText != mAcLastText);
+                mAcLastText = curText;
+                mAcLastCursor = data->CursorPos;
+                if (textChanged) {
+                    mAcDismissed = false;
+                    mHistoryPopupOpen = false;
                 }
+                RefreshAutocomplete(data->Buf, data->CursorPos, false);
             }
+            return 0;
         }
 
-        if (prevPos != mHistoryPos) {
-            std::string text;
-            if (mHistoryPos >= 0) {
-                text = CollapseNewlinesToSpaces(mHistory[static_cast<size_t>(mHistoryPos)]);
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
+            if (!mAcOpen || mAcCandidates.empty()) {
+                mAcDismissed = false;
+                RefreshAutocomplete(data->Buf, data->CursorPos, true);
+                if (!mAcOpen || mAcCandidates.empty()) {
+                    if (mMultilineRepl) {
+                        data->InsertChars(data->CursorPos, "    ");
+                        mAcLastText.assign(data->Buf, static_cast<size_t>(data->BufTextLen));
+                        mAcLastCursor = data->CursorPos;
+                    }
+                    return 0;
+                }
+                // If Tab found multiple matches and popup wasn't open yet, open it first (unless 1 exact match)
+                if (mAcCandidates.size() > 1) {
+                    return 0;
+                }
             }
-            data->DeleteChars(0, data->BufTextLen);
-            data->InsertChars(0, text.c_str());
+            const int selIdx = std::max(0, std::min(mAcSelected, static_cast<int>(mAcCandidates.size()) - 1));
+            const AcCandidate chosen = mAcCandidates[static_cast<size_t>(selIdx)];
+            const int start = std::max(0, std::min(mAcCtx.tokenStart, data->BufTextLen));
+            const int end = std::max(start, std::min(mAcCtx.tokenEnd, data->BufTextLen));
+            if (end > start) {
+                data->DeleteChars(start, end - start);
+            }
+            data->InsertChars(start, chosen.text.c_str());
+            const int newPos = std::min(data->BufTextLen, start + static_cast<int>(chosen.text.size()));
+            data->CursorPos = newPos;
+            data->SelectionStart = newPos;
+            data->SelectionEnd = newPos;
+            mAcLastText.assign(data->Buf, static_cast<size_t>(data->BufTextLen));
+            mAcLastCursor = data->CursorPos;
+            CloseAutocomplete(false);
+            return 0;
+        }
+
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
+            if (mAcOpen && !mAcCandidates.empty()) {
+                const int n = static_cast<int>(mAcCandidates.size());
+                if (data->EventKey == ImGuiKey_UpArrow) {
+                    mAcSelected = (mAcSelected - 1 + n) % n;
+                } else if (data->EventKey == ImGuiKey_DownArrow) {
+                    mAcSelected = (mAcSelected + 1) % n;
+                }
+                mAcUserNavigated = true;
+                mAcScrollToSelected = true;
+                return 0;
+            }
+            if (mHistory.empty()) {
+                return 0;
+            }
+            const int prevPos = mHistoryPos;
+            if (data->EventKey == ImGuiKey_UpArrow) {
+                if (mHistoryPos == -1) {
+                    mHistoryPos = static_cast<int>(mHistory.size()) - 1;
+                } else if (mHistoryPos > 0) {
+                    --mHistoryPos;
+                }
+            } else if (data->EventKey == ImGuiKey_DownArrow) {
+                if (mHistoryPos != -1) {
+                    if (++mHistoryPos >= static_cast<int>(mHistory.size())) {
+                        mHistoryPos = -1;
+                    }
+                }
+            }
+
+            if (prevPos != mHistoryPos) {
+                std::string text;
+                if (mHistoryPos >= 0) {
+                    text = CollapseNewlinesToSpaces(mHistory[static_cast<size_t>(mHistoryPos)]);
+                    mHistoryPopupOpen = true;
+                    mHistoryScrollToSelected = true;
+                } else {
+                    mHistoryPopupOpen = false;
+                }
+                data->DeleteChars(0, data->BufTextLen);
+                data->InsertChars(0, text.c_str());
+                data->CursorPos = 0;
+                data->SelectionStart = 0;
+                data->SelectionEnd = 0;
+                mAcLastText.assign(data->Buf, static_cast<size_t>(data->BufTextLen));
+                mAcLastCursor = 0;
+                CloseAutocomplete(true);
+            } else if (mHistoryPos >= 0) {
+                mHistoryPopupOpen = true;
+                mHistoryScrollToSelected = true;
+            }
+            return 0;
         }
         return 0;
     }
@@ -2243,13 +4149,19 @@ private:
     bool mShowWarnings = true;
     bool mShowInfo = true;
     bool mShowRepl = true;
-    bool mWrapLines = false;
+    bool mWrapLines = true;
     bool mAutoScroll = true;
+    bool mRunFileDialogOpen = false;
+    std::string mRunFileStartDir;
+    std::string mRunFileChosenPath;
     bool mMultilineRepl = false;
     bool mCopyTimestamps = false;
     bool mRefocusRepl = false;
-    bool mMoveCursorToEnd = false;
+    int mPendingCursorMove = 0; // 0=none, 1=start (pos 0), 2=end
     int mPendingHistoryDelta = 0;
+    bool mHistoryPopupOpen = false;
+    bool mHistoryPopupHovered = false;
+    bool mHistoryScrollToSelected = false;
     ImGuiID mReplItemId = 0;
     ImVec2 mLastReplRectMin = ImVec2(0.0f, 0.0f);
     ImVec2 mLastReplRectMax = ImVec2(0.0f, 0.0f);
@@ -2264,9 +4176,26 @@ private:
     int mSelAnchor = -1;
 
     char mSearchBuf[128] = {};
-    char mReplBuf[4096] = {};
+    char mReplBuf[65536] = {};
     std::vector<std::string> mHistory;
     int mHistoryPos = -1;
+
+    // Live autocomplete state
+    bool mAcOpen = false;
+    bool mAcDismissed = false;
+    bool mAcUserNavigated = false;
+    bool mAcScrollToSelected = false;
+    bool mAcPopupHovered = false;
+    int mAcSelected = 0;
+    int mAcLastCursor = 0;
+    std::string mAcLastText;
+    AcQueryContext mAcCtx;
+    std::vector<AcCandidate> mAcCandidates;
+    bool mPendingAcApply = false;
+    int mPendingAcStart = 0;
+    int mPendingAcEnd = 0;
+    std::string mPendingAcText;
+    bool mPendingAcIsTable = false;
 };
 
 std::shared_ptr<FWLDevConsoleWindow> gConsoleWindow;
@@ -2283,6 +4212,7 @@ void AppendLog(const std::string& message) {
 }
 
 void AppendReloadDivider(int runNumber) {
+    InvalidateDataRefAcCache();
     AppendEntryInternal(
         "Scripts Reloaded (Run #" + std::to_string(runNumber) + ")",
         LogSeverity::Divider,
@@ -2290,6 +4220,7 @@ void AppendReloadDivider(int runNumber) {
 }
 
 void OnPluginEnable() {
+    InvalidateDataRefAcCache();
     gPendingAction = PendingAction::None;
     gPendingReplCommand.clear();
     gPendingAutoOpen = false;
@@ -2297,8 +4228,30 @@ void OnPluginEnable() {
     SyncMenuCheckmark();
 }
 
+void AppendConsoleIO(const std::string& message) {
+    AppendMultilineInternal(message, LogSeverity::ReplOutput, false);
+}
+
+void AppendConsoleMessage(const std::string& message, ConsolePrintLevel level, bool styled) {
+    LogSeverity sev = LogSeverity::ReplOutput;
+    switch (level) {
+        case ConsolePrintLevel::Info:    sev = LogSeverity::Info; break;
+        case ConsolePrintLevel::Warning: sev = LogSeverity::Warning; break;
+        case ConsolePrintLevel::Error:   sev = LogSeverity::Error; break;
+        case ConsolePrintLevel::ConsoleIO:
+        default:                         sev = LogSeverity::ReplOutput; break;
+    }
+    AppendMultilineInternal(message, sev, false, styled);
+}
+
+std::string StripStyledTags(const std::string& message) {
+    return StripStyledXmlTags(message);
+}
+
 void OpenWindow() {
     if (!ImgWindow::sFontAtlas) {
+        std::lock_guard<std::mutex> lock(gLogMutex);
+        gPendingAutoOpen = true;
         return;
     }
     RefreshQuarantinedFiles(true);
@@ -2399,16 +4352,21 @@ void OnFlightLoopTick() {
                 }
                 break;
             case PendingAction::StopLua:
-                flywithlua::logMsg(logToDevCon, "FlyWithLua: Lua Engine stopped by user.");
+                gStoppedByUser = true;
+                flywithlua::logMsg(logToDevCon, "FlyWithLua: Lua Engine paused by user.");
                 flywithlua::LuaIsRunning = false;
                 break;
             case PendingAction::ResumeLua:
                 flywithlua::DebugLua();
                 if (flywithlua::FWLLua != nullptr) {
                     lua_settop(flywithlua::FWLLua, 0);
+                    gStoppedByUser = false;
                     flywithlua::LuaIsRunning = true;
                     flywithlua::logMsg(logToDevCon, "FlyWithLua: Lua Engine resumed from Developer Console.");
                 }
+                break;
+            case PendingAction::OpenReferenceManual:
+                flwnd::OpenBuiltInReferenceManual();
                 break;
             case PendingAction::None:
                 break;

@@ -17,8 +17,12 @@
 #include "FloatingWindow.h"
 #include "../FlyWithLua.h"
 #include "../FlyWithLuaImGui.h"
+#include "../FWLWindowChrome.h"
 #include "contrib/ImgDocWindow.h"
 #include <XPLMDisplay.h>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace flwnd {
 
@@ -33,18 +37,71 @@ public:
         int width = kDefaultWidth,
         int height = kDefaultHeight,
         int decoration = xplm_WindowDecorationSelfDecoratedResizable,
-        bool cursors = (flywithlua::imgui_mouse_cursors != 0))
+        bool cursors = (flywithlua::imgui_mouse_cursors != 0),
+        const std::string& prefPrefix = std::string())
         : ImgDocWindow(
               windowTitle,
-              MakeDefaultDocGeometry(width, height, static_cast<XPLMWindowDecoration>(decoration)),
+              MakeInitialDocGeometry(width, height, static_cast<XPLMWindowDecoration>(decoration), prefPrefix),
               static_cast<XPLMWindowDecoration>(decoration),
               xplm_WindowLayerFloatingWindows,
-              cursors)
+              cursors),
+          mPrefPrefix(prefPrefix)
     {
+        if (!mPrefPrefix.empty()) {
+            SetWindowOpacity(0.90f);
+            loadPersistedDocPrefs();
+        }
         SetVisible(true);
     }
 
     ~FWLDocWindow() override = default;
+
+    void savePersistedDocPrefsNow(bool includeGeom = true) {
+        if (mPrefPrefix.empty()) {
+            return;
+        }
+        const auto& st = GetViewerState();
+        const int zoomPct = static_cast<int>(std::lround(st.viewport.zoom * 100.0f));
+        const int opPct   = static_cast<int>(std::lround(st.window_opacity * 100.0f));
+        const int glassV  = st.transparent_hud ? 1 : 0;
+        const int cursV   = st.dynamic_cursors_enabled ? 1 : 0;
+        if (zoomPct != mSavedZoomPct) {
+            mSavedZoomPct = zoomPct;
+            flywithlua::scu::UpdatePrefInIniFile(mPrefPrefix + "Zoom", std::to_string(zoomPct));
+        }
+        if (st.theme_index != mSavedTheme) {
+            mSavedTheme = st.theme_index;
+            flywithlua::scu::UpdatePrefInIniFile(mPrefPrefix + "Theme", std::to_string(st.theme_index));
+        }
+        if (glassV != mSavedGlass) {
+            mSavedGlass = glassV;
+            flywithlua::scu::UpdatePrefInIniFile(mPrefPrefix + "Glass", glassV ? "1" : "0");
+        }
+        if (opPct != mSavedOpacityPct) {
+            mSavedOpacityPct = opPct;
+            flywithlua::scu::UpdatePrefInIniFile(mPrefPrefix + "Opacity", std::to_string(opPct));
+        }
+        if (cursV != mSavedCursors) {
+            mSavedCursors = cursV;
+            flywithlua::scu::UpdatePrefInIniFile(mPrefPrefix + "Cursors", cursV ? "1" : "0");
+        }
+        if (includeGeom && IsInsideSim()) {
+            int l = 0, t = 0, r = 0, b = 0;
+            GetWindowGeometry(l, t, r, b);
+            if (r > l + 100 && t > b + 100 &&
+                (l != mSavedL || t != mSavedT || r != mSavedR || b != mSavedB))
+            {
+                mSavedL = l;
+                mSavedT = t;
+                mSavedR = r;
+                mSavedB = b;
+                mGeomSavePending = false;
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "%d,%d,%d,%d", l, t, r, b);
+                flywithlua::scu::UpdatePrefInIniFile(mPrefPrefix + "Rect", buf);
+            }
+        }
+    }
 
     // Resolve paths relative to calling Lua script directory first, then FlyWithLua plugin root
     bool LoadMarkdownFileWithScriptDir(const std::string& pathOrRel, const std::string& scriptDir)
@@ -188,19 +245,116 @@ protected:
         io.ConfigDebugHighlightIdConflicts = (flywithlua::imgui_debug_popup == 1);
         ImGuiWindowFlags_ flags = ImgDocWindow::beforeBegin();
         enforceSolidOpaqueWhenNotTransparent();
+        if (!mPrefPrefix.empty()) {
+            const int cursV = GetViewerState().dynamic_cursors_enabled ? 1 : 0;
+            if (cursV != mSavedCursors) {
+                mSavedCursors = cursV;
+                flywithlua::scu::UpdatePrefInIniFile(mPrefPrefix + "Cursors", cursV ? "1" : "0");
+            }
+            if (IsInsideSim()) {
+                int l = 0, t = 0, r = 0, b = 0;
+                GetWindowGeometry(l, t, r, b);
+                if (r > l + 100 && t > b + 100) {
+                    const double now = ImGui::GetTime();
+                    if (l != mLastSeenL || t != mLastSeenT || r != mLastSeenR || b != mLastSeenB) {
+                        mLastSeenL = l;
+                        mLastSeenT = t;
+                        mLastSeenR = r;
+                        mLastSeenB = b;
+                        mLastGeomChangeTime = now;
+                        mGeomSavePending = true;
+                    } else if (mGeomSavePending && (now - mLastGeomChangeTime) >= 0.5) {
+                        savePersistedDocPrefsNow(true);
+                        mGeomSavePending = false;
+                    }
+                }
+            }
+        }
         return flags;
+    }
+
+    void onDocumentZoomChanged(float /*oldZoom*/, float /*newZoom*/) override {
+        if (!mPrefPrefix.empty()) {
+            savePersistedDocPrefsNow(true);
+        }
     }
 
     void onDocumentThemeChanged(int /*themeIndex*/, bool /*transparentHud*/, float /*opacity*/) override {
         enforceSolidOpaqueWhenNotTransparent();
+        if (!mPrefPrefix.empty()) {
+            savePersistedDocPrefsNow(false);
+        }
     }
 
     void onDocumentClosed() override {
+        if (!mPrefPrefix.empty()) {
+            savePersistedDocPrefsNow(true);
+        }
         reportClose();
         SyncBuiltInDocMenuCheckmarks();
     }
 
 private:
+    void loadPersistedDocPrefs() {
+        const std::string themeStr = flywithlua::ChromeDetail::ReadPrefFromIni(mPrefPrefix + "Theme");
+        if (!themeStr.empty()) {
+            const int th = std::atoi(themeStr.c_str());
+            if (th >= 0 && th < ImGui::DocumentViewerTheme_COUNT) {
+                SetTheme(th);
+            }
+        }
+        const std::string glassStr = flywithlua::ChromeDetail::ReadPrefFromIni(mPrefPrefix + "Glass");
+        if (!glassStr.empty()) {
+            SetTransparentHud(std::atoi(glassStr.c_str()) != 0);
+        }
+        const std::string opStr = flywithlua::ChromeDetail::ReadPrefFromIni(mPrefPrefix + "Opacity");
+        if (!opStr.empty()) {
+            const int pct = std::atoi(opStr.c_str());
+            if (pct >= 10 && pct <= 100) {
+                SetWindowOpacity(static_cast<float>(pct) / 100.0f);
+            }
+        }
+        const std::string zoomStr = flywithlua::ChromeDetail::ReadPrefFromIni(mPrefPrefix + "Zoom");
+        if (!zoomStr.empty()) {
+            const int pct = std::atoi(zoomStr.c_str());
+            if (pct >= 50 && pct <= 250) {
+                const float z = static_cast<float>(pct) / 100.0f;
+                SetZoom(z, false);
+                SetCurrentZoomScale(z);
+            }
+        }
+        const std::string cursStr = flywithlua::ChromeDetail::ReadPrefFromIni(mPrefPrefix + "Cursors");
+        if (!cursStr.empty()) {
+            setImguiCursorHandling(std::atoi(cursStr.c_str()) != 0);
+        }
+        const auto& st = GetViewerState();
+        mSavedZoomPct    = static_cast<int>(std::lround(st.viewport.zoom * 100.0f));
+        mSavedTheme      = st.theme_index;
+        mSavedGlass      = st.transparent_hud ? 1 : 0;
+        mSavedOpacityPct = static_cast<int>(std::lround(st.window_opacity * 100.0f));
+        mSavedCursors    = st.dynamic_cursors_enabled ? 1 : 0;
+        if (IsInsideSim()) {
+            GetWindowGeometry(mSavedL, mSavedT, mSavedR, mSavedB);
+            mLastSeenL = mSavedL;
+            mLastSeenT = mSavedT;
+            mLastSeenR = mSavedR;
+            mLastSeenB = mSavedB;
+        }
+    }
+
+    static WindowGeometry MakeInitialDocGeometry(
+        int width,
+        int height,
+        XPLMWindowDecoration decoration,
+        const std::string& prefPrefix)
+    {
+        WindowGeometry fallback = MakeDefaultDocGeometry(width, height, decoration);
+        if (!prefPrefix.empty()) {
+            return flywithlua::LoadPersistedWindowGeometry(
+                prefPrefix.c_str(), fallback, kDefaultMinWidth, kDefaultMinHeight);
+        }
+        return fallback;
+    }
     void enforceSolidOpaqueWhenNotTransparent() {
         // Upstream ApplyDocumentViewerTheme leaves stock Dear ImGui theme WindowBg.w (< 1.0f,
         // e.g. 0.94f in Dark, 0.85f in Classic, 0.96f in Charcoal/Rusty) when transparent_hud
@@ -225,6 +379,16 @@ private:
 
     CloseCallback mOnCloseCB;
     bool mIsCmdVisible = false;
+    std::string mPrefPrefix;
+    int mSavedZoomPct = -1;
+    int mSavedTheme = -1;
+    int mSavedGlass = -1;
+    int mSavedOpacityPct = -1;
+    int mSavedCursors = -1;
+    int mSavedL = 0, mSavedT = 0, mSavedR = 0, mSavedB = 0;
+    int mLastSeenL = 0, mLastSeenT = 0, mLastSeenR = 0, mLastSeenB = 0;
+    double mLastGeomChangeTime = -100.0;
+    bool mGeomSavePending = false;
 };
 
 #endif // defined(IMGUI_DOC_VIEWER_H)

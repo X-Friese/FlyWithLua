@@ -151,6 +151,7 @@ inline void LoadWindowChromePrefs(const char* idPrefix, FWLWindowChromeState& st
         }
     }
     state.committedWindowZoom = state.contentZoom;
+    wnd.SetCurrentZoomScale(state.contentZoom);
     wnd.GetWindowGeometry(state.lastPersistedL, state.lastPersistedT,
                           state.lastPersistedR, state.lastPersistedB);
 }
@@ -181,7 +182,8 @@ inline bool DrawFilterInputWithHint(
     ImGuiInputTextFlags flags = 0,
     ImGuiInputTextCallback callback = nullptr,
     void* userData = nullptr,
-    ImFont* hintFont = nullptr)
+    ImFont* hintFont = nullptr,
+    float hintFontSize = 0.0f)
 {
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.62f, 0.68f, 0.78f, 0.85f));
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.15f, 0.18f, 0.23f, 0.92f));
@@ -193,18 +195,19 @@ inline bool DrawFilterInputWithHint(
     ImGui::PopStyleColor(3);
 
     if (buf && buf[0] == '\0' && hint && hint[0] != '\0') {
+        const float activeFontSz = ImGui::GetFontSize();
         ImFont* hf = hintFont;
-        if (!hf) hf = flywithlua::GetFontByName("Roboto-Italic-13");
-        if (!hf) hf = flywithlua::GetFontByName("Roboto-Regular-13");
         if (hf) ImGui::PushFont(hf);
-        const float hfSize = ImGui::GetFontSize();
+        const float hfSize = (hintFontSize > 0.0f)
+            ? hintFontSize
+            : ((activeFontSz > 0.0f) ? activeFontSz : ImGui::GetFontSize());
         const ImGuiStyle& st = ImGui::GetStyle();
         const ImVec2 clipMin(rMin.x + st.FramePadding.x, rMin.y + 1.0f);
         const ImVec2 clipMax(rMax.x - st.FramePadding.x, rMax.y - 1.0f);
         const float textY = std::floor(0.5f * (rMin.y + rMax.y - hfSize) + 0.5f);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRect(clipMin, clipMax, true);
-        dl->AddText(ImGui::GetFont(), hfSize, ImVec2(clipMin.x, textY), IM_COL32(174, 185, 202, 185), hint);
+        dl->AddText(ImGui::GetFont(), hfSize, ImVec2(clipMin.x, textY), IM_COL32(168, 179, 198, 178), hint);
         dl->PopClipRect();
         if (hf) ImGui::PopFont();
     }
@@ -402,10 +405,12 @@ inline bool BeginWindowChromeBody(
 
     const float winW = ImGui::GetWindowWidth();
     const float winH = ImGui::GetWindowHeight();
-    const float padX = inSimSelfResizable ? 12.0f : 8.0f;
-    // Account for outer WindowPadding.y so bodyStartY + innerSize.y + WindowPadding.y <= winH (0px overflow!)
+    const float padX = inSimSelfResizable ? 16.0f : 8.0f;
+    // Account for X-Plane's ~15-boxel self-resize hit zone along left/right/bottom edges
+    // so bottom footer buttons (e.g. Macros Browser "Dev Console" / "Reload Scripts" and
+    // Dev Console "Run") are never stolen by X-Plane's drag-resize handler.
     const float outerPadY = ImGui::GetStyle().WindowPadding.y;
-    const float padBot = std::max(inSimSelfResizable ? 10.0f : 6.0f, outerPadY + 2.0f);
+    const float padBot = std::max(inSimSelfResizable ? 18.0f : 6.0f, outerPadY + 2.0f);
     const float topBarY = inSimSelfResizable ? 6.0f : 4.0f;
     const float barItemH = 18.0f;
 
@@ -622,7 +627,8 @@ inline bool BeginWindowChromeBody(
             ImGui::SameLine(0.0f, 3.0f);
             const bool zoomModified = (zoomPct != 100);
             const bool isRestoreMode = (!zoomModified && state.hasPriorZoom);
-            if (ImGui::ResetButton("##ZoomRst", zoomModified || isRestoreMode, btnSz, false, nullptr, isRestoreMode)) {
+            const bool resetClicked = ImGui::ResetButton("##ZoomRst", zoomModified || isRestoreMode, btnSz, false, nullptr, isRestoreMode);
+            if (resetClicked) {
                 if (zoomModified) {
                     state.priorNonDefaultZoom = state.contentZoom;
                     state.hasPriorZoom = true;
@@ -643,16 +649,16 @@ inline bool BeginWindowChromeBody(
                     state.hasPriorZoom = true;
                 }
                 state.contentZoom = newZoom;
-                // Match ImGee/ImgDocWindow: debounce wheel, [-]/[+], and Reset window-resize commits
-                // by 0.50s in both 2D and VR so rapid ticks trigger a single clean resize on pause
-                // (left-click slider drags still commit immediately on mouse-up).
-                state.zoomDebounceUntil = zoomSliderActive ? -1.0 : (ImGui::GetTime() + 0.50);
+                wnd.SetCurrentZoomScale(newZoom);
+                // Debounce wheel and [-]/[+] window-resize commits by 0.325s in both 2D and VR so rapid
+                // ticks trigger a single snappy resize on pause; slider release and Reset commit immediately.
+                state.zoomDebounceUntil = (zoomSliderActive || resetClicked) ? -1.0 : (ImGui::GetTime() + 0.325);
                 flywithlua::scu::UpdatePrefInIniFile(
                     std::string(cfg.idPrefix) + "Zoom", std::to_string(newZoomPct));
             }
 
-            // Defer proportional window resize until slider drag releases (0ms on mouse-up) or
-            // 0.50s after the last wheel / stepper / reset tick.
+            // Defer proportional window resize until slider drag releases / Reset (0ms) or
+            // 0.325s after the last wheel / stepper tick.
             const bool zoomDebouncing =
                 (state.zoomDebounceUntil > 0.0) && (ImGui::GetTime() < state.zoomDebounceUntil);
             if (!zoomSliderActive && !zoomDebouncing && cfg.scaleWindowOnZoom &&

@@ -11,9 +11,35 @@
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 
--- bubbles.lua version 1.0 build 2013-09-22
+-- bubbles.lua version 2.0 (FlyWithLua v2.9.0: Panel-Graphics-safe ImGee overlay with legacy OpenGL fallback)
+
+local function _try_overlay_bubble(x, y, tier, title, ...)
+	if type(_fwl_overlay_bubble) == "function" then
+		local top_y, right_x = _fwl_overlay_bubble(x or 20, y or 0, tier, title or "FlyWithLua", ...)
+		if top_y ~= nil then
+			return top_y, right_x
+		end
+	end
+	return nil
+end
+
+local function _collect_legacy_lines(...)
+	local raw = {...}
+	local out = {}
+	for i, v in ipairs(raw) do
+		if type(v) ~= "table" then
+			out[#out + 1] = tostring(v)
+		end
+	end
+	return out
+end
 
 function bubble(x, y, title, ...)
+	local top_y, right_x = _try_overlay_bubble(x, y, 0, title, ...)
+	if top_y ~= nil then
+		return top_y, right_x
+	end
+
 	x = x or 20
 	y = y or 0
 	x = x - 10
@@ -25,9 +51,10 @@ function bubble(x, y, title, ...)
 	if y < 0 then y = 0 end
 	
 	-- measure the bubble
-	local bubble_hight = 35 + select("#", ...) * 12
+	local lines = _collect_legacy_lines(...)
+	local bubble_hight = 35 + #lines * 12
 	local bubble_width = measure_string(title, "Helvetica_12")
-	for i, text_line in ipairs({...}) do
+	for i, text_line in ipairs(lines) do
 		if measure_string(text_line, "Helvetica_10") > bubble_width then
 			bubble_width = measure_string(text_line, "Helvetica_10")
 		end
@@ -66,8 +93,8 @@ function bubble(x, y, title, ...)
 	x = x + 10
 	y = max_y - 20
 	draw_string_Helvetica_12(x, y, title)
-	if select("#", ...) > 0 then
-		for i,text_line in ipairs({...}) do
+	if #lines > 0 then
+		for i,text_line in ipairs(lines) do
 			y = y - 12
 			draw_string_Helvetica_10(x, y, text_line)
 		end
@@ -76,6 +103,11 @@ function bubble(x, y, title, ...)
 end
 
 function big_bubble(x, y, title, ...)
+	local top_y, right_x = _try_overlay_bubble(x, y, 1, title, ...)
+	if top_y ~= nil then
+		return top_y, right_x
+	end
+
 	x = x or 20
 	y = y or 0
 	x = x - 10
@@ -87,9 +119,10 @@ function big_bubble(x, y, title, ...)
 	if y < 0 then y = 0 end
 	
 	-- measure the bubble
-	local bubble_hight = 40 + select("#", ...) * 15
+	local lines = _collect_legacy_lines(...)
+	local bubble_hight = 40 + #lines * 15
 	local bubble_width = measure_string(title, "Helvetica_18")
-	for i, text_line in ipairs({...}) do
+	for i, text_line in ipairs(lines) do
 		if measure_string(text_line, "Helvetica_12") > bubble_width then
 			bubble_width = measure_string(text_line, "Helvetica_12")
 		end
@@ -129,8 +162,8 @@ function big_bubble(x, y, title, ...)
 	y = max_y - 25
 	draw_string_Helvetica_18(x, y, title)
 	y = y - 2
-	if select("#", ...) > 0 then
-		for i,text_line in ipairs({...}) do
+	if #lines > 0 then
+		for i,text_line in ipairs(lines) do
 			y = y - 15
 			draw_string_Helvetica_12(x, y, text_line)
 		end
@@ -139,6 +172,11 @@ function big_bubble(x, y, title, ...)
 end
 
 function huge_bubble(x, y, title, ...)
+	local top_y, right_x = _try_overlay_bubble(x, y, 2, title, ...)
+	if top_y ~= nil then
+		return top_y, right_x
+	end
+
 	x = x or 20
 	y = y or 0
 	x = x - 10
@@ -150,9 +188,10 @@ function huge_bubble(x, y, title, ...)
 	if y < 0 then y = 0 end
 	
 	-- measure the bubble
-	local bubble_hight = 50 + select("#", ...) * 20
+	local lines = _collect_legacy_lines(...)
+	local bubble_hight = 50 + #lines * 20
 	local bubble_width = measure_string(title, "Times_Roman_24")
-	for i, text_line in ipairs({...}) do
+	for i, text_line in ipairs(lines) do
 		if measure_string(text_line, "Helvetica_18") > bubble_width then
 			bubble_width = measure_string(text_line, "Helvetica_18")
 		end
@@ -192,8 +231,8 @@ function huge_bubble(x, y, title, ...)
 	y = max_y - 30
 	draw_string_Times_Roman_24(x, y, title)
 	y = y - 5
-	if select("#", ...) > 0 then
-		for i,text_line in ipairs({...}) do
+	if #lines > 0 then
+		for i,text_line in ipairs(lines) do
 			y = y - 20
 			draw_string_Helvetica_18(x, y, text_line)
 		end

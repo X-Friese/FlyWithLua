@@ -47,3 +47,168 @@ lin_x64/lin.xpl
 32/libluajit-5.1.so.2
 32/lua51.dll
 32/luajit.dylib
+
+# Obsolete / retired Documentation files (removed in v2.9.0+)
+Documentation/Ein_Arcaze_USB_ansteuern.epub
+Documentation/First_Steps_Programming_FlyWithLua.epub
+Documentation/FlyWithLua_Manual_en.epub
+Documentation/Linux_LDD_Output.txt
+Documentation/FlyWithLua_Contrib_UX_Guide.md
+Documentation/FlyWithLua_Contrib_UX_Guide.pdf
+Documentation/FlyWithLua_FloatingWindows_Imgui_Info.odt
+Documentation/FlyWithLua_FloatingWindows_Imgui_Info.pdf
+Documentation/FlyWithLua_NG_en_Manual.odt
+Documentation/FlyWithLua_NG_en_Manual.pdf
+
+# Companion guides moved to Documentation/Guides/ (PDF) and Documentation/md/ (Markdown) (v2.9.0+)
+Documentation/FlyWithLua_Manual_en.md
+Documentation/FlyWithLua_Dear_ImGui_Font_Guide.md
+Documentation/FlyWithLua_Dear_ImGui_Font_Guide.pdf
+Documentation/FlyWithLua_LuiGee_UX_Guide.md
+Documentation/FlyWithLua_LuiGee_UX_Guide.pdf
+Documentation/FlyWithLua_Modern_XPLM_API_Guide.md
+Documentation/FlyWithLua_Modern_XPLM_API_Guide.pdf
+Documentation/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.md
+Documentation/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf
+Documentation/Guides/FlyWithLua_Dear_ImGui_Font_Guide.md
+Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.md
+Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.md
+Documentation/Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.md
+
+# Legacy tutorials & specialty manuals moved to Documentation/Examples/ (PDF) and Documentation/md/ (Markdown) (v2.9.0+)
+Documentation/Creating a digital instrument.pdf
+Documentation/Ein_Arcaze_USB_ansteuern.md
+Documentation/First_Steps_Programming_FlyWithLua.md
+Documentation/First_Steps_Programming_FlyWithLua.pdf
+Documentation/FlyWithLua_Checklists_Manual_EN.pdf
+Documentation/FlyWithLua_XSB_Einstieg_DE.pdf
+Documentation/HeliTrim_Manual_en.pdf
+Documentation/Examples/Ein_Arcaze_USB_ansteuern.md
+Documentation/Examples/First_Steps_Programming_FlyWithLua.md
+
+# ImGee / LuiGee gallery figures moved to Documentation/images/imgee/ (v2.9.0+)
+Documentation/images/fig_callout_cards.png
+Documentation/images/fig_clickable_links.png
+Documentation/images/fig_cockpit_scratchpad.png
+Documentation/images/fig_code_blocks.png
+Documentation/images/fig_copy_button.png
+Documentation/images/fig_doc_viewer.png
+Documentation/images/fig_file_dialog.png
+Documentation/images/fig_gfm_tables.png
+Documentation/images/fig_markdown_floats_captions.png
+Documentation/images/fig_pills_and_badges.png
+Documentation/images/fig_popup_menus.png
+Documentation/images/fig_rotary_knobs.png
+Documentation/images/fig_sliders_reset.png
+Documentation/images/fig_spinners_and_dials.png
+Documentation/images/fig_themes_comparison.png
+Documentation/images/fig_timed_tooltips.png
+Documentation/images/fig_toggle_switches.png
+Documentation/images/fig_typography_styled_text.png
+Documentation/images/fig_vector_icons.png
+Documentation/images/light/
+Documentation/images/light/fig_callout_cards.png
+Documentation/images/light/fig_clickable_links.png
+Documentation/images/light/fig_code_blocks.png
+Documentation/images/light/fig_copy_button.png
+Documentation/images/light/fig_doc_viewer.png
+Documentation/images/light/fig_file_dialog.png
+Documentation/images/light/fig_gfm_tables.png
+Documentation/images/light/fig_markdown_floats_captions.png
+Documentation/images/light/fig_pills_and_badges.png
+Documentation/images/light/fig_popup_menus.png
+Documentation/images/light/fig_rotary_knobs.png
+Documentation/images/light/fig_sliders_reset.png
+Documentation/images/light/fig_spinners_and_dials.png
+Documentation/images/light/fig_themes_comparison.png
+Documentation/images/light/fig_timed_tooltips.png
+Documentation/images/light/fig_toggle_switches.png
+Documentation/images/light/fig_typography_styled_text.png
+Documentation/images/light/fig_vector_icons.png
+
+# Retired XSquawkBox (XSB) integration files (removed in v2.9.0)
+Internals/XSquawkBox.lua
+Documentation/Examples/FlyWithLua_XSB_Einstieg_DE.pdf
+Scripts (disabled)/XSB_helper.lua
+Scripts (disabled)/XSB_text_message_bubbles.lua
+Scripts (disabled)/call ATC on airport.lua
+Scripts (disabled)/show last metar and next airport.lua
+
+# Obsolete / duplicate / FFI / OpenAL scripts removed from Scripts (disabled)/ in v2.9.0
+Scripts (disabled)/3D head positions.lua
+Scripts (disabled)/ATC_debug_logging.lua
+Scripts (disabled)/DataRefAccessSpeed.lua
+Scripts (disabled)/DoEveryFrameAfterDemo.lua
+Scripts (disabled)/FFI test (Windows only).lua
+Scripts (disabled)/Flip_Squawk_Code_for_VFR.lua
+Scripts (disabled)/HeliTrim_XP10.lua
+Scripts (disabled)/Instrumententest.lua
+Scripts (disabled)/OpenAL_Test.lua
+Scripts (disabled)/OpenDoors.lua
+Scripts (disabled)/Set_LOD_bias_rat_using_ffi.lua
+Scripts (disabled)/Set_fog_be_gone_using_ffi.lua
+Scripts (disabled)/SpeakNoText.lua
+Scripts (disabled)/alt_set_1000.lua
+Scripts (disabled)/anti rollover brake.lua
+Scripts (disabled)/automatic set qnh.lua
+Scripts (disabled)/autopilot infoline.lua
+Scripts (disabled)/command_begin_example.lua
+Scripts (disabled)/coolie hat radio.lua
+Scripts (disabled)/directory test.lua
+Scripts (disabled)/flip boolean.lua
+Scripts (disabled)/floating_wnd_demo_SCREEN_HEIGHT.lua
+Scripts (disabled)/floating_wnd_get_handle_ffi_test-IanQ.lua
+Scripts (disabled)/floating_wnd_graphics_test.lua
+Scripts (disabled)/floating_wnd_hasi.lua
+Scripts (disabled)/floating_wnd_new_XPLM_methods.lua
+Scripts (disabled)/floating_wnd_show gear deployment.lua
+Scripts (disabled)/floating_wnd_test.lua
+Scripts (disabled)/floating_wnd_text_font_color_test.lua
+Scripts (disabled)/gpu.lua
+Scripts (disabled)/graphics test.lua
+Scripts (disabled)/imgui_child_window.lua
+Scripts (disabled)/imgui_custom_font_demo_window.lua
+Scripts (disabled)/imgui_fonts_demo_window.lua
+Scripts (disabled)/imgui_fonts_demo_window_macro.lua
+Scripts (disabled)/imgui_fps.lua
+Scripts (disabled)/imgui_frame_time_info.lua
+Scripts (disabled)/imgui_show_plugin_info_in_vr.lua
+Scripts (disabled)/keep monitor alive on Windows.lua
+Scripts (disabled)/lean_helper.lua
+Scripts (disabled)/lfs_testscript.lua
+Scripts (disabled)/mixture_spline.lua
+Scripts (disabled)/play_sound_with_dataref.lua
+Scripts (disabled)/reload scenery.lua
+Scripts (disabled)/show pilots head info.lua
+Scripts (disabled)/stupid bubble test.lua
+Scripts (disabled)/test 32-bit.lua32.txt
+Scripts (disabled)/test 64-bit.lua64
+Scripts (disabled)/test GLUT fonts.lua
+Scripts (disabled)/test commands.lua
+Scripts (disabled)/test draw_string_with_non_standard_coordinates.lua
+Scripts (disabled)/test mouse wheel handler.lua
+Scripts (disabled)/transponder_helper.lua
+Scripts (disabled)/visual_trim_system.lua
+Scripts (disabled)/zzzz_SetMyButtonsAndAxis (will kill your assignments).lua
+
+# Legacy OpenGL & plain floating-window demos moved to Scripts (disabled)/Legacy_OpenGL/ in v2.9.0
+Scripts (disabled)/HID test.lua
+Scripts (disabled)/HUD module example.lua
+Scripts (disabled)/HUD module test.lua
+Scripts (disabled)/Heading_helper.lua
+Scripts (disabled)/HeliTrim.lua
+Scripts (disabled)/WaitForCommandToBeCreated.lua
+Scripts (disabled)/XPLMFindCommand_Test.lua
+Scripts (disabled)/display clist.lua
+Scripts (disabled)/floating_wnd_demo.lua
+Scripts (disabled)/floating_wnd_reference_test.lua
+Scripts (disabled)/heading speed altitude instrument.lua
+Scripts (disabled)/quick settings.lua
+Scripts (disabled)/show gear deployment.lua
+Scripts (disabled)/simple mouse driven radio.lua
+Scripts (disabled)/smooth example.lua
+
+# XP11-only scripts renamed with _xp11 suffix in v2.9.0
+Scripts (disabled)/Joystick_Sensitivity.lua
+Scripts (disabled)/StringTest.lua
+Scripts (disabled)/VFR weather.lua
