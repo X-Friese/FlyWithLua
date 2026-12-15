@@ -8,6 +8,7 @@
 #define FLOATINGWINDOWS_FWLINTEGRATION_H_
 
 #include <memory>
+#include <string>
 #include "lua.hpp"
 
 // globals for imgui lua bindings
@@ -37,6 +38,9 @@ bool IsBuiltInLuiGeeGuideVisible();
 void OpenBuiltInModernXplmGuide();
 void ToggleBuiltInModernXplmGuide();
 bool IsBuiltInModernXplmGuideVisible();
+void OpenBuiltInFontGuide();
+void OpenBuiltInSubfoldersGuide();
+bool TryOpenBuiltInGuideForLink(const std::string& rawLink);
 void CloseBuiltInDocWindows();
 void SyncBuiltInDocMenuCheckmarks();
 void SaveAndCloseBuiltInDocWindowsForReload();

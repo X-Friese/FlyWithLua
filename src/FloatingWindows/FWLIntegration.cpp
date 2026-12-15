@@ -324,6 +324,30 @@ BuiltInGuideSlot s_ModernXplmGuideSlot = {
     PendingBuiltInGuideAction::None
 };
 
+BuiltInGuideSlot s_FontGuideSlot = {
+    "FlyWithLua Dear ImGui Font Guide",
+    "Documentation/md/FlyWithLua_Dear_ImGui_Font_Guide.md",
+    "Documentation/Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf",
+    "# FlyWithLua Dear ImGui Font Guide\n\n"
+    "> [!WARNING]\n"
+    "> `Documentation/md/FlyWithLua_Dear_ImGui_Font_Guide.md` was not found inside the FlyWithLua plugin folder.",
+    nullptr,
+    SavedBuiltInDocState{},
+    PendingBuiltInGuideAction::None
+};
+
+BuiltInGuideSlot s_SubfoldersGuideSlot = {
+    "FlyWithLua Script Subfolders & SkunkCrafts Guide",
+    "Documentation/md/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.md",
+    "Documentation/Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf",
+    "# FlyWithLua Script Subfolders & SkunkCrafts Guide\n\n"
+    "> [!WARNING]\n"
+    "> `Documentation/md/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.md` was not found inside the FlyWithLua plugin folder.",
+    nullptr,
+    SavedBuiltInDocState{},
+    PendingBuiltInGuideAction::None
+};
+
 std::shared_ptr<FWLDocWindow> EnsureBuiltInGuideCreated(BuiltInGuideSlot& slot) {
     if (!ImgWindow::sFontAtlas) {
         return nullptr;
@@ -539,9 +563,98 @@ void ToggleBuiltInModernXplmGuide() {
 #endif
 }
 
+void OpenBuiltInFontGuide() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_FontGuideSlot.pendingAction = PendingBuiltInGuideAction::Open;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_FontGuideSlot, PendingBuiltInGuideAction::Open);
+#endif
+}
+
+void OpenBuiltInSubfoldersGuide() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_SubfoldersGuideSlot.pendingAction = PendingBuiltInGuideAction::Open;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_SubfoldersGuideSlot, PendingBuiltInGuideAction::Open);
+#endif
+}
+
+bool TryOpenBuiltInGuideForLink(const std::string& rawLink) {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (rawLink.empty()) {
+        return false;
+    }
+    if (rawLink.rfind("http://", 0) == 0 ||
+        rawLink.rfind("https://", 0) == 0 ||
+        rawLink.rfind("mailto:", 0) == 0 ||
+        rawLink[0] == '#') {
+        return false;
+    }
+
+    std::string cleaned = rawLink;
+    if (cleaned.rfind("local:", 0) == 0) {
+        cleaned = cleaned.substr(6);
+    } else if (cleaned.rfind("file://", 0) == 0) {
+        cleaned = cleaned.substr(7);
+    }
+    const size_t cutPos = cleaned.find_first_of("#?");
+    if (cutPos != std::string::npos) {
+        cleaned = cleaned.substr(0, cutPos);
+    }
+    std::replace(cleaned.begin(), cleaned.end(), '\\', '/');
+
+    const size_t slashPos = cleaned.find_last_of('/');
+    std::string filename = (slashPos != std::string::npos) ? cleaned.substr(slashPos + 1) : cleaned;
+    std::transform(filename.begin(), filename.end(), filename.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+
+    const size_t dotPos = filename.find_last_of('.');
+    if (dotPos == std::string::npos) {
+        return false;
+    }
+    const std::string ext  = filename.substr(dotPos);
+    const std::string stem = filename.substr(0, dotPos);
+    if (ext != ".pdf" && ext != ".md") {
+        return false;
+    }
+
+    if (stem == "flywithlua_manual_en") {
+        OpenBuiltInReferenceManual();
+        return true;
+    }
+    if (stem == "flywithlua_luigee_ux_guide") {
+        OpenBuiltInLuiGeeGuide();
+        return true;
+    }
+    if (stem == "flywithlua_modern_xplm_api_guide") {
+        OpenBuiltInModernXplmGuide();
+        return true;
+    }
+    if (stem == "flywithlua_dear_imgui_font_guide") {
+        OpenBuiltInFontGuide();
+        return true;
+    }
+    if (stem == "flywithlua_script_subfolders_and_skunkcrafts_guide") {
+        OpenBuiltInSubfoldersGuide();
+        return true;
+    }
+#else
+    (void)rawLink;
+#endif
+    return false;
+}
+
 void CloseBuiltInDocWindows() {
 #if defined(IMGUI_DOC_VIEWER_H)
-    BuiltInGuideSlot* slots[] = { &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot };
+    BuiltInGuideSlot* slots[] = {
+        &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot,
+        &s_FontGuideSlot, &s_SubfoldersGuideSlot
+    };
     for (BuiltInGuideSlot* slot : slots) {
         slot->pendingAction = PendingBuiltInGuideAction::None;
         if (slot->window) {
@@ -558,6 +671,8 @@ void SaveAndCloseBuiltInDocWindowsForReload() {
     SaveBuiltInGuideSnapshot(s_ReferenceManualSlot);
     SaveBuiltInGuideSnapshot(s_LuiGeeGuideSlot);
     SaveBuiltInGuideSnapshot(s_ModernXplmGuideSlot);
+    SaveBuiltInGuideSnapshot(s_FontGuideSlot);
+    SaveBuiltInGuideSnapshot(s_SubfoldersGuideSlot);
     CloseBuiltInDocWindows();
 #endif
 }
@@ -567,6 +682,8 @@ void RestoreBuiltInDocWindowsAfterReload() {
     RestoreBuiltInGuideSnapshot(s_ReferenceManualSlot);
     RestoreBuiltInGuideSnapshot(s_LuiGeeGuideSlot);
     RestoreBuiltInGuideSnapshot(s_ModernXplmGuideSlot);
+    RestoreBuiltInGuideSnapshot(s_FontGuideSlot);
+    RestoreBuiltInGuideSnapshot(s_SubfoldersGuideSlot);
 #endif
 }
 
@@ -1941,7 +2058,10 @@ void processPendingWindowActions() {
 
 void onFlightLoop() {
 #if defined(IMGUI_DOC_VIEWER_H)
-    BuiltInGuideSlot* pendingSlots[] = { &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot };
+    BuiltInGuideSlot* pendingSlots[] = {
+        &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot,
+        &s_FontGuideSlot, &s_SubfoldersGuideSlot
+    };
     for (BuiltInGuideSlot* slot : pendingSlots) {
         if (slot->pendingAction != PendingBuiltInGuideAction::None) {
             PendingBuiltInGuideAction action = slot->pendingAction;
@@ -1971,7 +2091,10 @@ void onFlightLoop() {
         }
     }
 #if defined(IMGUI_DOC_VIEWER_H)
-    BuiltInGuideSlot* vrSlots[] = { &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot };
+    BuiltInGuideSlot* vrSlots[] = {
+        &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot,
+        &s_FontGuideSlot, &s_SubfoldersGuideSlot
+    };
     for (BuiltInGuideSlot* slot : vrSlots) {
         if (slot->window && slot->window->isVisible()) {
             slot->window->moveFromOrToVR();

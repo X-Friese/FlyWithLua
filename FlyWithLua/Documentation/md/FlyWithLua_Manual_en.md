@@ -982,6 +982,9 @@ Before looking at code, here is what every managed LuiGee window gives both you 
 
 Because all of the above comes with defaults (`chrome = "panel"`, `resizable = true`, `theme = "Charcoal"`, `glass = true`, `opacity = 0.95`, `scale_on_zoom = true`, `persist = true`), a minimal working window only needs a few lines of Lua:
 
+> [!TIP]
+> **Try it live right now:** If you are reading this inside X-Plane's Reference Manual, click **Copy** on the block below, open `Plugins > FlyWithLua > Developer Console`, switch **Multi** ON, paste into `lua>`, and press **Run** (`Ctrl+Enter`) to see the window appear immediately!
+
 ```lua
 local my_wnd = create_luigee_window({
     id       = "my_tool",         -- saves prefs to my_tool_prefs.ini
@@ -999,7 +1002,16 @@ local my_wnd = create_luigee_window({
 })
 ```
 
-For the full options table, handle methods (`wnd:show()`, `wnd:get_pref()`, etc.), `"widget"` examples, and every extended widget, see [Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) or browse it live inside X-Plane via `Plugins > FlyWithLua > LuiGee UX Guide`.
+#### 4.1.1 LuiGee Flight-Deck UX Controls (In a Nutshell)
+Managed window chrome is only the starting point. Stock ImGui widgets (plain drag-only sliders, instant-pop tooltips, static arrow cursors) can feel stiff in a flight simulator, so LuiGee includes a full suite of cockpit-grade controls on top of standard `imgui.*`. Because that widget library continues to evolve, the complete function-by-function enumeration lives in the dedicated [LuiGee UX Guide](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) *(clicking that link inside X-Plane opens the interactive LuiGee UX Guide window directly, with 1-click Copy buttons on every recipe)*. In a nutshell, LuiGee gives scripts:
+
+- **Mouse-wheel "chasers" & resettable controls:** Attach smooth scroll-wheel stepping (plus 1-click reset/undo and automatic VR wand gliding) to sliders, combos, and dials (`imgui.MouseWheelSliderFloat`, `imgui.MouseWheelSliderInt`, `imgui.MouseWheelCombo`, `imgui.PercentSliderWithReset`, `imgui.SelectPulldown`, rotary `imgui.Knob`).
+- **Hover-delayed tooltips (`imgui.TimedTooltip`):** Calm, anti-distraction delayed tooltip cards (plain text or rich Markdown) instead of jarring instant-pop stock tooltips.
+- **Active cursor affordances (`Hand`, `ResizeEW`, `ResizeNS`):** Controls signal clickability and scrollability (`imgui.ButtonLink`, `imgui.CheckboxLink`, `imgui.TextLink`), with an opt-out toggle in window chrome.
+- **Tactile switches, procedural vector icons & file dialogs:** Animated `imgui.ToggleButton` switches, resolution-independent vector icons (`imgui.Icon`, `imgui.IconButton`, `imgui.ButtonIcon` -- sharp at every zoom level with no external icon font required), `imgui.CopyButton` / `imgui.CopyLastItemButton`, and modal `imgui.OpenFileDialog` / `imgui.SaveFileDialog` (with custom confirm button labels and Finder-style **`/`** or clickable **`Path:`** Go-to-Path).
+- **In-sim documentation windows (`imgui.DocWindow` / `imgui.DocumentViewer`):** Embed searchable, zoomable Markdown manuals with a TOC sidebar and companion PDF support in a few lines of Lua.
+
+For the full options table, handle methods (`wnd:show()`, `wnd:get_pref()`, etc.), `"widget"` examples, and every extended widget API, click [FlyWithLua_LuiGee_UX_Guide.pdf](../Guides/FlyWithLua_LuiGee_UX_Guide.pdf) or open `Plugins > FlyWithLua > LuiGee UX Guide`.
 
 ### 4.2 Building Immediate-Mode UIs, Styled Text & Markdown
 Whether you create a managed **LuiGee window** (`create_luigee_window({ on_build = ... })`) or a bare **DIY ImGui window** (`float_wnd_create(..., true)` + `float_wnd_set_imgui_builder(...)`), you build the contents inside your builder callback the exact same way using **immediate-mode ImGui**:

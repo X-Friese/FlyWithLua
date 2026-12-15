@@ -297,6 +297,9 @@ static bool IsIntegerPrintfFormat(const char* fmt) {
 static void DefaultMarkdownLinkCallback(ImGui::MarkdownLinkCallbackData data) {
     if (!data.isImage && data.link && data.linkLength > 0) {
         std::string url(data.link, data.linkLength);
+        if (flwnd::TryOpenBuiltInGuideForLink(url)) {
+            return;
+        }
 #ifdef USE_LEGACY_LOCAL_DOCUMENT_RESOLVER
         OpenURLOrDocument(url);
 #else
