@@ -1247,15 +1247,17 @@ end
                 imgui.Badge(selected_view_action, "primary")
 
                 imgui.Spacing()
+                local caret_up = (imgui.FA and imgui.FA.CARET_UP) or "^"
+                local caret_dn = (imgui.FA and imgui.FA.CARET_DOWN) or "v"
                 -- Button 1: Blossoms UP
-                if imgui.Button("View Options (Blossoms UP ^)##btnUp", 260, 32) then
+                if imgui.ButtonLink("View Options (Blossoms UP " .. caret_up .. ")##btnUp") then
                     imgui.OpenPopupAtItem("##ViewOptsPopup", imgui.PopupAnchor.AboveItem, imgui.PopupAlign.Left)
                 end
                 imgui.TimedTooltip.Text("Anchored with PopupAnchor.AboveItem -- opens upwards above this button!")
 
                 imgui.SameLine()
                 -- Button 2: Blossoms DOWN
-                if imgui.Button("Action Menu (Blossoms DOWN v)##btnDown", 260, 32) then
+                if imgui.ButtonLink("Action Menu (Blossoms DOWN " .. caret_dn .. ")##btnDown") then
                     imgui.OpenPopupAtItem("##ActionMenuPopup", imgui.PopupAnchor.BelowItem, imgui.PopupAlign.Right)
                 end
                 imgui.TimedTooltip.Text("Anchored with PopupAnchor.BelowItem -- opens downwards below this button!")
