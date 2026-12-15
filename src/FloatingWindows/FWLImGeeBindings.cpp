@@ -2467,6 +2467,77 @@ static int LuaButtonIcon(lua_State* L) {
     return 1;
 }
 
+static const char* LookupFontAwesomeGlyph(const char* rawName) {
+    if (!rawName || rawName[0] == '\0') return nullptr;
+    struct FAEntry { const char* name; const char* utf8; };
+    static const FAEntry kEntries[] = {
+#include "FWLFontAwesomeTable.inl"
+    };
+    static const std::unordered_map<std::string, const char*> kMap = []() {
+        std::unordered_map<std::string, const char*> m;
+        m.reserve(sizeof(kEntries) / sizeof(kEntries[0]) * 2);
+        for (const auto& e : kEntries) {
+            m.emplace(e.name, e.utf8);
+        }
+        return m;
+    }();
+
+    std::string norm;
+    norm.reserve(std::strlen(rawName));
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(rawName); *p != '\0'; ++p) {
+        if (*p == '-' || *p == ' ') norm.push_back('_');
+        else norm.push_back(static_cast<char>(std::toupper(*p)));
+    }
+    if (norm.rfind("ICON_FA_", 0) == 0) norm.erase(0, 8);
+    else if (norm.rfind("FA_", 0) == 0) norm.erase(0, 3);
+
+    auto it = kMap.find(norm);
+    return (it != kMap.end()) ? it->second : nullptr;
+}
+
+static int LuaFAIcon(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    const char* glyph = LookupFontAwesomeGlyph(name);
+    lua_pushstring(L, glyph ? glyph : "");
+    return 1;
+}
+
+static int LuaFATableIndex(lua_State* L) {
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        const char* glyph = LookupFontAwesomeGlyph(lua_tostring(L, 2));
+        if (glyph) {
+            lua_pushstring(L, glyph);
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static void RegisterFontAwesomeLuaTable(lua_State* L) {
+    // Expects the `imgui` table at top of stack (-1).
+    struct FAEntry { const char* name; const char* utf8; };
+    static const FAEntry kEntries[] = {
+#include "FWLFontAwesomeTable.inl"
+    };
+    const int count = static_cast<int>(sizeof(kEntries) / sizeof(kEntries[0]));
+    lua_createtable(L, 0, count);
+    for (const auto& e : kEntries) {
+        lua_pushstring(L, e.utf8);
+        lua_setfield(L, -2, e.name);
+    }
+    // Metatable for case-insensitive / hyphen-tolerant / ICON_FA_* lookup
+    lua_createtable(L, 0, 1);
+    lua_pushcfunction(L, LuaFATableIndex);
+    lua_setfield(L, -2, "__index");
+    lua_setmetatable(L, -2);
+
+    // Expose as imgui.FA and alias imgui.ICON_FA
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -3, "ICON_FA");
+    lua_setfield(L, -2, "FA");
+}
+
 static int LuaAttachItemCursor(lua_State* L) {
     ImGuiMouseCursor cursor = (lua_gettop(L) >= 1 && lua_isnumber(L, 1))
                                   ? static_cast<ImGuiMouseCursor>(lua_tointeger(L, 1))
@@ -5129,6 +5200,10 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaIconButton);                lua_setfield(L, -2, "icon_button");
     lua_pushcfunction(L, LuaButtonIcon);                lua_setfield(L, -2, "ButtonIcon");
     lua_pushcfunction(L, LuaButtonIcon);                lua_setfield(L, -2, "button_icon");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "fa");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "FAIcon");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "fa_icon");
+    RegisterFontAwesomeLuaTable(L);
 
     lua_pushcfunction(L, LuaButtonLink);                lua_setfield(L, -2, "ButtonLink");
     lua_pushcfunction(L, LuaButtonLink);                lua_setfield(L, -2, "button_link");

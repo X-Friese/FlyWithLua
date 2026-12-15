@@ -157,6 +157,12 @@ ImFont* LoadCustomFont(const char* fileName, float sizePixels)
     {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Could not load custom font: " + path);
     }
+    else
+    {
+#if defined(IMGWINDOW_ENABLE_FONTAWESOME)
+        ImgWindow::sFontAtlas->MergeFontAwesome(font, 0.0f, nullptr, -2.0f);
+#endif
+    }
     return font;
 }
 
@@ -267,14 +273,29 @@ bool InitializeImGui()
     if (flywithlua::proggy_clean_default == 1)
     {
         fontProggyBitmap = atlas->AddFontDefaultBitmap(); // Load embedded bitmap font (legacy).
+#if defined(IMGWINDOW_ENABLE_FONTAWESOME)
+        ImgWindow::sFontAtlas->MergeFontAwesome(fontProggyBitmap, 0.0f, nullptr, -2.0f);
+#endif
         fontProggyVector = atlas->AddFontDefaultVector(); // Load embedded scalable font.
+#if defined(IMGWINDOW_ENABLE_FONTAWESOME)
+        ImgWindow::sFontAtlas->MergeFontAwesome(fontProggyVector, 0.0f, nullptr, -2.0f);
+#endif
     } else {
         // Same default fonts, in the same order, as the legacy per-window setup.
         fontProggyVector = atlas->AddFontDefaultVector(); // Load embedded scalable font.
+#if defined(IMGWINDOW_ENABLE_FONTAWESOME)
+        ImgWindow::sFontAtlas->MergeFontAwesome(fontProggyVector, 0.0f, nullptr, -2.0f);
+#endif
         fontProggyBitmap = atlas->AddFontDefaultBitmap(); // Load embedded bitmap font (legacy).
+#if defined(IMGWINDOW_ENABLE_FONTAWESOME)
+        ImgWindow::sFontAtlas->MergeFontAwesome(fontProggyBitmap, 0.0f, nullptr, -2.0f);
+#endif
     }
 
     sDefaultFont = ImgWindow::sFontAtlas->AddFontDefault(); // Load embedded default font.
+#if defined(IMGWINDOW_ENABLE_FONTAWESOME)
+    ImgWindow::sFontAtlas->MergeFontAwesome(sDefaultFont, 0.0f, nullptr, -2.0f);
+#endif
 
     RegisterFontInternal("default", sDefaultFont, true);
     RegisterFontInternal("ProggyClean", fontProggyBitmap, true);

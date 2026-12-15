@@ -153,6 +153,24 @@ end
 
 ---
 
+### 2.6 Built-In FontAwesome 5 Solid Icons (996 Glyphs) *(v2.9.0+)*
+Every font loaded by FlyWithLua -- `default`, `ProggyForever`, `ProggyClean`, all bundled Roboto weights/sizes, and every custom `.ttf`/`.otf` in `Custom_Fonts/` -- automatically merges the complete **FontAwesome 5 Solid** icon set (996 icons) via `ImgFontAtlas::MergeFontAwesome()` with `-2px` optical balance. Because Dear ImGui `1.92.8` rasterizes glyphs dynamically on demand, unused icons consume **zero GPU texture memory** until a script actually draws them, and every rendered icon scales crisply with window zoom.
+
+All 996 icons are exposed directly in Lua via `imgui.FA` (also aliased as `imgui.ICON_FA`) and the case-insensitive lookup helper `imgui.fa(name)`:
+
+```lua
+if imgui.Button(imgui.FA.PLANE .. " Launch Flight") then ... end
+imgui.TextUnformatted(imgui.FA.VOLUME_UP .. " Audio   " .. imgui.FA.COG .. " Settings")
+
+-- Case-insensitive / hyphen-tolerant lookup helper (also accepts "fa-*" or "ICON_FA_*"):
+imgui.Button(imgui.fa("plane-departure") .. " Takeoff")
+imgui.MD.Text("**Status:** " .. imgui.FA.CHECK_CIRCLE .. " Ready")
+```
+
+*(Raw UTF-8 FontAwesome codepoints also work anywhere text is rendered, including `imgui.Text`, `imgui.Button`, `imgui.MD.Text`, `imgui.StyledText`, and `bubble()`.)*
+
+---
+
 ## 3. The Legacy Slot System (100% Backward Compatible)
 
 FlyWithLua preserves complete compatibility with scripts written for William Good's original 9-slot integer font system.

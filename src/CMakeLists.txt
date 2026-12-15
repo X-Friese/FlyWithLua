@@ -173,6 +173,7 @@ endif ()
 
 add_library(FlyWithLua SHARED ${FLYWITHLUA_SRCS})
 
+target_compile_definitions(FlyWithLua PRIVATE IMGWINDOW_ENABLE_FONTAWESOME=1)
 target_compile_features(FlyWithLua PUBLIC cxx_std_11)
 
 # Link OpenGL and OpenAL related libraries.
