@@ -2,6 +2,7 @@
 #define FLOATINGWINDOWS_FWLLUIGEEWINDOW_H_
 
 #include "FlyWithLuaWindow.h"
+#include "contrib/ImgWindowChrome.h"
 #include "lua.hpp"
 
 #include <map>
@@ -28,7 +29,7 @@ struct LuiGeeWindowConfig {
     std::string id;                       // Slug for Output/preferences/FlyWithLua/<id>_prefs.ini
     std::string title;                    // Window title (monospace drag bar + OS popped-out title)
     std::string scriptDir;                // Owning Lua script directory (auto Markdown image/link base)
-    int width = 560;
+    int width = 740;
     int height = 420;
     int minWidth = 0;                     // 0 -> auto based on chrome style & initial size
     int minHeight = 0;
@@ -38,6 +39,7 @@ struct LuiGeeWindowConfig {
     int offsetY = 0;
     LuiGeePlacement placement = LuiGeePlacement::TopLeft;
     LuiGeeChromeStyle chromeStyle = LuiGeeChromeStyle::Panel;
+    bool adaptiveCollapse = false;        // false -> MinWidthLock (ImGee default); true -> narrow panels fold Row 2 into [gear]
     bool resizable = true;                // false -> fixed aspect (decoration=2), Zoom still scales proportionally!
     bool visible = true;
     bool persist = true;                  // true -> read/write <id>_prefs.ini
@@ -93,20 +95,22 @@ public:
     const std::string& getWindowIdSlug() const { return mConfig.id; }
 
     void setLuiGeeTheme(int idx);
-    int getLuiGeeTheme() const { return mThemeIdx; }
+    int getLuiGeeTheme() const { return mChromeState.theme_index; }
     static const char* getThemeName(int idx);
     static int parseThemeName(const std::string& name);
 
     void setLuiGeeGlass(bool enabled, float opacity, bool hasOpacity);
-    bool getLuiGeeGlassEnabled() const { return mGlassOn; }
-    float getLuiGeeOpacity() const { return mOpacity; }
+    bool getLuiGeeGlassEnabled() const { return mChromeState.glass_on; }
+    float getLuiGeeOpacity() const {
+        return mChromeState.glass_on ? mChromeState.glass_opacity : mChromeState.opaque_saturation;
+    }
 
     void setLuiGeeZoom(float zoom);
-    float getLuiGeeZoom() const { return mContentZoom; }
+    float getLuiGeeZoom() const { return mChromeState.GetZoom(); }
     void fitToBaseline();
 
     void setLuiGeeCursors(bool enabled);
-    bool getLuiGeeCursors() const { return mCursorsEnabled; }
+    bool getLuiGeeCursors() const { return mChromeState.dynamic_cursors; }
 
     std::string getCustomPref(const std::string& key, const std::string& fallback, bool* found = nullptr) const;
     void setCustomPref(const std::string& key, const std::string& value);
@@ -121,17 +125,8 @@ private:
     static std::map<std::string, std::string> LoadPrefsFile(const std::string& filePath);
 
     void applyThemeToCurrentContext();
-    void applyGlassAlphaToCurrentContext();
-    void renderAppearanceControls(bool verticalPopover, bool isLightBg);
-    void renderZoomSuite(bool compact);
-    bool isAtFittedBaseline() const;
-    void renderFitButton(float btnH);
-    void renderCursorToggleButton(float btnW, float btnH, bool isLightBg);
-    void drawGearIcon(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col) const;
-    void drawCursorGlyph(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col, bool filled) const;
-    void drawPopGlyph(ImDrawList* dl, const ImVec2& bMin, const ImVec2& bMax, ImU32 col, bool isDockIn) const;
+    void applyGlassAlphaToCurrentContext(const ImGui::WindowChromeHost& host);
     void invokeLuaCallback(int fnRef, const std::string& fnName, bool syncDataRefs);
-    void commitPendingZoomIfNeeded(int measuredChromeW, int measuredChromeH);
     void trackGeometryForPersistence();
 
     LuiGeeWindowConfig mConfig;
@@ -148,40 +143,12 @@ private:
     bool mDestroyOnClose = false;
     bool mWasVisibleLastTick = false;
     bool mThemeApplied = false;
-    bool mPendingThemeApply = false;
-    int mThemeIdx = 0;
-    bool mGlassOn = true;
-    bool mWasEffectiveGlass = false;
-    bool mEffectiveGlassInit = false;
-    float mOpacity = 0.95f;
     float mBaseWindowAlpha = 1.0f;
     float mBaseChildAlpha = 0.0f;
-
-    float mContentZoom = 1.0f;
-    float mCommittedZoom = 1.0f;
-    float mPriorNonDefaultZoom = 1.25f;
-    bool mHasPriorZoom = false;
-    bool mZoomSliderDragging = false;
-    double mLastZoomRepeatTime = -10.0;
-    double mZoomDebounceUntil = -1.0;
-    bool mCursorsEnabled = true;
-    int mOriginalWidth = 560;
-    int mOriginalHeight = 420;
-    int mBaseWidth = 560;
-    int mBaseHeight = 420;
-    int mLastMeasuredChromeW = 16;
-    int mLastMeasuredChromeH = 36;
-    int mLastFrameWinW = 0;
-    int mLastFrameWinH = 0;
     bool mNeedInitialZoomScale = false;
 
-    bool mHasPriorFitGeom = false;
-    int mPriorFitL = 0;
-    int mPriorFitT = 0;
-    int mPriorFitR = 0;
-    int mPriorFitB = 0;
-    int mPriorFitBaseW = 0;
-    int mPriorFitBaseH = 0;
+    ImGui::WindowChromeConfig mChromeConfig;
+    ImGui::WindowChromeState mChromeState;
 
     int mLuaHandleRef = LUA_NOREF;
     lua_State* mOwnerLuaState = nullptr;

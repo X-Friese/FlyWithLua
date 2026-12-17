@@ -2484,7 +2484,7 @@ All scripts are >>modern type<< scripts, until you use one of the functions \ver
 
 \vspace{2ex}
 
-The command \verb|XPLMSetDatab()| is not possible in FlyWithLua, use a modern script file, if you need access to string DataRefs. If performance is not an issue, you can try \verb|get()| and \verb|set()|. Remember that the most important strings are in the predefined variables \verb|PLANE_ICAO|, \verb|PLANE_TAILNUMBER| and \verb|XSB_METAR|.
+The command \verb|XPLMSetDatab()| (along with \verb|XPLMGetDatab()|, \verb|XPLMCanWriteDataRef()|, \verb|XPLMIsDataRefGood()|, and modern XPLM 400+ APIs) is now available directly in FlyWithLua v2.8.26+ -- see \verb|Documentation/FlyWithLua_Modern_XPLM_API_Guide.pdf| for the complete reference. For quick high-level access, you can also use \verb|get()| and \verb|set()|. Remember that the most important strings are in the predefined variables \verb|PLANE_ICAO|, \verb|PLANE_TAILNUMBER| and \verb|XSB_METAR|.
 
 All modern script files work like a big PLC. You define the DataRefs you want as input and/or output, and FlyWithLua handles all the value transfer from/to the simulator. No worry about different types, clean code with perfect readability. But all the comfort you get will cost a little bit of performance. If you are a performance fetishist wanting to squeeze out your CPU, but you only have poor skills in C/C++, then you will probably want to write >>classic mode<< script files.
 
@@ -2501,7 +2501,7 @@ To pull a value out of the simulator, you must use one of the following function
 	\item \emph{DataRef} = The reference(!) of the DataRef you want to read out.
 \end{enumerate}
 
-Reading out an integer DataRef. If the DataRef is not readable as an integer, the simulator may blow up without a warning!
+Reading out an integer DataRef. Since v2.8.26, FlyWithLua checks the handle and DataRef type mask before reading and safely returns \verb|0| on a type mismatch.
 
 \subsubsection{\emph{variable} = XPLMGetDataf( \emph{DataRef} )}
 
@@ -2530,7 +2530,7 @@ Reading out a double DataRef. If the DataRef is not readable as a double, the si
 	\item \emph{inMax} = The number of values you want to access.
 \end{enumerate}
 
-Reading out an integer DataRef array. If the DataRef is not readable as an integer array, or are you using index values outside the range of the DataRef, the simulator may blow up without a warning! The lua table will store the values with correct index seen from the world of X-Plane. The first value can be indexed 0 (zero), if you start from the first entry of an array DataRef. This is cool for C/C++ code, but uncool for Lua. So avoid ipairs() on tables made by \verb|XPLMGetDatavi()| commands.
+Reading out an integer DataRef array (pass just \verb|DataRef| with 1 argument to query the total array length). Since v2.8.26, FlyWithLua clamps slices to the real array bounds and supports arrays larger than 100 elements. The lua table stores values with the X-Plane index (\verb|inIndex + i|), starting at 0 when \verb|inIndex == 0|. This is cool for C/C++ code, but uncool for Lua. So avoid ipairs() on tables made by \verb|XPLMGetDatavi()| commands.
 
 \subsubsection{\emph{table} = XPLMGetDatavf( \emph{DataRef}, \emph{inIndex}, \emph{inMax})}
 

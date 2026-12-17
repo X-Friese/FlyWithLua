@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstdint>
+#include <filesystem>
 #include <sys/stat.h>
 
 #include "XPLMUtilities.h"
@@ -296,9 +297,42 @@ static bool IsIntegerPrintfFormat(const char* fmt) {
 static void DefaultMarkdownLinkCallback(ImGui::MarkdownLinkCallbackData data) {
     if (!data.isImage && data.link && data.linkLength > 0) {
         std::string url(data.link, data.linkLength);
+        if (flwnd::TryOpenBuiltInGuideForLink(url)) {
+            return;
+        }
 #ifdef USE_LEGACY_LOCAL_DOCUMENT_RESOLVER
         OpenURLOrDocument(url);
 #else
+        const bool isWebOrScheme =
+            (url.rfind("http://", 0) == 0 ||
+             url.rfind("https://", 0) == 0 ||
+             url.rfind("mailto:", 0) == 0 ||
+             url[0] == '#');
+        if (!isWebOrScheme) {
+            std::string rel = url;
+            if (rel.rfind("local:", 0) == 0) {
+                rel = rel.substr(6);
+            } else if (rel.rfind("file://", 0) == 0) {
+                rel = rel.substr(7);
+            }
+            const bool isAbsWin = (rel.size() >= 3 &&
+                std::isalpha(static_cast<unsigned char>(rel[0])) != 0 &&
+                rel[1] == ':' && (rel[2] == '/' || rel[2] == '\\'));
+            const bool isAbsUnix = (!rel.empty() && (rel[0] == '/' || rel[0] == '\\'));
+            if (!rel.empty() && !isAbsWin && !isAbsUnix) {
+                const ImGui::MarkdownConfig* activeCfg = ImGui::GetActiveMarkdownConfig()
+                    ? ImGui::GetActiveMarkdownConfig()
+                    : ImGui::GetDefaultMarkdownConfig();
+                if (activeCfg && activeCfg->baseDir && activeCfg->baseDir[0] != '\0') {
+                    std::error_code ec;
+                    std::filesystem::path candidate = std::filesystem::path(activeCfg->baseDir) / std::filesystem::path(rel);
+                    std::filesystem::path normalized = std::filesystem::weakly_canonical(candidate, ec);
+                    if (!ec && std::filesystem::exists(normalized, ec)) {
+                        url = normalized.string();
+                    }
+                }
+            }
+        }
         ImGui::OpenURL(url.c_str());
 #endif
     }
@@ -391,18 +425,6 @@ static ImGui::TimedTooltip::TooltipConfig& GetFWLTooltipConfig() {
 }
 
 void UpdateImGeeMarkdownFonts() {
-    ImFont* h1 = flywithlua::GetFontByName("Roboto-Medium-20");
-    if (!h1) h1 = flywithlua::GetFontByName("Roboto-Medium");
-    if (!h1) h1 = flywithlua::GetDefaultFont();
-
-    ImFont* h2 = flywithlua::GetFontByName("Roboto-Medium-16");
-    if (!h2) h2 = flywithlua::GetFontByName("Roboto-Medium");
-    if (!h2) h2 = flywithlua::GetDefaultFont();
-
-    ImFont* h3 = flywithlua::GetFontByName("Roboto-Regular-16");
-    if (!h3) h3 = flywithlua::GetFontByName("Roboto-Regular");
-    if (!h3) h3 = flywithlua::GetDefaultFont();
-
     ImFont* regular = flywithlua::GetFontByName("Roboto-Regular-16");
     if (!regular) regular = flywithlua::GetFontByName("Roboto-Regular");
     if (!regular) regular = flywithlua::GetDefaultFont();
@@ -418,6 +440,10 @@ void UpdateImGeeMarkdownFonts() {
     if (!bold) bold = flywithlua::GetFontByName("Roboto-Medium");
     if (!bold) bold = flywithlua::GetDefaultFont();
 
+    ImFont* bold_large = flywithlua::GetFontByName("Roboto-Bold-20");
+    if (!bold_large) bold_large = flywithlua::GetFontByName("Roboto-Medium-20");
+    if (!bold_large) bold_large = bold;
+
     ImFont* bold_italic = flywithlua::GetFontByName("Roboto-BoldItalic-16");
     if (!bold_italic) bold_italic = flywithlua::GetFontByName("Roboto-BoldItalic");
     if (!bold_italic) bold_italic = bold;
@@ -428,12 +454,8 @@ void UpdateImGeeMarkdownFonts() {
     if (!italic) italic = flywithlua::GetFontByName("Roboto-Light");
     if (!italic) italic = flywithlua::GetDefaultFont();
 
-    ImFont* h1_italic = flywithlua::GetFontByName("Roboto-Italic-20");
-    if (!h1_italic) h1_italic = flywithlua::GetFontByName("Roboto-Italic");
-    if (!h1_italic) h1_italic = italic;
-
-    ImFont* h2_italic = flywithlua::GetFontByName("Roboto-Italic-16");
-    if (!h2_italic) h2_italic = italic;
+    ImFont* h1_italic = bold_italic;
+    ImFont* h2_italic = bold_italic;
 
     ImFont* mono = flywithlua::GetFontByName("RobotoMono-Regular-16");
     if (!mono) mono = flywithlua::GetFontByName("RobotoMono-Regular");
@@ -447,9 +469,9 @@ void UpdateImGeeMarkdownFonts() {
     if (!mono_medium) mono_medium = flywithlua::GetFontByName("RobotoMono-Bold");
     if (!mono_medium) mono_medium = mono;
 
-    s_FWLMarkdownConfig.h1Font            = h1;
-    s_FWLMarkdownConfig.h2Font            = h2;
-    s_FWLMarkdownConfig.h3Font            = h3;
+    s_FWLMarkdownConfig.h1Font            = nullptr;
+    s_FWLMarkdownConfig.h2Font            = nullptr;
+    s_FWLMarkdownConfig.h3Font            = nullptr;
     s_FWLMarkdownConfig.h1ItalicFont      = h1_italic;
     s_FWLMarkdownConfig.h2ItalicFont      = h2_italic;
     s_FWLMarkdownConfig.h3ItalicFont      = h2_italic;
@@ -461,10 +483,12 @@ void UpdateImGeeMarkdownFonts() {
     s_FWLMarkdownConfig.regularFont       = regular;
     s_FWLMarkdownConfig.captionFont       = small_font;
 
-    s_FWLMarkdownConfig.headingFormats[0] = { h1, true };
-    s_FWLMarkdownConfig.headingFormats[1] = { h2, true };
-    s_FWLMarkdownConfig.headingFormats[2] = { h3, false };
-    s_FWLMarkdownConfig.headingFormats[3] = { bold, false };
+    // ImGee v1.6.1 proportional bold heading hierarchy (~20.5 / 18.4 / 16.6 / 16px on 16px body):
+    s_FWLMarkdownConfig.ApplyProportionalHeadings(bold, 1.28f, 1.15f, 1.04f, 1.00f);
+    s_FWLMarkdownConfig.headingFormats[0].separator = true;
+    s_FWLMarkdownConfig.headingFormats[1].separator = true;
+    s_FWLMarkdownConfig.headingFormats[2].separator = false;
+    s_FWLMarkdownConfig.headingFormats[3].separator = false;
 
     s_FWLMarkdownConfig.linkCallback    = DefaultMarkdownLinkCallback;
     s_FWLMarkdownConfig.tooltipCallback = FWLMarkdownTooltipCallback;
@@ -473,46 +497,65 @@ void UpdateImGeeMarkdownFonts() {
 
     // Synchronize semantic Font Role registry with active FlyWithLua font atlas
     ImGui::SetFontRole(ImGui::ImFontRole::Regular, regular);
-    ImGui::SetFontRole(ImGui::ImFontRole::Title, h2);
+    ImGui::SetFontRole(ImGui::ImFontRole::Title, bold_large);
     ImGui::SetFontRole(ImGui::ImFontRole::Small, small_font);
     ImGui::SetFontRole(ImGui::ImFontRole::Bold, bold);
-    ImGui::SetFontRole(ImGui::ImFontRole::BoldLarge, h1);
+    ImGui::SetFontRole(ImGui::ImFontRole::BoldLarge, bold_large);
     ImGui::SetFontRole(ImGui::ImFontRole::Monospace, mono);
     ImGui::SetFontRole(ImGui::ImFontRole::Italic, italic);
     ImGui::SetFontRole(ImGui::ImFontRole::MonospaceMedium, mono_medium);
     ImGui::SetFontRole(ImGui::ImFontRole::BoldItalic, bold_italic);
-    ImGui::SetFontRole(ImGui::ImFontRole::Heading1, h1);
-    ImGui::SetFontRole(ImGui::ImFontRole::Heading2, h2);
-    ImGui::SetFontRole(ImGui::ImFontRole::Heading3, h3);
+    ImGui::SetFontRole(ImGui::ImFontRole::Heading1, bold_large);
+    ImGui::SetFontRole(ImGui::ImFontRole::Heading2, bold);
+    ImGui::SetFontRole(ImGui::ImFontRole::Heading3, bold);
     ImGui::SetFontRole(ImGui::ImFontRole::Tiny, small_font);
 
     auto& tt_cfg = GetFWLTooltipConfig();
     tt_cfg.font = regular;
 }
 
+static inline bool HasActiveImGuiDrawWindow() {
+    ImGuiContext* g = ImGui::GetCurrentContext();
+    return (g != nullptr && g->WithinFrameScope && g->CurrentWindow != nullptr);
+}
+
+#define FWL_REQUIRE_IMGUI_WINDOW(L, fn_name) \
+    do { \
+        if (!HasActiveImGuiDrawWindow()) { \
+            return luaL_error((L), \
+                "%s() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- " \
+                "wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console", \
+                (fn_name)); \
+        } \
+    } while (0)
+
 // ----------------------------------------------------------------------------
 // 1. Markdown Extension Lua Bindings
 // ----------------------------------------------------------------------------
 
 static int LuaMarkdownText(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MD.Text");
     std::string s = FormatLuaString(L);
     ImGui::Markdown::Text(s);
     return 0;
 }
 
 static int LuaMarkdownTextWrapped(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MD.TextWrapped");
     std::string s = FormatLuaString(L);
     ImGui::Markdown::TextWrapped(s);
     return 0;
 }
 
 static int LuaMarkdownTextUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MD.TextUnformatted");
     const char* s = luaL_checkstring(L, 1);
     ImGui::Markdown::TextUnformatted(s ? s : "");
     return 0;
 }
 
 static int LuaMarkdownButtonMD(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ButtonMD");
     const char* label = luaL_checkstring(L, 1);
     int top = lua_gettop(L);
     bool clicked = false;
@@ -538,6 +581,7 @@ static int LuaMarkdownButtonMD(lua_State* L) {
 }
 
 static int LuaMarkdownCalcTextSize(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MD.CalcTextSize");
     int top = lua_gettop(L);
     const char* raw = luaL_checkstring(L, 1);
     float wrap_width = (top >= 2 && lua_isnumber(L, 2)) ? static_cast<float>(lua_tonumber(L, 2)) : 0.0f;
@@ -550,6 +594,7 @@ static int LuaMarkdownCalcTextSize(lua_State* L) {
 }
 
 static int LuaMarkdownDelayedTooltipMD(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.DelayedTooltipMD");
     int top = lua_gettop(L);
     const char* md = luaL_checkstring(L, 1);
     float wrap_width = (top >= 2 && lua_isnumber(L, 2)) ? static_cast<float>(lua_tonumber(L, 2)) : 400.0f;
@@ -561,6 +606,7 @@ static int LuaMarkdownDelayedTooltipMD(lua_State* L) {
 }
 
 static int LuaMarkdownTextLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MD.TextLink");
     std::string s = FormatLuaString(L);
     ImGui::LinkClickResult res = ImGui::TextMDLink(s);
     // Preserve unconsumed click-to-toggle state unless caller passed a bare URL handled elsewhere
@@ -569,6 +615,7 @@ static int LuaMarkdownTextLink(lua_State* L) {
 }
 
 static int LuaMarkdownTextWrappedLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MD.TextWrappedLink");
     std::string s = FormatLuaString(L);
     ImGui::LinkClickResult res = ImGui::Markdown::TextWrappedLink(s);
     lua_pushboolean(L, res.clicked);
@@ -576,6 +623,7 @@ static int LuaMarkdownTextWrappedLink(lua_State* L) {
 }
 
 static int LuaMarkdownTextUnformattedLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MD.TextUnformattedLink");
     size_t len = 0;
     const char* s = luaL_checklstring(L, 1, &len);
     ImGui::LinkClickResult res = ImGui::Markdown::TextUnformattedLink(s ? s : "", s ? (s + len) : nullptr);
@@ -986,6 +1034,7 @@ static void ApplyLuaTooltipConfigTable(lua_State* L, int idx, ImGui::TimedToolti
 }
 
 static int LuaTimedTooltipText(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.Text");
     bool shown = false;
     if (lua_istable(L, 1)) {
         ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
@@ -1001,6 +1050,7 @@ static int LuaTimedTooltipText(lua_State* L) {
 }
 
 static int LuaTimedTooltipTextMD(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.TextMD");
     bool shown = false;
     if (lua_istable(L, 1)) {
         ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
@@ -1016,6 +1066,7 @@ static int LuaTimedTooltipTextMD(lua_State* L) {
 }
 
 static int LuaTimedTooltipTextUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.TextUnformatted");
     bool shown = false;
     if (lua_istable(L, 1)) {
         ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
@@ -1031,6 +1082,7 @@ static int LuaTimedTooltipTextUnformatted(lua_State* L) {
 }
 
 static int LuaTimedTooltipTextMDUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.TextMDUnformatted");
     bool shown = false;
     if (lua_istable(L, 1)) {
         ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
@@ -1046,6 +1098,7 @@ static int LuaTimedTooltipTextMDUnformatted(lua_State* L) {
 }
 
 static int LuaTimedTooltipTextLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.TextLink");
     bool shown = false;
     if (lua_istable(L, 1)) {
         ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
@@ -1061,6 +1114,7 @@ static int LuaTimedTooltipTextLink(lua_State* L) {
 }
 
 static int LuaTimedTooltipTextMDLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.TextMDLink");
     bool shown = false;
     if (lua_istable(L, 1)) {
         ImGui::TimedTooltip::TooltipConfig cfg = GetFWLTooltipConfig();
@@ -1076,6 +1130,7 @@ static int LuaTimedTooltipTextMDLink(lua_State* L) {
 }
 
 static int LuaTimedTooltipTextProxy(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.TextProxy");
     ImGuiID id = (lua_type(L, 1) == LUA_TNUMBER)
                      ? static_cast<ImGuiID>(lua_tonumber(L, 1))
                      : ImGui::GetID(luaL_checkstring(L, 1));
@@ -1087,6 +1142,7 @@ static int LuaTimedTooltipTextProxy(lua_State* L) {
 }
 
 static int LuaTimedTooltipTextMDProxy(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.TextMDProxy");
     ImGuiID id = (lua_type(L, 1) == LUA_TNUMBER)
                      ? static_cast<ImGuiID>(lua_tonumber(L, 1))
                      : ImGui::GetID(luaL_checkstring(L, 1));
@@ -1098,6 +1154,7 @@ static int LuaTimedTooltipTextMDProxy(lua_State* L) {
 }
 
 static int LuaTimedTooltipToggleOnClick(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.ToggleOnClick");
     bool enable = (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) ? (lua_toboolean(L, 1) != 0) : true;
     ImGui::TimedTooltip::ToggleOnClick(enable);
     return 0;
@@ -1200,6 +1257,7 @@ static ImGuiID ParseLuaTooltipHashID(lua_State* L, int idx) {
 }
 
 static int LuaTimedTooltipBegin(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.Begin");
     ImGuiID id = ParseLuaTooltipHashID(L, 1);
     bool open = false;
     if (lua_gettop(L) >= 2 && lua_istable(L, 2)) {
@@ -1214,6 +1272,7 @@ static int LuaTimedTooltipBegin(lua_State* L) {
 }
 
 static int LuaTimedTooltipBeginProxy(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.BeginProxy");
     ImGuiID id = ParseLuaTooltipHashID(L, 1);
     bool is_hovered = lua_toboolean(L, 2) != 0;
     bool open = false;
@@ -1229,6 +1288,7 @@ static int LuaTimedTooltipBeginProxy(lua_State* L) {
 }
 
 static int LuaTimedTooltipEnd(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TimedTooltip.End");
     if (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) {
         if (lua_type(L, 1) == LUA_TNUMBER) {
             ImGuiID id = static_cast<ImGuiID>(lua_tonumber(L, 1));
@@ -1288,6 +1348,7 @@ static int LuaTimedTooltipResetConfig(lua_State* L) {
 // ----------------------------------------------------------------------------
 
 static int LuaToggleButton(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ToggleButton");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     const bool arg_is_num = (lua_type(L, 2) == LUA_TNUMBER);
@@ -1341,6 +1402,7 @@ static int LuaToggleButton(lua_State* L) {
 }
 
 static int LuaToggleButtons(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ToggleButtons");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     const bool arg_is_bool = (lua_type(L, 2) == LUA_TBOOLEAN);
@@ -1409,6 +1471,7 @@ static int LuaSetDefaultToggleButtonColors(lua_State* L) {
 }
 
 static int LuaAdjustItemOnMouseWheel(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.AdjustItemOnMouseWheel");
     int top = lua_gettop(L);
     float val   = static_cast<float>(luaL_checknumber(L, 1));
     float v_min = static_cast<float>(luaL_checknumber(L, 2));
@@ -1423,6 +1486,7 @@ static int LuaAdjustItemOnMouseWheel(lua_State* L) {
 }
 
 static int LuaToggleItemOnMouseWheel(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ToggleItemOnMouseWheel");
     int top = lua_gettop(L);
     const bool arg_is_num = (lua_type(L, 1) == LUA_TNUMBER);
     bool val            = arg_is_num ? (lua_tointeger(L, 1) != 0) : (lua_toboolean(L, 1) != 0);
@@ -1443,6 +1507,7 @@ static int LuaToggleItemOnMouseWheel(lua_State* L) {
 }
 
 static int LuaCycleItemOnMouseWheel(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.CycleItemOnMouseWheel");
     int top = lua_gettop(L);
     // Boolean overload: CycleItemOnMouseWheel(bool_val, [wrap], [only_over_box], [consume], [hover_cursor])
     if (lua_type(L, 1) == LUA_TBOOLEAN) {
@@ -1492,6 +1557,7 @@ static int LuaCycleItemOnMouseWheel(lua_State* L) {
 }
 
 static int LuaMouseWheelCheckbox(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MouseWheelCheckbox");
     int top = lua_gettop(L);
     const char* label     = luaL_checkstring(L, 1);
     const bool arg_is_num = (lua_type(L, 2) == LUA_TNUMBER);
@@ -1512,6 +1578,7 @@ static int LuaMouseWheelCheckbox(lua_State* L) {
 }
 
 static int LuaMouseWheelSlider(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MouseWheelSlider");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     float val         = static_cast<float>(luaL_checknumber(L, 2));
@@ -1539,6 +1606,7 @@ static int LuaMouseWheelSlider(lua_State* L) {
 }
 
 static int LuaMouseWheelSliderInt(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MouseWheelSliderInt");
     int top = lua_gettop(L);
     const char* label      = luaL_checkstring(L, 1);
     int val                = static_cast<int>(luaL_checkinteger(L, 2));
@@ -1554,6 +1622,7 @@ static int LuaMouseWheelSliderInt(lua_State* L) {
 }
 
 static int LuaMouseWheelDrag(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MouseWheelDrag");
     int top = lua_gettop(L);
     const char* label      = luaL_checkstring(L, 1);
     float val              = static_cast<float>(luaL_checknumber(L, 2));
@@ -1581,6 +1650,7 @@ static int LuaMouseWheelDrag(lua_State* L) {
 }
 
 static int LuaMouseWheelDragInt(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MouseWheelDragInt");
     int top = lua_gettop(L);
     const char* label      = luaL_checkstring(L, 1);
     int val                = static_cast<int>(luaL_checkinteger(L, 2));
@@ -1597,6 +1667,7 @@ static int LuaMouseWheelDragInt(lua_State* L) {
 }
 
 static int LuaPercentSlider(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.PercentSlider");
     int top = lua_gettop(L);
     const char* label      = luaL_checkstring(L, 1);
     float val              = static_cast<float>(luaL_checknumber(L, 2));
@@ -1612,6 +1683,7 @@ static int LuaPercentSlider(lua_State* L) {
 }
 
 static int LuaSliderWithReset(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.SliderWithReset");
     int top = lua_gettop(L);
     const char* label      = luaL_checkstring(L, 1);
     float val              = static_cast<float>(luaL_checknumber(L, 2));
@@ -1646,6 +1718,7 @@ static int LuaSliderWithReset(lua_State* L) {
 }
 
 static int LuaSliderIntWithReset(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.SliderIntWithReset");
     int top = lua_gettop(L);
     const char* label      = luaL_checkstring(L, 1);
     int val                = static_cast<int>(luaL_checkinteger(L, 2));
@@ -1665,6 +1738,7 @@ static int LuaSliderIntWithReset(lua_State* L) {
 }
 
 static int LuaPercentSliderWithReset(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.PercentSliderWithReset");
     int top = lua_gettop(L);
     const char* label      = luaL_checkstring(L, 1);
     float val              = static_cast<float>(luaL_checknumber(L, 2));
@@ -1684,6 +1758,7 @@ static int LuaPercentSliderWithReset(lua_State* L) {
 }
 
 static int LuaDragWithReset(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.DragWithReset");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     float val         = static_cast<float>(luaL_checknumber(L, 2));
@@ -1734,6 +1809,7 @@ static int LuaDragWithReset(lua_State* L) {
 }
 
 static int LuaDragIntWithReset(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.DragIntWithReset");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     int val           = static_cast<int>(luaL_checkinteger(L, 2));
@@ -1766,6 +1842,7 @@ static int LuaDragIntWithReset(lua_State* L) {
 }
 
 static int LuaMouseWheelCombo(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MouseWheelCombo");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     int current_item  = static_cast<int>(luaL_checkinteger(L, 2));
@@ -1833,6 +1910,7 @@ static int LuaMouseWheelCombo(lua_State* L) {
 }
 
 static int LuaComboWithReset(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ComboWithReset");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     int current_item  = static_cast<int>(luaL_checkinteger(L, 2));
@@ -2024,6 +2102,7 @@ static int LuaGetDefaultRestoreButtonLabel(lua_State* L) {
 }
 
 static int LuaKnob(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.Knob");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     float val        = static_cast<float>(luaL_checknumber(L, 2));
@@ -2041,6 +2120,7 @@ static int LuaKnob(lua_State* L) {
 }
 
 static int LuaKnobWithReset(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.KnobWithReset");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     float val = static_cast<float>(luaL_checknumber(L, 2));
@@ -2084,6 +2164,7 @@ static int LuaKnobWithReset(lua_State* L) {
 }
 
 static int LuaDimmerKnob(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.DimmerKnob");
     int top = lua_gettop(L);
     const char* label   = luaL_checkstring(L, 1);
     float val           = static_cast<float>(luaL_checknumber(L, 2));
@@ -2104,6 +2185,7 @@ static int LuaDimmerKnob(lua_State* L) {
 }
 
 static int LuaKnobPercent(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.KnobPercent");
     int top = lua_gettop(L);
     const char* label    = luaL_checkstring(L, 1);
     float val            = static_cast<float>(luaL_checknumber(L, 2));
@@ -2122,6 +2204,7 @@ static int LuaKnobPercent(lua_State* L) {
 }
 
 static int LuaKnobPercentWithReset(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.KnobPercentWithReset");
     int top = lua_gettop(L);
     const char* label    = luaL_checkstring(L, 1);
     float val            = static_cast<float>(luaL_checknumber(L, 2));
@@ -2140,6 +2223,7 @@ static int LuaKnobPercentWithReset(lua_State* L) {
 }
 
 static int LuaKnobEx(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.KnobEx");
     int top = lua_gettop(L);
     const char* label    = luaL_checkstring(L, 1);
     float val            = static_cast<float>(luaL_checknumber(L, 2));
@@ -2167,6 +2251,7 @@ static int LuaKnobEx(lua_State* L) {
 }
 
 static int LuaResetButton(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ResetButton");
     int top = lua_gettop(L);
     const char* str_id = luaL_checkstring(L, 1);
     bool is_mod        = (top >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : true;
@@ -2213,6 +2298,7 @@ static bool IsLikelyUrlTarget(const char* s) {
 }
 
 static int LuaButtonLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ButtonLink");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     const char* url   = nullptr;
@@ -2240,6 +2326,7 @@ static int LuaButtonLink(lua_State* L) {
 }
 
 static int LuaTextLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TextLink");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     const char* url   = nullptr;
@@ -2271,6 +2358,7 @@ static int LuaTextLink(lua_State* L) {
 }
 
 static int LuaSmallButtonLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.SmallButtonLink");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     const char* url   = (top >= 2 && lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : nullptr;
@@ -2287,6 +2375,7 @@ static int LuaSmallButtonLink(lua_State* L) {
 }
 
 static int LuaExternalTextLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ExternalTextLink");
     const char* label = luaL_checkstring(L, 1);
     const char* url   = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? luaL_checkstring(L, 2) : nullptr;
     bool clicked = ImGui::ExternalTextLink(label, url);
@@ -2295,6 +2384,7 @@ static int LuaExternalTextLink(lua_State* L) {
 }
 
 static int LuaNativeTextLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.NativeTextLink");
     const char* label = luaL_checkstring(L, 1);
     const char* url   = (lua_gettop(L) >= 2 && lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : nullptr;
     bool clicked = ImGui::NativeTextLink(label ? label : "");
@@ -2306,6 +2396,7 @@ static int LuaNativeTextLink(lua_State* L) {
 }
 
 static int LuaTextLinkUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TextLinkUnformatted");
     size_t len = 0;
     const char* text = luaL_checklstring(L, 1, &len);
     const char* url  = (lua_gettop(L) >= 2 && lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : nullptr;
@@ -2322,6 +2413,7 @@ static int LuaTextLinkUnformatted(lua_State* L) {
 }
 
 static int LuaCheckboxLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.CheckboxLink");
     const char* label     = luaL_checkstring(L, 1);
     const bool arg_is_num = (lua_type(L, 2) == LUA_TNUMBER);
     bool val              = arg_is_num ? (lua_tointeger(L, 2) != 0) : (lua_toboolean(L, 2) != 0);
@@ -2336,6 +2428,7 @@ static int LuaCheckboxLink(lua_State* L) {
 }
 
 static int LuaRadioButtonLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.RadioButtonLink");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     if (top >= 3 && lua_type(L, 2) == LUA_TNUMBER && lua_type(L, 3) == LUA_TNUMBER) {
@@ -2353,6 +2446,7 @@ static int LuaRadioButtonLink(lua_State* L) {
 }
 
 static int LuaSelectableLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.SelectableLink");
     int top = lua_gettop(L);
     const char* label = luaL_checkstring(L, 1);
     bool sel          = (top >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : false;
@@ -2366,6 +2460,7 @@ static int LuaSelectableLink(lua_State* L) {
 }
 
 static int LuaMenuItemLink(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MenuItemLink");
     int top = lua_gettop(L);
     const char* label    = luaL_checkstring(L, 1);
     const char* shortcut = (top >= 2 && lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : nullptr;
@@ -2378,6 +2473,7 @@ static int LuaMenuItemLink(lua_State* L) {
 }
 
 static int LuaIcon(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.Icon");
     int top = lua_gettop(L);
     const char* name = luaL_checkstring(L, 1);
     float sz = 0.0f;
@@ -2408,6 +2504,7 @@ static int LuaNormalizeIconName(lua_State* L) {
 }
 
 static int LuaIconButton(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.IconButton");
     const char* str_id = luaL_checkstring(L, 1);
     const char* icon_name = luaL_checkstring(L, 2);
     float w = 0.0f;
@@ -2425,6 +2522,7 @@ static int LuaIconButton(lua_State* L) {
 }
 
 static int LuaButtonIcon(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ButtonIcon");
     const char* label = luaL_checkstring(L, 1);
     const char* icon_name = luaL_checkstring(L, 2);
     float w = 0.0f;
@@ -2443,7 +2541,79 @@ static int LuaButtonIcon(lua_State* L) {
     return 1;
 }
 
+static const char* LookupFontAwesomeGlyph(const char* rawName) {
+    if (!rawName || rawName[0] == '\0') return nullptr;
+    struct FAEntry { const char* name; const char* utf8; };
+    static const FAEntry kEntries[] = {
+#include "FWLFontAwesomeTable.inl"
+    };
+    static const std::unordered_map<std::string, const char*> kMap = []() {
+        std::unordered_map<std::string, const char*> m;
+        m.reserve(sizeof(kEntries) / sizeof(kEntries[0]) * 2);
+        for (const auto& e : kEntries) {
+            m.emplace(e.name, e.utf8);
+        }
+        return m;
+    }();
+
+    std::string norm;
+    norm.reserve(std::strlen(rawName));
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(rawName); *p != '\0'; ++p) {
+        if (*p == '-' || *p == ' ') norm.push_back('_');
+        else norm.push_back(static_cast<char>(std::toupper(*p)));
+    }
+    if (norm.rfind("ICON_FA_", 0) == 0) norm.erase(0, 8);
+    else if (norm.rfind("FA_", 0) == 0) norm.erase(0, 3);
+
+    auto it = kMap.find(norm);
+    return (it != kMap.end()) ? it->second : nullptr;
+}
+
+static int LuaFAIcon(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    const char* glyph = LookupFontAwesomeGlyph(name);
+    lua_pushstring(L, glyph ? glyph : "");
+    return 1;
+}
+
+static int LuaFATableIndex(lua_State* L) {
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        const char* glyph = LookupFontAwesomeGlyph(lua_tostring(L, 2));
+        if (glyph) {
+            lua_pushstring(L, glyph);
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static void RegisterFontAwesomeLuaTable(lua_State* L) {
+    // Expects the `imgui` table at top of stack (-1).
+    struct FAEntry { const char* name; const char* utf8; };
+    static const FAEntry kEntries[] = {
+#include "FWLFontAwesomeTable.inl"
+    };
+    const int count = static_cast<int>(sizeof(kEntries) / sizeof(kEntries[0]));
+    lua_createtable(L, 0, count);
+    for (const auto& e : kEntries) {
+        lua_pushstring(L, e.utf8);
+        lua_setfield(L, -2, e.name);
+    }
+    // Metatable for case-insensitive / hyphen-tolerant / ICON_FA_* lookup
+    lua_createtable(L, 0, 1);
+    lua_pushcfunction(L, LuaFATableIndex);
+    lua_setfield(L, -2, "__index");
+    lua_setmetatable(L, -2);
+
+    // Expose as imgui.FA and alias imgui.ICON_FA
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -3, "ICON_FA");
+    lua_setfield(L, -2, "FA");
+}
+
 static int LuaAttachItemCursor(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.AttachItemCursor");
     ImGuiMouseCursor cursor = (lua_gettop(L) >= 1 && lua_isnumber(L, 1))
                                   ? static_cast<ImGuiMouseCursor>(lua_tointeger(L, 1))
                                   : ImGuiMouseCursor_Hand;
@@ -2452,6 +2622,7 @@ static int LuaAttachItemCursor(lua_State* L) {
 }
 
 static int LuaInputTextGetSelection(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.InputTextGetSelection");
     ImGuiContext* g = ImGui::GetCurrentContext();
     if (g && g->InputTextState.ID != 0 && g->InputTextState.Stb) {
         int s = g->InputTextState.GetSelectionStart();
@@ -2470,6 +2641,7 @@ static int LuaInputTextGetSelection(lua_State* L) {
 }
 
 static int LuaInputTextSetSelection(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.InputTextSetSelection");
     ImGuiContext* g = ImGui::GetCurrentContext();
     int s = static_cast<int>(luaL_checkinteger(L, 1));
     int e = static_cast<int>(luaL_checkinteger(L, 2));
@@ -2487,6 +2659,7 @@ static int LuaInputTextSetSelection(lua_State* L) {
 }
 
 static int LuaCopyButton(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.CopyButton");
     const char* str_id = luaL_checkstring(L, 1);
     const char* text_to_copy = luaL_checkstring(L, 2);
     float duration = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (float)lua_tonumber(L, 3) : 1.5f;
@@ -2503,6 +2676,7 @@ static int LuaCopyButton(lua_State* L) {
 }
 
 static int LuaCopyLastItemButton(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.CopyLastItemButton");
     const char* str_id = luaL_checkstring(L, 1);
     const int top = lua_gettop(L);
     const char* fallback_text = nullptr;
@@ -2531,6 +2705,7 @@ static int LuaCopyLastItemButton(lua_State* L) {
 // ----------------------------------------------------------------------------
 
 static int LuaFilePickerCombo(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.FilePickerCombo");
     if (!lua_isstring(L, 1) || !lua_isstring(L, 3)) {
         lua_pushboolean(L, false);
         lua_pushstring(L, lua_isstring(L, 2) ? lua_tostring(L, 2) : "");
@@ -2559,9 +2734,10 @@ static int LuaOpenFileDialog(lua_State* L) {
     bool is_open = lua_toboolean(L, 2);
     const char* starting_dir = (lua_gettop(L) >= 3 && lua_isstring(L, 3)) ? lua_tostring(L, 3) : ".";
     const char* extensions = (lua_gettop(L) >= 4 && lua_isstring(L, 4)) ? lua_tostring(L, 4) : nullptr;
+    const char* confirm_label = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : "Open";
 
     std::string chosen_path;
-    bool confirmed = ImGui::OpenFileDialog(title, &is_open, &chosen_path, starting_dir, extensions);
+    bool confirmed = ImGui::OpenFileDialog(title, &is_open, &chosen_path, starting_dir, extensions, confirm_label);
 
     lua_pushboolean(L, confirmed);
     if (confirmed) {
@@ -2585,9 +2761,10 @@ static int LuaSaveFileDialog(lua_State* L) {
     const char* starting_dir = (lua_gettop(L) >= 3 && lua_isstring(L, 3)) ? lua_tostring(L, 3) : ".";
     const char* default_filename = (lua_gettop(L) >= 4 && lua_isstring(L, 4)) ? lua_tostring(L, 4) : "";
     const char* extensions = (lua_gettop(L) >= 5 && lua_isstring(L, 5)) ? lua_tostring(L, 5) : nullptr;
+    const char* confirm_label = (lua_gettop(L) >= 6 && lua_isstring(L, 6)) ? lua_tostring(L, 6) : "Save";
 
     std::string save_path;
-    bool confirmed = ImGui::SaveFileDialog(title, &is_open, &save_path, starting_dir, default_filename, extensions);
+    bool confirmed = ImGui::SaveFileDialog(title, &is_open, &save_path, starting_dir, default_filename, extensions, confirm_label);
 
     lua_pushboolean(L, confirmed);
     if (confirmed) {
@@ -2656,6 +2833,7 @@ static ImGui::ImGuiBadgeVariant ParseLuaBadgeVariant(lua_State* L, int idx) {
 }
 
 static int LuaBadge(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.Badge");
     int top = lua_gettop(L);
     const char* text = luaL_checkstring(L, 1);
     if (!text) return 0;
@@ -2682,6 +2860,7 @@ static int LuaBadge(lua_State* L) {
 }
 
 static int LuaPill(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.Pill");
     int top = lua_gettop(L);
     const char* text = luaL_checkstring(L, 1);
     if (!text) return 0;
@@ -2706,6 +2885,7 @@ static int LuaPill(lua_State* L) {
 }
 
 static int LuaBadgeNamed(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.BadgeNamed");
     int top = lua_gettop(L);
     const char* imageName = luaL_checkstring(L, 1);
     if (!imageName) return 0;
@@ -2737,6 +2917,7 @@ static int LuaBadgeNamed(lua_State* L) {
 }
 
 static int LuaPillNamed(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.PillNamed");
     int top = lua_gettop(L);
     const char* imageName = luaL_checkstring(L, 1);
     if (!imageName) return 0;
@@ -2767,6 +2948,7 @@ static int LuaPillNamed(lua_State* L) {
 }
 
 static int LuaKbd(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.Kbd");
     const int top = lua_gettop(L);
     const char* key_label = luaL_checkstring(L, 1);
     if (!key_label) return 0;
@@ -2786,6 +2968,7 @@ static int LuaKbd(lua_State* L) {
 }
 
 static int LuaSpinner(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.Spinner");
     const char* label = luaL_checkstring(L, 1);
     float radius      = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (float)lua_tonumber(L, 2) : 0.0f;
     float thickness   = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (float)lua_tonumber(L, 3) : -1.0f;
@@ -2797,6 +2980,7 @@ static int LuaSpinner(lua_State* L) {
 }
 
 static int LuaRadialTimer(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.RadialTimer");
     const char* label       = luaL_checkstring(L, 1);
     float frac              = (float)luaL_checknumber(L, 2);
     float radius            = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? (float)lua_tonumber(L, 3) : 0.0f;
@@ -2810,6 +2994,7 @@ static int LuaRadialTimer(lua_State* L) {
 }
 
 static int LuaCountdownTimer(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.CountdownTimer");
     const char* label       = luaL_checkstring(L, 1);
     float current_sec       = (float)luaL_checknumber(L, 2);
     float max_sec           = (float)luaL_checknumber(L, 3);
@@ -2824,6 +3009,7 @@ static int LuaCountdownTimer(lua_State* L) {
 }
 
 static int LuaGetMouseWheel(lua_State* L) {
+    if (!HasActiveImGuiDrawWindow()) { lua_pushnumber(L, 0.0); return 1; }
     bool consume = (lua_gettop(L) >= 1) ? (lua_toboolean(L, 1) != 0) : true;
     float delta = ImGui::GetMouseWheel(consume);
     lua_pushnumber(L, delta);
@@ -2831,6 +3017,7 @@ static int LuaGetMouseWheel(lua_State* L) {
 }
 
 static int LuaGetMouseWheelH(lua_State* L) {
+    if (!HasActiveImGuiDrawWindow()) { lua_pushnumber(L, 0.0); return 1; }
     bool consume = (lua_gettop(L) >= 1) ? (lua_toboolean(L, 1) != 0) : true;
     float delta = ImGui::GetMouseWheelH(consume);
     lua_pushnumber(L, delta);
@@ -2838,6 +3025,7 @@ static int LuaGetMouseWheelH(lua_State* L) {
 }
 
 static int LuaGetMouseWheelEither(lua_State* L) {
+    if (!HasActiveImGuiDrawWindow()) { lua_pushnumber(L, 0.0); return 1; }
     bool consume = (lua_gettop(L) >= 1) ? (lua_toboolean(L, 1) != 0) : true;
     float delta = ImGui::GetMouseWheelEither(consume);
     lua_pushnumber(L, delta);
@@ -2880,6 +3068,7 @@ static int LuaGetCursorHandling(lua_State* L) {
 // ----------------------------------------------------------------------------
 
 static int LuaSelectPulldown(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.SelectPulldown");
     const char* label = luaL_checkstring(L, 1);
     int current_item = (int)luaL_checkinteger(L, 2);
     if (!lua_istable(L, 3)) {
@@ -2974,6 +3163,7 @@ static int LuaSetDefaultPulldownCaret(lua_State* L) {
 // ----------------------------------------------------------------------------
 
 static int LuaOpenPopupAtItem(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.OpenPopupAtItem");
     const char* str_id = luaL_checkstring(L, 1);
     ImGuiPopupAnchor anchor = ImGuiPopupAnchor_Auto;
     ImGuiPopupAlign align_mode = ImGuiPopupAlign_Auto;
@@ -2996,6 +3186,7 @@ static int LuaOpenPopupAtItem(lua_State* L) {
 }
 
 static int LuaOpenPopupAtPos(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.OpenPopupAtPos");
     const char* str_id = luaL_checkstring(L, 1);
     float x = static_cast<float>(luaL_checknumber(L, 2));
     float y = static_cast<float>(luaL_checknumber(L, 3));
@@ -3020,6 +3211,7 @@ static int LuaOpenPopupAtPos(lua_State* L) {
 }
 
 static int LuaBeginAnchoredPopup(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.BeginAnchoredPopup");
     const char* str_id = luaL_checkstring(L, 1);
     ImGuiWindowFlags flags = 0;
     if (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) {
@@ -3048,6 +3240,7 @@ static int LuaGetLastPopupSize(lua_State* L) {
 // --- Hover-Latching Menu Strip (ImGee v1.3.0) ---
 
 static int LuaBeginMenuStrip(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.BeginMenuStrip");
     const char* str_id = luaL_checkstring(L, 1);
     ImGui::MenuStripConfig cfg;
     bool has_cfg = false;
@@ -3097,6 +3290,7 @@ static int LuaBeginMenuStrip(lua_State* L) {
 }
 
 static int LuaBeginStripMenu(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.BeginStripMenu");
     const char* label = luaL_checkstring(L, 1);
     const char* tooltip_md = nullptr;
     bool enabled = true;
@@ -3127,12 +3321,14 @@ static int LuaBeginStripMenu(lua_State* L) {
     return 1;
 }
 
-static int LuaEndStripMenu(lua_State*) {
+static int LuaEndStripMenu(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.EndStripMenu");
     ImGui::EndStripMenu();
     return 0;
 }
 
-static int LuaEndMenuStrip(lua_State*) {
+static int LuaEndMenuStrip(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.EndMenuStrip");
     ImGui::EndMenuStrip();
     return 0;
 }
@@ -3156,18 +3352,21 @@ static int LuaGetMenuStripLastPopupSize(lua_State* L) {
 // ----------------------------------------------------------------------------
 
 static int LuaStyledText(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyledText");
     std::string s = FormatLuaString(L);
     ImGui::StyledTextUnformatted(s.c_str(), s.c_str() + s.size());
     return 0;
 }
 
 static int LuaStyledTextWrapped(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyledTextWrapped");
     std::string s = FormatLuaString(L);
     ImGui::StyledTextWrappedUnformatted(s.c_str(), s.c_str() + s.size());
     return 0;
 }
 
 static int LuaStyledTextUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyledTextUnformatted");
     size_t len = 0;
     const char* s = luaL_checklstring(L, 1, &len);
     if (s) {
@@ -3177,6 +3376,7 @@ static int LuaStyledTextUnformatted(lua_State* L) {
 }
 
 static int LuaStyledTextWrappedUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyledTextWrappedUnformatted");
     size_t len = 0;
     const char* s = luaL_checklstring(L, 1, &len);
     if (s) {
@@ -3212,11 +3412,13 @@ static ImGui::ImFontRole ParseLuaFontRole(lua_State* L, int idx) {
 }
 
 static int LuaPushFontRole(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.PushFontRole");
     ImGui::PushFontRole(ParseLuaFontRole(L, 1));
     return 0;
 }
 
 static int LuaPopFontRole(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.PopFontRole");
     int count = (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) ? (int)lua_tointeger(L, 1) : 1;
     for (int i = 0; i < count; ++i) {
         ImGui::PopFontRole();
@@ -3261,60 +3463,70 @@ static int LuaResetFontRoles(lua_State* L) {
 }
 
 static int LuaSmallText(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.SmallText");
     std::string s = FormatLuaString(L);
     ImGui::SmallText("%s", s.c_str());
     return 0;
 }
 
 static int LuaSmallTextUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.SmallTextUnformatted");
     const char* s = luaL_checkstring(L, 1);
     if (s) ImGui::SmallTextUnformatted(s);
     return 0;
 }
 
 static int LuaTinyText(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TinyText");
     std::string s = FormatLuaString(L);
     ImGui::TinyText("%s", s.c_str());
     return 0;
 }
 
 static int LuaTinyTextUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TinyTextUnformatted");
     const char* s = luaL_checkstring(L, 1);
     if (s) ImGui::TinyTextUnformatted(s);
     return 0;
 }
 
 static int LuaTitleText(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TitleText");
     std::string s = FormatLuaString(L);
     ImGui::TitleText("%s", s.c_str());
     return 0;
 }
 
 static int LuaTitleTextUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.TitleTextUnformatted");
     const char* s = luaL_checkstring(L, 1);
     if (s) ImGui::TitleTextUnformatted(s);
     return 0;
 }
 
 static int LuaMonoText(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MonoText");
     std::string s = FormatLuaString(L);
     ImGui::MonoText("%s", s.c_str());
     return 0;
 }
 
 static int LuaMonoTextUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.MonoTextUnformatted");
     const char* s = luaL_checkstring(L, 1);
     if (s) ImGui::MonoTextUnformatted(s);
     return 0;
 }
 
 static int LuaBoldItalicText(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.BoldItalicText");
     std::string s = FormatLuaString(L);
     ImGui::BoldItalicText("%s", s.c_str());
     return 0;
 }
 
 static int LuaBoldItalicTextUnformatted(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.BoldItalicTextUnformatted");
     const char* s = luaL_checkstring(L, 1);
     if (s) ImGui::BoldItalicTextUnformatted(s);
     return 0;
@@ -3421,6 +3633,7 @@ static int LuaRegisterNamedTexture(lua_State* L) {
 }
 
 static int LuaImageNamed(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ImageNamed");
     const char* name = luaL_checkstring(L, 1);
     if (!name) return 0;
     float w = 0.0f, h = 0.0f;
@@ -3478,42 +3691,49 @@ static int LuaImageNamed(lua_State* L) {
 // ----------------------------------------------------------------------------
 
 static int LuaStyleColorsCharcoal(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyleColorsCharcoal");
     (void)L;
     ImGui::StyleColorsCharcoal();
     return 0;
 }
 
 static int LuaStyleColorsRusty(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyleColorsRusty");
     (void)L;
     ImGui::StyleColorsRusty();
     return 0;
 }
 
 static int LuaStyleColorsPaperLight(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyleColorsPaperLight");
     (void)L;
     ImGui::StyleColorsPaperLight();
     return 0;
 }
 
 static int LuaApplyDefaultTheme(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ApplyDefaultTheme");
     (void)L;
     ImGui::ApplyDefaultTheme();
     return 0;
 }
 
 static int LuaStyleColorsDark(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyleColorsDark");
     (void)L;
     ImGui::StyleColorsDark();
     return 0;
 }
 
 static int LuaStyleColorsLight(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyleColorsLight");
     (void)L;
     ImGui::StyleColorsLight();
     return 0;
 }
 
 static int LuaStyleColorsClassic(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.StyleColorsClassic");
     (void)L;
     ImGui::StyleColorsClassic();
     return 0;
@@ -3614,6 +3834,7 @@ static ImGui::ZoomableViewportState* ResolveLuaViewportState(lua_State* L, int i
 }
 
 static int LuaBeginZoomedViewport(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.BeginZoomedViewport");
     int top = lua_gettop(L);
     const char* str_id = luaL_checkstring(L, 1);
     ImGui::ZoomableViewportState* st = nullptr;
@@ -3668,6 +3889,7 @@ static int LuaBeginZoomedViewport(lua_State* L) {
 }
 
 static int LuaEndZoomedViewport(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.EndZoomedViewport");
     if (!s_ActiveLuaZoomViewports.empty()) {
         ActiveLuaZoomViewport active = s_ActiveLuaZoomViewports.back();
         s_ActiveLuaZoomViewports.pop_back();
@@ -3691,6 +3913,7 @@ static int LuaEndZoomedViewport(lua_State* L) {
 }
 
 static int LuaZoomViewportControls(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ZoomViewportControls");
     int top = lua_gettop(L);
     const char* id_suffix = (top >= 2 && lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : "##imgee_zoom_ctrl";
     ImGui::ZoomableViewportState* st = ResolveLuaViewportState(L, 1, id_suffix);
@@ -3867,6 +4090,7 @@ static ImGui::DocumentViewerState* ResolveLuaDocViewerState(lua_State* L, int id
 }
 
 static int LuaDocumentViewer(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.DocumentViewer");
     int top = lua_gettop(L);
     const char* str_id = luaL_checkstring(L, 1);
     size_t md_len = 0;
@@ -4069,6 +4293,7 @@ static int LuaStepDocumentSearchMatch(lua_State* L) {
 }
 
 static int LuaApplyDocumentViewerTheme(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ApplyDocumentViewerTheme");
     int theme_idx = static_cast<int>(luaL_checkinteger(L, 1));
     bool trans = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? (lua_toboolean(L, 2) != 0) : false;
     float opacity = (lua_gettop(L) >= 3 && lua_isnumber(L, 3)) ? static_cast<float>(lua_tonumber(L, 3)) : 0.80f;
@@ -4472,6 +4697,7 @@ static int LuaShowImGeeDemoWindow(lua_State* L) {
 }
 
 static int LuaShowImGeeDemoContent(lua_State* L) {
+    FWL_REQUIRE_IMGUI_WINDOW(L, "imgui.ShowImGeeDemoContent");
     ScopedShowcaseRobotoFont fontGuard;
     const int top = lua_gettop(L);
     const char* str_id = (top >= 1 && lua_type(L, 1) == LUA_TSTRING)
@@ -4536,15 +4762,24 @@ static int LuaGetImGeeDemoZoom(lua_State* L) {
 #endif // IMGEE_DEMO_H
 
 // --- Live Hardware Modifier Key Query (ImgWindow::GetModifierKeys / XP 12.4.4+) ---
-// Returns: flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+// imgui.GetModifierKeys([fall_back]) -> flags, shift_down, ctrl_or_cmd_down, alt_down, is_live
+// Default fall_back = true (native XPLM 440 on XP 12.4.4+, OS live fallback on older X-Plane).
+// Pass false for strict XPLM 440-only behavior (returns nil on older X-Plane builds).
 static int LuaGetModifierKeys(lua_State* L) {
+    const bool allowFallback = lua_isnoneornil(L, 1) ? true : (lua_toboolean(L, 1) != 0);
+    if (!allowFallback && !dyna::Has_XPLMGetModifierKeys()) {
+        lua_pushnil(L);
+        return 1;
+    }
     bool isLive = false;
-    XPLMKeyFlags flags = ImgWindow::GetModifierKeys(&isLive);
+    const XPLMKeyFlags flags = allowFallback
+        ? ImgWindow::GetModifierKeys(&isLive)
+        : (isLive = true, dyna::XPLMGetModifierKeys());
     lua_pushinteger(L, static_cast<lua_Integer>(flags));
     lua_pushboolean(L, (flags & xplm_ShiftFlag) != 0);
     lua_pushboolean(L, (flags & xplm_ControlFlag) != 0);
     lua_pushboolean(L, (flags & xplm_OptionAltFlag) != 0);
-    lua_pushboolean(L, isLive);
+    lua_pushboolean(L, isLive ? 1 : 0);
     return 5;
 }
 
@@ -5094,6 +5329,10 @@ void InitImGeeSupport(lua_State* L) {
     lua_pushcfunction(L, LuaIconButton);                lua_setfield(L, -2, "icon_button");
     lua_pushcfunction(L, LuaButtonIcon);                lua_setfield(L, -2, "ButtonIcon");
     lua_pushcfunction(L, LuaButtonIcon);                lua_setfield(L, -2, "button_icon");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "fa");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "FAIcon");
+    lua_pushcfunction(L, LuaFAIcon);                    lua_setfield(L, -2, "fa_icon");
+    RegisterFontAwesomeLuaTable(L);
 
     lua_pushcfunction(L, LuaButtonLink);                lua_setfield(L, -2, "ButtonLink");
     lua_pushcfunction(L, LuaButtonLink);                lua_setfield(L, -2, "button_link");

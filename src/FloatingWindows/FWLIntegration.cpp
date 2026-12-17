@@ -18,6 +18,7 @@
 #include "FlyWithLuaWindow.h"
 #include "FWLLuiGeeWindow.h"
 #include "FWLDocWindow.h"
+#include "contrib/ImgOverlayWindow.h"
 #include "../FlyWithLuaImGui.h"
 #include "../FlyWithLua.h"
 #include "imgui/imgui_internal.h"
@@ -49,6 +50,175 @@ typedef void(CallbackSetter)(sol::light<FloatingWindow>, CallbackProvider const&
 
 std::vector<std::shared_ptr<FloatingWindow>> floatingWindows;
 std::vector<ImTextureID> textureIDs;
+
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+namespace {
+
+std::unique_ptr<ImgOverlayWindow> sOverlayWindow;
+bool sInDoEveryDraw = false;
+
+std::string LuaOverlayArgToString(lua_State* L, int idx) {
+    if (lua_type(L, idx) == LUA_TNUMBER) {
+        // Push a copy so lua_tolstring does not mutate the caller's number slot in-place.
+        lua_pushvalue(L, idx);
+        size_t len = 0;
+        const char* s = lua_tolstring(L, -1, &len);
+        std::string out(s ? s : "", len);
+        lua_pop(L, 1);
+        return out;
+    }
+    if (lua_isstring(L, idx)) {
+        size_t len = 0;
+        const char* s = lua_tolstring(L, idx, &len);
+        return std::string(s ? s : "", len);
+    }
+    if (lua_isboolean(L, idx)) {
+        return lua_toboolean(L, idx) ? "true" : "false";
+    }
+    return std::string();
+}
+
+int LuaOverlayBubble(lua_State* L) {
+    // Only intercept calls coming from do_every_draw() on 2D monitors; plain OpenGL
+    // FloatingWindow::ondraw callbacks and VR sessions fall back cleanly to bubbles.lua.
+    if (!sOverlayWindow || !sInDoEveryDraw || sOverlayWindow->IsInVR()) {
+        lua_pushnil(L);
+        return 1;
+    }
+
+    const float xPx = lua_isnumber(L, 1) ? static_cast<float>(lua_tonumber(L, 1)) : 20.0f;
+    const float yPx = lua_isnumber(L, 2) ? static_cast<float>(lua_tonumber(L, 2)) : 0.0f;
+    int tierInt = lua_isnumber(L, 3) ? static_cast<int>(lua_tointeger(L, 3)) : 0;
+    tierInt = std::clamp(tierInt, 0, 2);
+
+    ImGui::OverlayBubbleItem item;
+    item.tier               = static_cast<ImGui::OverlayBubbleTier>(tierInt);
+    item.title              = lua_isnoneornil(L, 4) ? std::string("FlyWithLua") : LuaOverlayArgToString(L, 4);
+    item.show_pointer_notch = true;
+    item.clamp_to_canvas    = true;
+    item.use_styled_text    = false;
+
+    const int nargs = lua_gettop(L);
+    int lineEnd = nargs;
+
+    // Optional trailing options table: bubble(x, y, title, ..., { styled=true, accent="#3b82f6", notch=true, alpha=0.86, max_width=500, clamp=true })
+    if (nargs >= 5 && lua_istable(L, nargs)) {
+        const int optIdx = nargs;
+        auto readOptBool = [&](const char* k1, const char* k2, const char* k3, const char* k4, bool& target) {
+            const char* keys[4] = { k1, k2, k3, k4 };
+            for (const char* key : keys) {
+                if (!key) continue;
+                lua_getfield(L, optIdx, key);
+                if (!lua_isnil(L, -1)) {
+                    target = (lua_toboolean(L, -1) != 0);
+                    lua_pop(L, 1);
+                    return;
+                }
+                lua_pop(L, 1);
+            }
+        };
+        auto readOptFloat = [&](const char* k1, const char* k2, float& target) {
+            const char* keys[2] = { k1, k2 };
+            for (const char* key : keys) {
+                if (!key) continue;
+                lua_getfield(L, optIdx, key);
+                if (lua_isnumber(L, -1)) {
+                    target = static_cast<float>(lua_tonumber(L, -1));
+                    lua_pop(L, 1);
+                    return;
+                }
+                lua_pop(L, 1);
+            }
+        };
+
+        readOptBool("styled", "use_styled_text", "rich", "markup", item.use_styled_text);
+        readOptBool("notch", "pointer", "show_pointer_notch", nullptr, item.show_pointer_notch);
+        readOptBool("clamp", "clamp_to_canvas", nullptr, nullptr, item.clamp_to_canvas);
+        readOptFloat("alpha", "bg_alpha", item.bg_alpha);
+        readOptFloat("max_width", "max_w", item.max_width);
+
+        // Optional accent color: "#RRGGBB", named token ("blue", "green", "amber", "red", "cyan"), or {r, g, b [, a]}
+        const char* accentKeys[2] = { "accent", "accent_color" };
+        for (const char* key : accentKeys) {
+            lua_getfield(L, optIdx, key);
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                const char* tok = lua_tostring(L, -1);
+                ImVec4 parsed(0.0f, 0.0f, 0.0f, 0.0f);
+                if (tok && ImGui::OverlayCanvasDetail::ParseColorToken(tok, parsed)) {
+                    item.accent_color = parsed;
+                }
+                lua_pop(L, 1);
+                break;
+            } else if (lua_istable(L, -1)) {
+                const int tblIdx = lua_gettop(L);
+                float c[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+                int count = 0;
+                for (int ci = 1; ci <= 4; ++ci) {
+                    lua_rawgeti(L, tblIdx, ci);
+                    if (lua_isnumber(L, -1)) {
+                        c[ci - 1] = static_cast<float>(lua_tonumber(L, -1));
+                        count = ci;
+                    }
+                    lua_pop(L, 1);
+                }
+                if (count >= 3) {
+                    item.accent_color = ImVec4(c[0], c[1], c[2], (count >= 4) ? c[3] : 1.0f);
+                }
+                lua_pop(L, 1);
+                break;
+            }
+            lua_pop(L, 1);
+        }
+
+        lineEnd = nargs - 1;
+    }
+
+    for (int i = 5; i <= lineEnd; ++i) {
+        // Match ipairs({...}) stop-on-first-nil semantics of legacy bubbles.lua.
+        if (lua_isnil(L, i)) {
+            break;
+        }
+        item.lines.push_back(LuaOverlayArgToString(L, i));
+    }
+
+    float topPx   = 0.0f;
+    float rightPx = 0.0f;
+    sOverlayWindow->AddBubbleFromScreenPx(xPx, yPx, std::move(item), &topPx, &rightPx);
+
+    lua_pushnumber(L, static_cast<lua_Number>(topPx));
+    lua_pushnumber(L, static_cast<lua_Number>(rightPx));
+    return 2;
+}
+
+} // namespace
+#endif // IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H && IMGUI_OVERLAY_CANVAS_H
+
+void beginOverlayImmediateFrame() {
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    sInDoEveryDraw = true;
+    if (sOverlayWindow) {
+        sOverlayWindow->BeginImmediateFrame();
+    }
+#endif
+}
+
+void commitOverlayImmediateFrame() {
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    sInDoEveryDraw = false;
+    if (sOverlayWindow) {
+        sOverlayWindow->CommitImmediateFrame();
+    }
+#endif
+}
+
+void clearOverlayImmediate() {
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    sInDoEveryDraw = false;
+    if (sOverlayWindow) {
+        sOverlayWindow->ClearImmediate();
+    }
+#endif
+}
 
 namespace {
 
@@ -108,153 +278,164 @@ struct SavedBuiltInDocState {
     bool  cursorsEnabled  = true;
 };
 
-std::shared_ptr<FWLDocWindow> s_BuiltInLuiGeeGuide;
-SavedBuiltInDocState          s_ReloadDocSnapshot;
-PendingBuiltInGuideAction     s_PendingBuiltInGuideAction = PendingBuiltInGuideAction::None;
+struct BuiltInGuideSlot {
+    const char* prefPrefix  = "";
+    const char* title       = "";
+    const char* mdRel       = "";
+    const char* pdfRel      = "";
+    const char* fallbackMd  = "";
+    std::shared_ptr<FWLDocWindow> window;
+    SavedBuiltInDocState          reloadSnapshot;
+    PendingBuiltInGuideAction     pendingAction = PendingBuiltInGuideAction::None;
+};
 
-std::shared_ptr<FWLDocWindow> EnsureBuiltInLuiGeeGuideCreated() {
+BuiltInGuideSlot s_ReferenceManualSlot = {
+    "DocRefManual",
+    "FlyWithLua NG+ Reference Manual",
+    "Documentation/md/FlyWithLua_Manual_en.md",
+    "Documentation/FlyWithLua_Manual_en.pdf",
+    "# FlyWithLua NG+ Reference Manual\n\n"
+    "> [!WARNING]\n"
+    "> `Documentation/md/FlyWithLua_Manual_en.md` was not found inside the FlyWithLua plugin folder.",
+    nullptr,
+    SavedBuiltInDocState{},
+    PendingBuiltInGuideAction::None
+};
+
+BuiltInGuideSlot s_LuiGeeGuideSlot = {
+    "DocLuiGeeGuide",
+    "FlyWithLua LuiGee UX Guide",
+    "Documentation/md/FlyWithLua_LuiGee_UX_Guide.md",
+    "Documentation/Guides/FlyWithLua_LuiGee_UX_Guide.pdf",
+    "# FlyWithLua LuiGee UX Guide\n\n"
+    "> [!WARNING]\n"
+    "> `Documentation/md/FlyWithLua_LuiGee_UX_Guide.md` was not found inside the FlyWithLua plugin folder.",
+    nullptr,
+    SavedBuiltInDocState{},
+    PendingBuiltInGuideAction::None
+};
+
+BuiltInGuideSlot s_ModernXplmGuideSlot = {
+    "DocXplmGuide",
+    "FlyWithLua Modern XPLM API Guide",
+    "Documentation/md/FlyWithLua_Modern_XPLM_API_Guide.md",
+    "Documentation/Guides/FlyWithLua_Modern_XPLM_API_Guide.pdf",
+    "# FlyWithLua Modern XPLM API Guide\n\n"
+    "> [!WARNING]\n"
+    "> `Documentation/md/FlyWithLua_Modern_XPLM_API_Guide.md` was not found inside the FlyWithLua plugin folder.",
+    nullptr,
+    SavedBuiltInDocState{},
+    PendingBuiltInGuideAction::None
+};
+
+BuiltInGuideSlot s_FontGuideSlot = {
+    "DocFontGuide",
+    "FlyWithLua Dear ImGui Font Guide",
+    "Documentation/md/FlyWithLua_Dear_ImGui_Font_Guide.md",
+    "Documentation/Guides/FlyWithLua_Dear_ImGui_Font_Guide.pdf",
+    "# FlyWithLua Dear ImGui Font Guide\n\n"
+    "> [!WARNING]\n"
+    "> `Documentation/md/FlyWithLua_Dear_ImGui_Font_Guide.md` was not found inside the FlyWithLua plugin folder.",
+    nullptr,
+    SavedBuiltInDocState{},
+    PendingBuiltInGuideAction::None
+};
+
+BuiltInGuideSlot s_SubfoldersGuideSlot = {
+    "DocSubfoldersGuide",
+    "FlyWithLua Script Subfolders & SkunkCrafts Guide",
+    "Documentation/md/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.md",
+    "Documentation/Guides/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.pdf",
+    "# FlyWithLua Script Subfolders & SkunkCrafts Guide\n\n"
+    "> [!WARNING]\n"
+    "> `Documentation/md/FlyWithLua_Script_Subfolders_and_Skunkcrafts_Guide.md` was not found inside the FlyWithLua plugin folder.",
+    nullptr,
+    SavedBuiltInDocState{},
+    PendingBuiltInGuideAction::None
+};
+
+std::shared_ptr<FWLDocWindow> EnsureBuiltInGuideCreated(BuiltInGuideSlot& slot) {
     if (!ImgWindow::sFontAtlas) {
         return nullptr;
     }
-    if (!s_BuiltInLuiGeeGuide) {
+    if (!slot.window) {
         ScopedRestoreImGuiContext ctxGuard;
-        s_BuiltInLuiGeeGuide = std::make_shared<FWLDocWindow>(
-            "FlyWithLua LuiGee UX Guide",
+        slot.window = std::make_shared<FWLDocWindow>(
+            slot.title,
             880,
             720,
             xplm_WindowDecorationSelfDecoratedResizable,
-            (flywithlua::imgui_mouse_cursors != 0));
-        s_BuiltInLuiGeeGuide->SetFallbackMarkdown(
-            "# FlyWithLua LuiGee UX Guide\n\n"
-            "> [!WARNING]\n"
-            "> `Documentation/FlyWithLua_LuiGee_UX_Guide.md` was not found inside the FlyWithLua plugin folder.");
-        std::string mdRel  = "Documentation/FlyWithLua_LuiGee_UX_Guide.md";
-        std::string pdfRel = "Documentation/FlyWithLua_LuiGee_UX_Guide.pdf";
-        if (!s_BuiltInLuiGeeGuide->LoadMarkdownFileWithScriptDir(mdRel, flywithlua::pluginMainDir)) {
-            s_BuiltInLuiGeeGuide->LoadMarkdownFile(mdRel);
+            (flywithlua::imgui_mouse_cursors != 0),
+            slot.prefPrefix);
+        slot.window->SetFallbackMarkdown(slot.fallbackMd);
+        if (!slot.window->LoadMarkdownFileWithScriptDir(slot.mdRel, flywithlua::pluginMainDir)) {
+            slot.window->LoadMarkdownFile(slot.mdRel);
         }
-        s_BuiltInLuiGeeGuide->SetCompanionPdfWithScriptDir(pdfRel, flywithlua::pluginMainDir);
-        s_BuiltInLuiGeeGuide->SetWindowOpacity(0.90f);
+        slot.window->SetCompanionPdfWithScriptDir(slot.pdfRel, flywithlua::pluginMainDir);
     }
-    return s_BuiltInLuiGeeGuide;
+    return slot.window;
 }
 
-void ExecuteBuiltInGuideAction(PendingBuiltInGuideAction action) {
+void ExecuteBuiltInGuideAction(BuiltInGuideSlot& slot, PendingBuiltInGuideAction action) {
     if (action == PendingBuiltInGuideAction::Open) {
-        auto wnd = EnsureBuiltInLuiGeeGuideCreated();
+        auto wnd = EnsureBuiltInGuideCreated(slot);
         if (wnd) {
             wnd->SetVisible(true);
             wnd->bringToFront();
             SyncBuiltInDocMenuCheckmarks();
         }
     } else if (action == PendingBuiltInGuideAction::Toggle) {
-        if (!s_BuiltInLuiGeeGuide || !s_BuiltInLuiGeeGuide->isVisible()) {
-            ExecuteBuiltInGuideAction(PendingBuiltInGuideAction::Open);
+        if (!slot.window || !slot.window->isVisible()) {
+            ExecuteBuiltInGuideAction(slot, PendingBuiltInGuideAction::Open);
         } else {
-            s_BuiltInLuiGeeGuide->SetVisible(false);
+            slot.window->savePersistedDocPrefsNow(true);
+            slot.window->SetVisible(false);
             SyncBuiltInDocMenuCheckmarks();
         }
     }
 }
 
-} // namespace
-#endif // defined(IMGUI_DOC_VIEWER_H)
-
-bool IsBuiltInLuiGeeGuideVisible() {
-#if defined(IMGUI_DOC_VIEWER_H)
-    return (s_BuiltInLuiGeeGuide && s_BuiltInLuiGeeGuide->isVisible());
-#else
-    return false;
-#endif
-}
-
-void SyncBuiltInDocMenuCheckmarks() {
-#if defined(IMGUI_DOC_VIEWER_H)
-    if (flywithlua::FlyWithLuaMenuId && flywithlua::LuiGeeGuideCheckedPosition >= 0) {
-        bool vis = IsBuiltInLuiGeeGuideVisible();
-        XPLMCheckMenuItem(
-            flywithlua::FlyWithLuaMenuId,
-            flywithlua::LuiGeeGuideCheckedPosition,
-            vis ? xplm_Menu_Checked : xplm_Menu_Unchecked);
-    }
-#endif
-}
-
-void OpenBuiltInLuiGeeGuide() {
-#if defined(IMGUI_DOC_VIEWER_H)
-    if (IsInsideActiveImGuiFrame()) {
-        s_PendingBuiltInGuideAction = PendingBuiltInGuideAction::Open;
+void SaveBuiltInGuideSnapshot(BuiltInGuideSlot& slot) {
+    slot.reloadSnapshot = SavedBuiltInDocState{};
+    if (!slot.window) {
         return;
     }
-    ExecuteBuiltInGuideAction(PendingBuiltInGuideAction::Open);
-#endif
-}
-
-void ToggleBuiltInLuiGeeGuide() {
-#if defined(IMGUI_DOC_VIEWER_H)
-    if (IsInsideActiveImGuiFrame()) {
-        s_PendingBuiltInGuideAction = PendingBuiltInGuideAction::Toggle;
-        return;
-    }
-    ExecuteBuiltInGuideAction(PendingBuiltInGuideAction::Toggle);
-#endif
-}
-
-void CloseBuiltInDocWindows() {
-#if defined(IMGUI_DOC_VIEWER_H)
-    s_PendingBuiltInGuideAction = PendingBuiltInGuideAction::None;
-    if (s_BuiltInLuiGeeGuide) {
-        s_BuiltInLuiGeeGuide->SetVisible(false);
-        s_BuiltInLuiGeeGuide.reset();
-    }
-    SyncBuiltInDocMenuCheckmarks();
-#endif
-}
-
-void SaveAndCloseBuiltInDocWindowsForReload() {
-#if defined(IMGUI_DOC_VIEWER_H)
-    s_ReloadDocSnapshot = SavedBuiltInDocState{};
-    if (s_BuiltInLuiGeeGuide) {
-        s_ReloadDocSnapshot.valid          = true;
-        s_ReloadDocSnapshot.wasVisible     = s_BuiltInLuiGeeGuide->GetVisible();
-        const auto& st                     = s_BuiltInLuiGeeGuide->GetViewerState();
-        s_ReloadDocSnapshot.zoom           = st.viewport.zoom;
-        s_ReloadDocSnapshot.lastZoom       = st.viewport.last_zoom;
-        s_ReloadDocSnapshot.themeIndex     = st.theme_index;
-        s_ReloadDocSnapshot.transparentHud = st.transparent_hud;
-        s_ReloadDocSnapshot.windowOpacity  = st.window_opacity;
-        s_ReloadDocSnapshot.prevOpacity    = st.prev_window_opacity;
-        s_ReloadDocSnapshot.scrollY        = st.last_scroll_y;
-        s_ReloadDocSnapshot.savedScrollY   = st.saved_scroll_y;
-        s_ReloadDocSnapshot.activeTocIndex = st.active_toc_index;
-        s_ReloadDocSnapshot.cursorsEnabled = st.dynamic_cursors_enabled;
-        if (s_BuiltInLuiGeeGuide->IsInsideSim()) {
-            int l = 0, t = 0, r = 0, b = 0;
-            s_BuiltInLuiGeeGuide->GetWindowGeometry(l, t, r, b);
-            if (r > l && t > b) {
-                s_ReloadDocSnapshot.hasSimRect = true;
-                s_ReloadDocSnapshot.left       = l;
-                s_ReloadDocSnapshot.top        = t;
-                s_ReloadDocSnapshot.right      = r;
-                s_ReloadDocSnapshot.bottom     = b;
-            }
+    slot.reloadSnapshot.valid          = true;
+    slot.reloadSnapshot.wasVisible     = slot.window->GetVisible();
+    const auto& st                     = slot.window->GetViewerState();
+    slot.reloadSnapshot.zoom           = st.viewport.zoom;
+    slot.reloadSnapshot.lastZoom       = st.viewport.last_zoom;
+    slot.reloadSnapshot.themeIndex     = st.theme_index;
+    slot.reloadSnapshot.transparentHud = st.transparent_hud;
+    slot.reloadSnapshot.windowOpacity  = st.window_opacity;
+    slot.reloadSnapshot.prevOpacity    = st.prev_window_opacity;
+    slot.reloadSnapshot.scrollY        = st.last_scroll_y;
+    slot.reloadSnapshot.savedScrollY   = st.saved_scroll_y;
+    slot.reloadSnapshot.activeTocIndex = st.active_toc_index;
+    slot.reloadSnapshot.cursorsEnabled = st.dynamic_cursors_enabled;
+    if (slot.window->IsInsideSim()) {
+        int l = 0, t = 0, r = 0, b = 0;
+        slot.window->GetWindowGeometry(l, t, r, b);
+        if (r > l && t > b) {
+            slot.reloadSnapshot.hasSimRect = true;
+            slot.reloadSnapshot.left       = l;
+            slot.reloadSnapshot.top        = t;
+            slot.reloadSnapshot.right      = r;
+            slot.reloadSnapshot.bottom     = b;
         }
-        CloseBuiltInDocWindows();
     }
-#endif
 }
 
-void RestoreBuiltInDocWindowsAfterReload() {
-#if defined(IMGUI_DOC_VIEWER_H)
-    if (!s_ReloadDocSnapshot.valid) {
+void RestoreBuiltInGuideSnapshot(BuiltInGuideSlot& slot) {
+    if (!slot.reloadSnapshot.valid) {
         return;
     }
-    const SavedBuiltInDocState snap = s_ReloadDocSnapshot;
-    s_ReloadDocSnapshot = SavedBuiltInDocState{};
+    const SavedBuiltInDocState snap = slot.reloadSnapshot;
+    slot.reloadSnapshot = SavedBuiltInDocState{};
     if (!snap.wasVisible) {
         return;
     }
-    auto wnd = EnsureBuiltInLuiGeeGuideCreated();
+    auto wnd = EnsureBuiltInGuideCreated(slot);
     if (!wnd) {
         return;
     }
@@ -270,10 +451,248 @@ void RestoreBuiltInDocWindowsAfterReload() {
     wnd->SetTransparentHud(snap.transparentHud);
     wnd->SetWindowOpacity(snap.windowOpacity);
     wnd->SetZoom(snap.zoom, false);
+    wnd->SetCurrentZoomScale(snap.zoom);
     if (snap.hasSimRect && wnd->IsInsideSim()) {
         wnd->SetWindowGeometry(snap.left, snap.top, snap.right, snap.bottom);
     }
     wnd->SetVisible(true);
+}
+
+} // namespace
+#endif // defined(IMGUI_DOC_VIEWER_H)
+
+bool IsBuiltInReferenceManualVisible() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    return (s_ReferenceManualSlot.window && s_ReferenceManualSlot.window->isVisible());
+#else
+    return false;
+#endif
+}
+
+bool IsBuiltInLuiGeeGuideVisible() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    return (s_LuiGeeGuideSlot.window && s_LuiGeeGuideSlot.window->isVisible());
+#else
+    return false;
+#endif
+}
+
+bool IsBuiltInModernXplmGuideVisible() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    return (s_ModernXplmGuideSlot.window && s_ModernXplmGuideSlot.window->isVisible());
+#else
+    return false;
+#endif
+}
+
+void SyncBuiltInDocMenuCheckmarks() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (flywithlua::FlyWithLuaMenuId && flywithlua::ReferenceManualCheckedPosition >= 0) {
+        bool vis = IsBuiltInReferenceManualVisible();
+        XPLMCheckMenuItem(
+            flywithlua::FlyWithLuaMenuId,
+            flywithlua::ReferenceManualCheckedPosition,
+            vis ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    }
+    if (flywithlua::FlyWithLuaMenuId && flywithlua::LuiGeeGuideCheckedPosition >= 0) {
+        bool vis = IsBuiltInLuiGeeGuideVisible();
+        XPLMCheckMenuItem(
+            flywithlua::FlyWithLuaMenuId,
+            flywithlua::LuiGeeGuideCheckedPosition,
+            vis ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    }
+    if (flywithlua::FlyWithLuaMenuId && flywithlua::ModernXplmGuideCheckedPosition >= 0) {
+        bool vis = IsBuiltInModernXplmGuideVisible();
+        XPLMCheckMenuItem(
+            flywithlua::FlyWithLuaMenuId,
+            flywithlua::ModernXplmGuideCheckedPosition,
+            vis ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    }
+#endif
+}
+
+void OpenBuiltInReferenceManual() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_ReferenceManualSlot.pendingAction = PendingBuiltInGuideAction::Open;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_ReferenceManualSlot, PendingBuiltInGuideAction::Open);
+#endif
+}
+
+void ToggleBuiltInReferenceManual() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_ReferenceManualSlot.pendingAction = PendingBuiltInGuideAction::Toggle;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_ReferenceManualSlot, PendingBuiltInGuideAction::Toggle);
+#endif
+}
+
+void OpenBuiltInLuiGeeGuide() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_LuiGeeGuideSlot.pendingAction = PendingBuiltInGuideAction::Open;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_LuiGeeGuideSlot, PendingBuiltInGuideAction::Open);
+#endif
+}
+
+void ToggleBuiltInLuiGeeGuide() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_LuiGeeGuideSlot.pendingAction = PendingBuiltInGuideAction::Toggle;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_LuiGeeGuideSlot, PendingBuiltInGuideAction::Toggle);
+#endif
+}
+
+void OpenBuiltInModernXplmGuide() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_ModernXplmGuideSlot.pendingAction = PendingBuiltInGuideAction::Open;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_ModernXplmGuideSlot, PendingBuiltInGuideAction::Open);
+#endif
+}
+
+void ToggleBuiltInModernXplmGuide() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_ModernXplmGuideSlot.pendingAction = PendingBuiltInGuideAction::Toggle;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_ModernXplmGuideSlot, PendingBuiltInGuideAction::Toggle);
+#endif
+}
+
+void OpenBuiltInFontGuide() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_FontGuideSlot.pendingAction = PendingBuiltInGuideAction::Open;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_FontGuideSlot, PendingBuiltInGuideAction::Open);
+#endif
+}
+
+void OpenBuiltInSubfoldersGuide() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (IsInsideActiveImGuiFrame()) {
+        s_SubfoldersGuideSlot.pendingAction = PendingBuiltInGuideAction::Open;
+        return;
+    }
+    ExecuteBuiltInGuideAction(s_SubfoldersGuideSlot, PendingBuiltInGuideAction::Open);
+#endif
+}
+
+bool TryOpenBuiltInGuideForLink(const std::string& rawLink) {
+#if defined(IMGUI_DOC_VIEWER_H)
+    if (rawLink.empty()) {
+        return false;
+    }
+    if (rawLink.rfind("http://", 0) == 0 ||
+        rawLink.rfind("https://", 0) == 0 ||
+        rawLink.rfind("mailto:", 0) == 0 ||
+        rawLink[0] == '#') {
+        return false;
+    }
+
+    std::string cleaned = rawLink;
+    if (cleaned.rfind("local:", 0) == 0) {
+        cleaned = cleaned.substr(6);
+    } else if (cleaned.rfind("file://", 0) == 0) {
+        cleaned = cleaned.substr(7);
+    }
+    const size_t cutPos = cleaned.find_first_of("#?");
+    if (cutPos != std::string::npos) {
+        cleaned = cleaned.substr(0, cutPos);
+    }
+    std::replace(cleaned.begin(), cleaned.end(), '\\', '/');
+
+    const size_t slashPos = cleaned.find_last_of('/');
+    std::string filename = (slashPos != std::string::npos) ? cleaned.substr(slashPos + 1) : cleaned;
+    std::transform(filename.begin(), filename.end(), filename.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+
+    const size_t dotPos = filename.find_last_of('.');
+    if (dotPos == std::string::npos) {
+        return false;
+    }
+    const std::string ext  = filename.substr(dotPos);
+    const std::string stem = filename.substr(0, dotPos);
+    if (ext != ".pdf" && ext != ".md") {
+        return false;
+    }
+
+    if (stem == "flywithlua_manual_en") {
+        OpenBuiltInReferenceManual();
+        return true;
+    }
+    if (stem == "flywithlua_luigee_ux_guide") {
+        OpenBuiltInLuiGeeGuide();
+        return true;
+    }
+    if (stem == "flywithlua_modern_xplm_api_guide") {
+        OpenBuiltInModernXplmGuide();
+        return true;
+    }
+    if (stem == "flywithlua_dear_imgui_font_guide") {
+        OpenBuiltInFontGuide();
+        return true;
+    }
+    if (stem == "flywithlua_script_subfolders_and_skunkcrafts_guide") {
+        OpenBuiltInSubfoldersGuide();
+        return true;
+    }
+#else
+    (void)rawLink;
+#endif
+    return false;
+}
+
+void CloseBuiltInDocWindows() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    BuiltInGuideSlot* slots[] = {
+        &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot,
+        &s_FontGuideSlot, &s_SubfoldersGuideSlot
+    };
+    for (BuiltInGuideSlot* slot : slots) {
+        slot->pendingAction = PendingBuiltInGuideAction::None;
+        if (slot->window) {
+            slot->window->savePersistedDocPrefsNow(true);
+            slot->window->SetVisible(false);
+            slot->window.reset();
+        }
+    }
+    SyncBuiltInDocMenuCheckmarks();
+#endif
+}
+
+void SaveAndCloseBuiltInDocWindowsForReload() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    SaveBuiltInGuideSnapshot(s_ReferenceManualSlot);
+    SaveBuiltInGuideSnapshot(s_LuiGeeGuideSlot);
+    SaveBuiltInGuideSnapshot(s_ModernXplmGuideSlot);
+    SaveBuiltInGuideSnapshot(s_FontGuideSlot);
+    SaveBuiltInGuideSnapshot(s_SubfoldersGuideSlot);
+    CloseBuiltInDocWindows();
+#endif
+}
+
+void RestoreBuiltInDocWindowsAfterReload() {
+#if defined(IMGUI_DOC_VIEWER_H)
+    RestoreBuiltInGuideSnapshot(s_ReferenceManualSlot);
+    RestoreBuiltInGuideSnapshot(s_LuiGeeGuideSlot);
+    RestoreBuiltInGuideSnapshot(s_ModernXplmGuideSlot);
+    RestoreBuiltInGuideSnapshot(s_FontGuideSlot);
+    RestoreBuiltInGuideSnapshot(s_SubfoldersGuideSlot);
 #endif
 }
 
@@ -419,6 +838,10 @@ int LuaSetFloatingWindowTitle(lua_State *L) {
 // Supports both named fonts (e.g. imgui.PushFont("Roboto-Regular-16") or imgui.PushFont("Roboto-Regular", 16))
 // and legacy 1-based indices (1..9) for 100% backward compatibility.
 int LuaImguiPushFont(lua_State *L) {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx == nullptr || !ctx->WithinFrameScope || ctx->CurrentWindow == nullptr) {
+        return luaL_error(L, "imgui.PushFont() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console");
+    }
     int num_args = lua_gettop(L);
     if (num_args < 1) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Warning: imgui.PushFont called without arguments, using default font.");
@@ -493,7 +916,10 @@ int LuaImguiPushFont(lua_State *L) {
 
 int LuaImguiPopFont(lua_State *L) {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
-    if (ctx != nullptr && ctx->FontStack.Size > 0) {
+    if (ctx == nullptr || !ctx->WithinFrameScope || ctx->CurrentWindow == nullptr) {
+        return luaL_error(L, "imgui.PopFont() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console");
+    }
+    if (ctx->FontStack.Size > 0) {
         ImGui::PopFont();
     } else {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Warning: imgui.PopFont called with empty font stack.");
@@ -1064,6 +1490,10 @@ float GetActiveLuaChromeTopRightInset() {
 // Automatically hides Row 1 when popped out or in VR, and draws a top-right [Pop-In / Dock] button
 // in float_wnd_end_chrome_body() when popped out into an OS window.
 int LuaFloatingWindowBeginChromeBody(lua_State *L) {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx == nullptr || !ctx->WithinFrameScope || ctx->CurrentWindow == nullptr) {
+        return luaL_error(L, "float_wnd_begin_chrome_body() must be called inside a window draw callback (float_wnd_set_imgui_builder)");
+    }
     FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_begin_chrome_body");
@@ -1217,7 +1647,10 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
 }
 
 int LuaFloatingWindowEndChromeBody(lua_State *L) {
-    (void)L;
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx == nullptr || !ctx->WithinFrameScope || ctx->CurrentWindow == nullptr) {
+        return luaL_error(L, "float_wnd_end_chrome_body() must be called inside a window draw callback (float_wnd_set_imgui_builder)");
+    }
     if (!gActiveLuaChromeStack.empty()) {
         const ActiveLuaChromeFrame frame = gActiveLuaChromeStack.back();
         gActiveLuaChromeStack.pop_back();
@@ -1409,8 +1842,13 @@ void LuaSetImguiBuilder(sol::light<FloatingWindow> fwnd, CallbackProvider const&
 
         flywithlua::CopyDataRefsToLua();
 
+        // Push an isolated Lua body ID scope so legacy scripts passing "" as a widget
+        // label (e.g. Fmod_Demo.lua's imgui.SliderFloat("", ...)) never collide with
+        // window->ID or trigger ImGui v1.92+'s empty-root-ID IM_ASSERT.
+        ImGui::PushID("##fwl_lua_body");
         // Attempt to execute passed function and stop Lua if it fails for any reason.
         auto result = builder(sol::light<FloatingWindow>(iwnd), left, bottom);
+        ImGui::PopID();
         if (!result.valid()) {
             sol::error err = result;
             flywithlua::panic(err.what());
@@ -1537,6 +1975,23 @@ void initFloatingWindowSupport() {
     // Register opinionated LuiGee managed window API (create_luigee_window / luigee_wnd_create / imgui.CreateWindow)
     RegisterLuiGeeWindowAPI(L);
 
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    // Instantiate FlyWithLua's passive 2D FlightOverlay host for modernized bubble() /
+    // big_bubble() / huge_bubble() overlays (0 draw calls when empty; VR-safe).
+    if (ImgWindow::sFontAtlas) {
+        ImGuiContext* prevCtx = ImGui::GetCurrentContext();
+        sOverlayWindow = std::make_unique<ImgOverlayWindow>("FlyWithLua Overlay");
+        if (sOverlayWindow) {
+            sOverlayWindow->WithOverlayContext([]() {
+                ImGui::ApplyWindowChromeTheme(ImGui::WindowChromeTheme_Charcoal);
+            });
+            sOverlayWindow->SetVisible(true);
+        }
+        ImGui::SetCurrentContext(prevCtx);
+    }
+    lua_register(L, "_fwl_overlay_bubble", LuaOverlayBubble);
+#endif
+
 	::sol::state_view lua(L);
     lua.set_function("float_wnd_set_imgui_builder", sol::overload(LuaSetCallbackByName<LuaSetImguiBuilder>,
                                                                   LuaSetCallbackByRef<LuaSetImguiBuilder>));
@@ -1552,6 +2007,13 @@ void initFloatingWindowSupport() {
 }
 
 void deinitFloatingWindowSupport() {
+#if defined(IMGWINDOW_CONTRIB_IMGOVERLAYWINDOW_H) && defined(IMGUI_OVERLAY_CANVAS_H)
+    sInDoEveryDraw = false;
+    if (sOverlayWindow) {
+        sOverlayWindow->ClearAll();
+        sOverlayWindow.reset();
+    }
+#endif
     DeinitLuiGeeWindows(flywithlua::FWLLua);
     floatingWindows.clear();
     for (auto texId : textureIDs) {
@@ -1619,10 +2081,16 @@ void processPendingWindowActions() {
 
 void onFlightLoop() {
 #if defined(IMGUI_DOC_VIEWER_H)
-    if (s_PendingBuiltInGuideAction != PendingBuiltInGuideAction::None) {
-        PendingBuiltInGuideAction action = s_PendingBuiltInGuideAction;
-        s_PendingBuiltInGuideAction = PendingBuiltInGuideAction::None;
-        ExecuteBuiltInGuideAction(action);
+    BuiltInGuideSlot* pendingSlots[] = {
+        &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot,
+        &s_FontGuideSlot, &s_SubfoldersGuideSlot
+    };
+    for (BuiltInGuideSlot* slot : pendingSlots) {
+        if (slot->pendingAction != PendingBuiltInGuideAction::None) {
+            PendingBuiltInGuideAction action = slot->pendingAction;
+            slot->pendingAction = PendingBuiltInGuideAction::None;
+            ExecuteBuiltInGuideAction(*slot, action);
+        }
     }
 #endif
     for (auto it = floatingWindows.begin(); it != floatingWindows.end(); ) {
@@ -1646,8 +2114,14 @@ void onFlightLoop() {
         }
     }
 #if defined(IMGUI_DOC_VIEWER_H)
-    if (s_BuiltInLuiGeeGuide && s_BuiltInLuiGeeGuide->isVisible()) {
-        s_BuiltInLuiGeeGuide->moveFromOrToVR();
+    BuiltInGuideSlot* vrSlots[] = {
+        &s_ReferenceManualSlot, &s_LuiGeeGuideSlot, &s_ModernXplmGuideSlot,
+        &s_FontGuideSlot, &s_SubfoldersGuideSlot
+    };
+    for (BuiltInGuideSlot* slot : vrSlots) {
+        if (slot->window && slot->window->isVisible()) {
+            slot->window->moveFromOrToVR();
+        }
     }
     SyncBuiltInDocMenuCheckmarks();
 #endif

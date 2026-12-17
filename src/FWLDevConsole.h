@@ -10,6 +10,28 @@ namespace devcon {
 // diagnostic, error, warning, and info messages into the in-memory ring buffer.
 void AppendLog(const std::string& message);
 
+enum class ConsolePrintLevel {
+    ConsoleIO = 0,
+    Info      = 1,
+    Warning   = 2,
+    Error     = 3
+};
+
+// Thread-safe append directly into the Developer Console's Console I/O stream
+// (never hidden by the Info filter and never automatically written to Log.txt).
+void AppendConsoleIO(const std::string& message);
+
+// Thread-safe append directly into the Developer Console with an explicit severity level
+// (does not automatically write to Log.txt or trigger error auto-open).
+// When styled == true, inline ImGee StyledText XML tags (<key>, <pill>, <badge>, <b>,
+// <code>, <color=...>) are rendered visually while Filter, Copy, and Log.txt use plain text.
+void AppendConsoleMessage(const std::string& message,
+                          ConsolePrintLevel level = ConsolePrintLevel::ConsoleIO,
+                          bool styled = false);
+
+// Strips inline StyledText XML tags (<key>, <pill>, <b>, etc.) to clean plain text.
+std::string StripStyledTags(const std::string& message);
+
 // Inserts a full-width visual divider banner in the Developer Console log
 // viewport (visible regardless of Info/Warning/Error filter checkboxes, and
 // without polluting Log.txt) whenever Lua scripts are reloaded.

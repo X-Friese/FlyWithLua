@@ -2,7 +2,7 @@
 //  FlyWithLua Plugin for X-Plane 12
 // ----------------------------------
 
-#define PLUGIN_VERSION_NO "2.8.25.1"
+#define PLUGIN_VERSION_NO "2.9.0"
 #define PLUGIN_VERSION_BUILD __DATE__ " " __TIME__
 #define PLUGIN_VERSION PLUGIN_VERSION_NO " build " PLUGIN_VERSION_BUILD
 
@@ -197,6 +197,7 @@
  *  v2.8.24.2 [fixed] Fix VR/legacy script CTD when calling imgui.PushStyleColor/PushStyleVar immediately after float_wnd_create() (preserve active ImGui context when prev == nullptr) and add global ImGui null-context and ImGuiCol bounds guards; guard ReadPrefFile() XPLMCheckMenuItem before menu build; validate dataref() arg 3; polish Dev Console (reload divider, Quarantine Info severity, arrow-up keycap), Macro Browser top-match highlight, self-decorated Lua window chrome APIs, and sync ImgWindow/ImGee v1.5.5 staging (including theme color leakage fix)
  *  v2.8.25 [Added]   Managed create_luigee_window() API ("panel" & compact "widget" chrome, Zoom/Theme/Glass/Opacity, prefs .ini, auto command/macro), full X-Plane 12 VR usability & wand tuning (ImgWindow v2.6.0 + ImGee v1.6.0, Panel Graphics XPLMTextureResource CTD fix, 0.06s x 2% gliding, 0.40s discrete picker ratchet, VR 3D mouse detection), Bar-Title chrome for Dev Console & Macros Browser, switch-macro state auto-sync, format-string safety across Lua ImGui bindings, LuiGee Sound Settings example, updated LuiGee UX Guide, and bundled CockpitNotes v1.2.0 (Stable)
  *  v2.8.25.1 [fixed] Sync ImgWindow v2.6.2 (fix VR -> 2D window center-snap / off-screen positioning by restoring saved 2D geometry or centering & clamping VR-born windows in xplm_WindowPositionFree), and preserve SCRIPT_DIRECTORY, CURRENT_SCRIPT_DIRECTORY, and SCRIPT_SUBDIRECTORY inside subfolder dofile() sub-scripts and callbacks
+ *  v2.9.0 [Added]    Single-binary X-Plane 11 + X-Plane 12 support powered by DynaXPLM (XPLM 301-440+): hardened XPLMDataAccess wrappers (null/type/write guards, dynamic arrays >100, optional 1-based mode, XPLMGet/SetDatab, XPLM 400 DataRef introspection), reload-safe XPLMMenus, XPLMPlugin queries, XPLMWeather (XPLM 400/420/440), XPLMNavigation 13-API multi-device FMS flight plans (XPLM 410), XPLMGetModifierKeys / get_modifier_keys (XPLM 440), and XPLMGetProLicenseStatus; upgraded to ImgWindow v2.7.0 + ImGee v1.7.0 (Layer-3 ImgWindowChrome + ImgOverlayWindow, Panel-Graphics-safe bubble()/big_bubble()/huge_bubble() with optional { styled, accent } & dynamic top menu-bar clearance, FileDialog confirm_label + '/' Go-to-Path); Developer Console live autocomplete, styled console_print(), Run File picker, and unified single-load run_script() API (with idempotent add_macro/create_command); retired dead XSquawkBox C++ IPC with safe non-halting Lua shims; FMOD safety fixes; ImGui root-ID PushID crash guard; cleaned Scripts (disabled)/ with Legacy_OpenGL/ archive; overhauled Reference Manual Chapter 4 + refreshed companion PDFs (thanks to BK (@RandomUser) for Linux & XPLM 4xx testing/feedback)
  *
  *  Markus (Teddii):
  *  v2.1.20 [changed] bug fixed in Luahid_open() and Luahid_open_path(), setting last HID device index back if no device was found
@@ -295,6 +296,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <map>
+#include <unordered_map>
 #include <math.h>
 #include <time.h>
 #include <wchar.h>
@@ -303,12 +305,13 @@
 #include <filesystem>
 #include <thread>
 #include <sol.hpp>
-#include "XSBComDefs.h"
 #include "FloatingWindows/FWLIntegration.h"
 #include "FlyWithLuaImGui.h"
 #include "FWLSkunkCrafts.h"
 #include "FWLDevConsole.h"
 #include "FWLMacroBrowser.h"
+#include "FWLCustomMenus.h"
+#include "FWLModernXPLM.h"
 
 
 // include OpenAL
@@ -587,6 +590,47 @@ XPLMDataTypeID GetDataRefTypeCompat(XPLMDataRef ref)
     return reduceTypes(types);
 }
 
+struct LoadedScriptRecord
+{
+    std::string              displayName;
+    std::vector<std::string> macros;
+    std::vector<std::string> commands;
+};
+
+static std::unordered_map<std::string, LoadedScriptRecord> s_LoadedScripts;
+
+static std::string NormalizeLoadedScriptKey(const std::string& rawPath)
+{
+    std::error_code ec;
+    std::filesystem::path p(rawPath);
+    std::filesystem::path canon = std::filesystem::weakly_canonical(p, ec);
+    if (ec || canon.empty())
+    {
+        canon = p.lexically_normal();
+    }
+    std::string key = canon.generic_string();
+#if IBM
+    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+#endif
+    return key;
+}
+
+static std::string EscapeStyledConsoleText(const std::string& s)
+{
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char ch : s)
+    {
+        if (ch == '&')      out += "&amp;";
+        else if (ch == '<') out += "&lt;";
+        else if (ch == '>') out += "&gt;";
+        else                out.push_back(ch);
+    }
+    return out;
+}
+
 void EraseDataRefTable()
 {
     XPLMDataRef DoNothing = XPLMFindDataRef("sim/none/none");
@@ -642,6 +686,7 @@ void EraseDataRefTable()
     }
 
     SwitchTableLastElement = -1;
+    s_LoadedScripts.clear();
 }
 
 struct CommandTableStructure
@@ -1008,7 +1053,9 @@ bool ReadPrefFile();
 
 // The user will be able to handle the plugin with commands
 XPLMCommandRef MyReloadScriptsCommand = nullptr;
+XPLMCommandRef MyToggleReferenceManualCommand = nullptr;
 XPLMCommandRef MyToggleLuiGeeGuideCommand = nullptr;
+XPLMCommandRef MyToggleModernXplmGuideCommand = nullptr;
 XPLMCommandRef MyToggleDevConsoleCommand = nullptr;
 XPLMCommandRef MyOpenDevConsolePromptCommand = nullptr;
 XPLMCommandRef MyToggleMacroBrowserCommand = nullptr;
@@ -1040,9 +1087,15 @@ std::thread::id gMainThreadId;
 int MyReloadScriptsCommandHandler(XPLMCommandRef inCommand,
                                   XPLMCommandPhase inPhase,
                                   void* inRefcon);
+int MyToggleReferenceManualCommandHandler(XPLMCommandRef inCommand,
+                                          XPLMCommandPhase inPhase,
+                                          void* inRefcon);
 int MyToggleLuiGeeGuideCommandHandler(XPLMCommandRef inCommand,
                                       XPLMCommandPhase inPhase,
                                       void* inRefcon);
+int MyToggleModernXplmGuideCommandHandler(XPLMCommandRef inCommand,
+                                          XPLMCommandPhase inPhase,
+                                          void* inRefcon);
 int MyToggleDevConsoleCommandHandler(XPLMCommandRef inCommand,
                                      XPLMCommandPhase inPhase,
                                      void* inRefcon);
@@ -1158,23 +1211,11 @@ float MySlowLoopCallback(
         void* inRefcon);
 
 
-// let's give the last Metar to Lua
-XPLMDataRef gXSBMetarStringXDataRef = nullptr;
-
-// we need to examine a text message from XSB
-XPLMDataRef gXSBTextMessageXDataRef = nullptr;
-XPLMDataRef gXSBTextFromXDataRef    = nullptr;
-XPLMDataRef gXSBTextFreqsXDataRef   = nullptr;
-XPLMDataRef gXSBTextUseXDataRef     = nullptr;
-
-
 // Some variables used global in this plugin
 static std::string EveryFrameCallbackCommand;
 static std::string CallbackCommand;
 static std::string LongTimeCallbackCommand;
 static std::string KeyEventCommand;
-static std::string NewMetarCommand;
-static std::string NewXSBTextCommand;
 
 float TimeBetweenCallbacks     = 1.0;                // processed every second
 float LongTimeBetweenCallbacks = 10.0;           // not so often processed
@@ -1195,19 +1236,6 @@ XPLMDataRef gPlaneTailNumber;
 XPLMDataRef gPlaneDescrip;
 XPLMDataRef gPlaneAuthor;
 
-
-// We interact with XSquawkBox
-XPLMPluginID XSBPluginId;
-XPLMDataRef  XSBInputUsrMsgXDataRef;
-XPLMDataRef  XSBInputStringXDataRef;
-XPLMDataRef  XSBDestinationXDataRef;
-XPLMDataRef  XSBAlternativeXDataRef;
-XPLMDataRef  XSBStartAirportXDataRef;
-XPLMDataRef  XSBATCFreqXDataRef;
-XPLMDataRef  XSBATCCallsignXDataRef;
-static bool  WeHaveXSB         = false;
-static int   NewMetarCountdown = 0;
-
 // DataRefs used by set_pilots_head()
 static XPLMDataRef FWLPilotsHeadX       = XPLMFindDataRef("sim/graphics/view/pilots_head_x");
 static XPLMDataRef FWLPilotsHeadY       = XPLMFindDataRef("sim/graphics/view/pilots_head_y");
@@ -1222,7 +1250,9 @@ void FlyWithLuaMenuHandler(void*, void*);
 
 XPLMMenuID FlyWithLuaMenuId = nullptr;
 int        FlyWithLuaMenuItem;
+int        ReferenceManualCheckedPosition = -1;
 int        LuiGeeGuideCheckedPosition = -1;
+int        ModernXplmGuideCheckedPosition = -1;
 int        DevConsoleCheckedPosition = -1;
 
 XPLMMenuCheck DevMenuMode;
@@ -1480,6 +1510,7 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
         // Legacy red "Lua stopped!" and green GLUT windscreen stack smear removed:
         // halt diagnostics & recovery controls are now presented cleanly in the
         // native FlyWithLua Developer Console window.
+        flwnd::clearOverlayImmediate();
         return 1;
     }
 
@@ -1529,6 +1560,7 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
                          0); // enables writing back of depth information to the depth buffer, as in glDepthMask(GL_TRUE);
 
     WeAreNotInDrawingState = false;
+    flwnd::beginOverlayImmediateFrame();
     if (LuaDrawCommand.length())
     {
         // check if DataRef to variable transfer is done
@@ -1546,6 +1578,14 @@ int FWLDrawWindowCallback(XPLMDrawingPhase /*inPhase*/,
             logMsg(logToDevCon, "FlyWithLua Error: Can't execute window draw callback chunk.");
             LuaIsRunning = false;
         }
+    }
+    if (LuaIsRunning)
+    {
+        flwnd::commitOverlayImmediateFrame();
+    }
+    else
+    {
+        flwnd::clearOverlayImmediate();
     }
     WeAreNotInDrawingState = true;
 
@@ -1590,9 +1630,12 @@ int FWLKeySniffer(
     if (inFlags & xplm_DownFlag)
     {
         lua_pushstring(FWLLua, "pressed");
-    } else
+    } else if (inFlags & xplm_UpFlag)
     {
         lua_pushstring(FWLLua, "released");
+    } else
+    {
+        lua_pushstring(FWLLua, "repeating");
     }
     lua_setglobal(FWLLua, "KEY_ACTION");
 
@@ -1611,26 +1654,6 @@ int FWLKeySniffer(
         return 1;
     }
 }
-
-void XSBSpeakString(const std::string& StringToSpeak)
-{
-    std::size_t ptr = StringToSpeak.find('\n');
-    if (WeHaveXSB)
-    {
-        if (ptr != std::string::npos)
-        {
-            XSBSpeakString(StringToSpeak.substr(0, ptr));
-            XSBSpeakString(StringToSpeak.substr(ptr + 1));
-            return;
-        } else
-        {
-            XPLMSetDatab(XSBInputUsrMsgXDataRef, (void*) StringToSpeak.c_str(),
-                         0, static_cast<int>(StringToSpeak.length()));
-            XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_USER_MSG, nullptr);
-        }
-    }
-}
-
 
 //#ifndef APL
 /***************************************************************
@@ -2269,13 +2292,13 @@ static int LuaPlaceUserAtAirport(lua_State* L)
 {
     if (!lua_isstring(L, 1))
     {
-        logMsg(logToSqkBox, "FlyWithLua Error: No airport ICAO code to replace the plane."); //fallback to DevCon
+        logMsg(logToDevCon, "FlyWithLua Error: No airport ICAO code to replace the plane.");
         LuaIsRunning = false;
         return 0;
     }
     strncpy(UserWantedFilename, lua_tostring(L, 1), sizeof(UserWantedFilename));
-    logMsg(logToSqkBox,
-           std::string("FlyWithLua Info: Placing user's aircraft at ").append(UserWantedFilename)); //fallback to DevCon
+    logMsg(logToDevCon,
+           std::string("FlyWithLua Info: Placing user's aircraft at ").append(UserWantedFilename));
     UserWantsANewPlane         = false;
     UserWantsToLoadASituation  = false;
     UserWantsToReplaceAircraft = true;
@@ -2311,13 +2334,13 @@ static int LuaLoadAircraft(lua_State* L)
 {
     if (!lua_isstring(L, 1))
     {
-        logMsg(logToSqkBox, "FlyWithLua Error: No aircraft filename to load."); //fallback to DevCon
+        logMsg(logToDevCon, "FlyWithLua Error: No aircraft filename to load.");
         LuaIsRunning = false;
         return 0;
     }
     strncpy(UserWantedFilename, lua_tostring(L, 1), sizeof(UserWantedFilename));
-    logMsg(logToSqkBox,
-           std::string("FlyWithLua Info: Loading aircraft ").append(UserWantedFilename)); //fallback to DevCon
+    logMsg(logToDevCon,
+           std::string("FlyWithLua Info: Loading aircraft ").append(UserWantedFilename));
     UserWantsANewPlane         = true;
     UserWantsToLoadASituation  = false;
     UserWantsToReplaceAircraft = false;
@@ -2330,13 +2353,13 @@ static int LuaLoadSituation(lua_State* L)
 {
     if (!lua_isstring(L, 1))
     {
-        logMsg(logToSqkBox, "FlyWithLua Error: No situation filename to load."); //fallback to DevCon
+        logMsg(logToDevCon, "FlyWithLua Error: No situation filename to load.");
         LuaIsRunning = false;
         return 0;
     }
     strncpy(UserWantedFilename, lua_tostring(L, 1), sizeof(UserWantedFilename));
-    logMsg(logToSqkBox,
-           std::string("FlyWithLua Info: Loading situation ").append(UserWantedFilename)); //fallback to DevCon
+    logMsg(logToDevCon,
+           std::string("FlyWithLua Info: Loading situation ").append(UserWantedFilename));
     UserWantsANewPlane         = false;
     UserWantsToLoadASituation  = true;
     UserWantsToReplaceAircraft = false;
@@ -2349,78 +2372,15 @@ static int LuaSaveSituation(lua_State* L)
 {
     if (!lua_isstring(L, 1))
     {
-        logMsg(logToSqkBox, "FlyWithLua Error: No situation filename to save to."); //fallback to DevCon
+        logMsg(logToDevCon, "FlyWithLua Error: No situation filename to save to.");
         LuaIsRunning = false;
         return 0;
     }
     strncpy(UserWantedFilename, lua_tostring(L, 1), sizeof(UserWantedFilename));
-    logMsg(logToSqkBox,
-           std::string("FlyWithLua Info: Saving situation ").append(UserWantedFilename)); //fallback to DevCon
+    logMsg(logToDevCon,
+           std::string("FlyWithLua Info: Saving situation ").append(UserWantedFilename));
     XPLMSaveDataFile(xplm_DataFile_Situation, UserWantedFilename);
     return 0;
-}
-
-static int LuaXSBSpeakString(lua_State* L)
-{
-    if (!lua_isstring(L, 1))
-    {
-        logMsg(logToSqkBox, "FlyWithLua Error: nothing to say."); //fallback to DevCon
-        return 0;
-    }
-    std::string LuaWantsToSpeak = lua_tostring(L, 1);
-    logMsg(logToSqkBox, LuaWantsToSpeak); //fallback to DevCon
-    return 0;
-}
-
-static int LuaXSBShowFlightplan(lua_State* L)
-{
-    CopyDataRefsToXPlane();
-    XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_SHOW_FP, nullptr);
-    return 0;
-}
-
-static int LuaXSBSendFlightplan(lua_State* L)
-{
-    CopyDataRefsToXPlane();
-    XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_SEND_FP, nullptr);
-    return 0;
-}
-
-static int LuaXSBUserLogin(lua_State* L)
-{
-    CopyDataRefsToXPlane();
-    XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_USER_LOGIN, nullptr);
-    return 0;
-}
-
-static int LuaXSBConnect(lua_State* L)
-{
-    CopyDataRefsToXPlane();
-    XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_CONNECT, nullptr);
-    return 0;
-}
-
-static int LuaXSBDisconnect(lua_State* L)
-{
-    CopyDataRefsToXPlane();
-    XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_DISCONNECT, nullptr);
-    return 0;
-}
-
-static int LuaXSBLookupATC(lua_State* L)
-{
-    char ATC_wanted[NORMALSTRING];
-
-    if (!lua_isstring(L, 1))
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: Wrong argument to XSBLookupATC, we need a string to search for.");
-        return 0;
-    }
-    strncpy(ATC_wanted, lua_tostring(L, 1), sizeof(ATC_wanted));
-    XPLMSetDatab(XSBATCCallsignXDataRef, ATC_wanted, 0, static_cast<int>(strlen(ATC_wanted)));
-    XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_LOOKUP_ATC, nullptr);
-    lua_pushnumber(L, XPLMGetDatai(XSBATCFreqXDataRef) / 10);
-    return 1;
 }
 
 static int LualogMsg(lua_State* L)
@@ -3271,8 +3231,12 @@ static void BuildTopLevelFlyWithLuaMenu()
     XPLMAppendMenuSeparator(FlyWithLuaMenuId);
     DevConsoleCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Developer Console", MyToggleDevConsoleCommand);
     devcon::SyncMenuCheckmark();
+    ReferenceManualCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Reference Manual", MyToggleReferenceManualCommand);
+    XPLMCheckMenuItem(FlyWithLuaMenuId, ReferenceManualCheckedPosition, xplm_Menu_Unchecked);
     LuiGeeGuideCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "LuiGee UX Guide", MyToggleLuiGeeGuideCommand);
     XPLMCheckMenuItem(FlyWithLuaMenuId, LuiGeeGuideCheckedPosition, xplm_Menu_Unchecked);
+    ModernXplmGuideCheckedPosition = XPLMAppendMenuItemWithCommand(FlyWithLuaMenuId, "Modern XPLM API Guide", MyToggleModernXplmGuideCommand);
+    XPLMCheckMenuItem(FlyWithLuaMenuId, ModernXplmGuideCheckedPosition, xplm_Menu_Unchecked);
     flwnd::SyncBuiltInDocMenuCheckmarks();
     XPLMAppendMenuItem(FlyWithLuaMenuId, "Check for FlyWithLua Updates...", (void*) "CheckUpdates", 1);
 
@@ -3517,22 +3481,37 @@ static void SyncSwitchMacroStates()
 
 static int LuaAddMacro(lua_State* L)
 {
-    if (++MacroTableLastElement >= MAXMACROS)
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: You want too much macro menu entries.");
-        MacroTableLastElement--;
-        return 0;
-    }
     if (lua_isstring(L, 1) && lua_isstring(L, 2) && lua_isstring(L, 3))
     {
         std::string MacroName = lua_tostring(L, 1);
-        auto& entry = MacroTable[MacroTableLastElement];
+        int slot = -1;
+        for (int i = 0; i <= MacroTableLastElement; ++i)
+        {
+            if (!MacroTable[i].IsATC && MacroTable[i].MacroName == MacroName)
+            {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0)
+        {
+            if (++MacroTableLastElement >= MAXMACROS)
+            {
+                logMsg(logToDevCon, "FlyWithLua Error: You want too much macro menu entries.");
+                MacroTableLastElement--;
+                return 0;
+            }
+            slot = MacroTableLastElement;
+        }
+        auto& entry = MacroTable[slot];
         entry.MacroName = MacroName;
-        entry.ActivateCommand.append(lua_tostring(L, 2));
-        entry.DeactivateCommand.append(lua_tostring(L, 3));
+        entry.ActivateCommand = lua_tostring(L, 2);
+        entry.DeactivateCommand = lua_tostring(L, 3);
         entry.IsSwitch   = true;
         entry.IsATC      = false;
         entry.CommandRef = nullptr;
+        entry.HasStateWatch = false;
+        entry.WatchVarName.clear();
 
         std::string varOn, varOff;
         bool boolOn = false, boolOff = false, valBoolOn = false, valBoolOff = false;
@@ -3558,56 +3537,94 @@ static int LuaAddMacro(lua_State* L)
         }
         if (StartActive == "activate")
         {
-            MacroTable[MacroTableLastElement].IsChecked = true;
+            entry.IsChecked = true;
             RebuildMacroSubmenu(MacroMenuId, false);
-            RunLuaString(MacroTable[MacroTableLastElement].ActivateCommand);
+            RunLuaString(entry.ActivateCommand);
         } else
         {
-            MacroTable[MacroTableLastElement].IsChecked = false;
+            entry.IsChecked = false;
             RebuildMacroSubmenu(MacroMenuId, false);
-            RunLuaString(MacroTable[MacroTableLastElement].DeactivateCommand);
+            RunLuaString(entry.DeactivateCommand);
         }
         return 0;
     }
     if (!(lua_isstring(L, 1) && lua_isstring(L, 2)))
     {
         logMsg(logToDevCon, "FlyWithLua Error: wrong parameters to AddMacro function.");
-        MacroTableLastElement--;
         return 0;
     }
     std::string MacroName = lua_tostring(L, 1);
-    MacroTable[MacroTableLastElement].MacroName = MacroName;
-    MacroTable[MacroTableLastElement].ActivateCommand.append(lua_tostring(L, 2));
-    MacroTable[MacroTableLastElement].IsSwitch   = false;
-    MacroTable[MacroTableLastElement].IsATC      = false;
-    MacroTable[MacroTableLastElement].IsChecked  = false;
-    MacroTable[MacroTableLastElement].CommandRef = ResolveMacroCommandRef(MacroTable[MacroTableLastElement].ActivateCommand);
+    int slot = -1;
+    for (int i = 0; i <= MacroTableLastElement; ++i)
+    {
+        if (!MacroTable[i].IsATC && MacroTable[i].MacroName == MacroName)
+        {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0)
+    {
+        if (++MacroTableLastElement >= MAXMACROS)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: You want too much macro menu entries.");
+            MacroTableLastElement--;
+            return 0;
+        }
+        slot = MacroTableLastElement;
+    }
+    auto& entry = MacroTable[slot];
+    entry.MacroName = MacroName;
+    entry.ActivateCommand = lua_tostring(L, 2);
+    entry.DeactivateCommand.clear();
+    entry.IsSwitch   = false;
+    entry.IsATC      = false;
+    entry.IsChecked  = false;
+    entry.HasStateWatch = false;
+    entry.WatchVarName.clear();
+    entry.CommandRef = ResolveMacroCommandRef(entry.ActivateCommand);
     RebuildMacroSubmenu(MacroMenuId, false);
     return 0;
 }
 
 static int LuaAddATCMacro(lua_State* L)
 {
-    if (++MacroTableLastElement >= MAXMACROS)
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: You want too much ATC macro menu entries.");
-        MacroTableLastElement--;
-        return 0;
-    }
     // ATC Menu Entries are never checkable
     if (!(lua_isstring(L, 1) && lua_isstring(L, 2)))
     {
         logMsg(logToDevCon, "FlyWithLua Error: wrong parameters to AddATCMacro function.");
-        MacroTableLastElement--;
         return 0;
     }
     std::string MacroName = lua_tostring(L, 1);
-    MacroTable[MacroTableLastElement].MacroName = MacroName;
-    MacroTable[MacroTableLastElement].ActivateCommand.append(lua_tostring(L, 2));
-    MacroTable[MacroTableLastElement].IsSwitch   = false;
-    MacroTable[MacroTableLastElement].IsATC      = true;
-    MacroTable[MacroTableLastElement].IsChecked  = false;
-    MacroTable[MacroTableLastElement].CommandRef = ResolveMacroCommandRef(MacroTable[MacroTableLastElement].ActivateCommand);
+    int slot = -1;
+    for (int i = 0; i <= MacroTableLastElement; ++i)
+    {
+        if (MacroTable[i].IsATC && MacroTable[i].MacroName == MacroName)
+        {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0)
+    {
+        if (++MacroTableLastElement >= MAXMACROS)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: You want too much ATC macro menu entries.");
+            MacroTableLastElement--;
+            return 0;
+        }
+        slot = MacroTableLastElement;
+    }
+    auto& entry = MacroTable[slot];
+    entry.MacroName = MacroName;
+    entry.ActivateCommand = lua_tostring(L, 2);
+    entry.DeactivateCommand.clear();
+    entry.IsSwitch   = false;
+    entry.IsATC      = true;
+    entry.IsChecked  = false;
+    entry.HasStateWatch = false;
+    entry.WatchVarName.clear();
+    entry.CommandRef = ResolveMacroCommandRef(entry.ActivateCommand);
     RebuildMacroSubmenu(ATCMenuId, true);
     return 0;
 }
@@ -3728,32 +3745,6 @@ static int LuaDoEveryDrawCallback(lua_State* L)
     std::string LuaShouldDoCommand = lua_tostring(L, 1);
     LuaDrawCommand.append(LuaShouldDoCommand).append("\n");
     StoreLuaChunk(LuaDrawCommand, "DO_EVERY_DRAW_CHUNK");
-    return 0;
-}
-
-static int LuaDoEveryMETARCallback(lua_State* L)
-{
-    if (!lua_isstring(L, 1))
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: wrong thing to do? Your DoEveryMETARCallback command is not a string.");
-        return 0;
-    }
-    std::string LuaShouldDoCommand = lua_tostring(L, 1);
-    NewMetarCommand.append(LuaShouldDoCommand).append("\n");
-    StoreLuaChunk(NewMetarCommand, "DO_ON_NEW_METAR_CHUNK");
-    return 0;
-}
-
-static int LuaDoOnNewXSBTextCallback(lua_State* L)
-{
-    if (!lua_isstring(L, 1))
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: wrong thing to do? Your DoOnNewXSBTextCallback command is not a string.");
-        return 0;
-    }
-    std::string LuaShouldDoCommand = lua_tostring(L, 1);
-    NewXSBTextCommand.append(LuaShouldDoCommand).append("\n");
-    StoreLuaChunk(NewXSBTextCommand, "DO_ON_NEW_XSB_TEXT_CHUNK");
     return 0;
 }
 
@@ -6044,14 +6035,30 @@ static int LuaXPLMGetFMSEntryInfo(lua_State* L)
 }
 
 // The core access to DataRefs (for advanced users of FlyWithLua)
+static constexpr int kMaxXplmArraySlice = 1048576; // 1M element sanity cap against typo OOM
+
+static XPLMDataRef ExtractLuaDataRef(lua_State* L, int idx, const char* fnName)
+{
+    if (!lua_islightuserdata(L, idx))
+    {
+        logMsg(logToDevCon, std::string("FlyWithLua Error: Wrong arguments to function ") + fnName + ".");
+        LuaIsRunning = false;
+        return nullptr;
+    }
+    XPLMDataRef ref = lua_touserdata(L, idx);
+    if (ref == nullptr)
+    {
+        logMsg(logToDevCon, std::string("FlyWithLua Error: Null DataRef handle passed to function ") + fnName + ".");
+        LuaIsRunning = false;
+        return nullptr;
+    }
+    return ref;
+}
+
 static int LuaXPLMFindDataRef(lua_State* L)
 {
-    char        DataRefWanted[NORMALSTRING];
-    XPLMDataRef DataRefID;
-
-    strncpy(DataRefWanted, luaL_checkstring(L, 1), sizeof(DataRefWanted));
-
-    DataRefID = XPLMFindDataRef(DataRefWanted);
+    const char* DataRefWanted = luaL_checkstring(L, 1);
+    XPLMDataRef DataRefID     = XPLMFindDataRef(DataRefWanted);
     if (DataRefID != nullptr)
     {
         lua_pushlightuserdata(L, DataRefID);
@@ -6065,12 +6072,8 @@ static int LuaXPLMFindDataRef(lua_State* L)
 // The core access to Commands (for advanced users of FlyWithLua)
 static int LuaXPLMFindCommand(lua_State* L)
 {
-    char        CommandWanted[NORMALSTRING];
-    XPLMCommandRef CommandID;
-
-    strncpy(CommandWanted, luaL_checkstring(L, 1), sizeof(CommandWanted));
-
-    CommandID = XPLMFindCommand(CommandWanted);
+    const char*    CommandWanted = luaL_checkstring(L, 1);
+    XPLMCommandRef CommandID     = XPLMFindCommand(CommandWanted);
     if (CommandID != nullptr)
     {
         lua_pushlightuserdata(L, CommandID);
@@ -6081,232 +6084,612 @@ static int LuaXPLMFindCommand(lua_State* L)
     return 1;
 }
 
-static int LuaXPLMGetDatai(lua_State* L)
+static int LuaXPLMCanWriteDataRef(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1))
+    if (lua_isnoneornil(L, 1))
     {
-        lua_pushnumber(L, XPLMGetDatai(lua_touserdata(L, 1)));
-    } else
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    if (!lua_islightuserdata(L, 1))
     {
-        logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMGetDatai.");
+        logMsg(logToDevCon, "FlyWithLua Error: Wrong argument to function XPLMCanWriteDataRef.");
         LuaIsRunning = false;
         return 0;
     }
+    XPLMDataRef ref = lua_touserdata(L, 1);
+    lua_pushboolean(L, (ref != nullptr && XPLMCanWriteDataRef(ref) != 0) ? 1 : 0);
+    return 1;
+}
+
+static int LuaXPLMIsDataRefGood(lua_State* L)
+{
+    if (lua_isnoneornil(L, 1))
+    {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    if (!lua_islightuserdata(L, 1))
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Wrong argument to function XPLMIsDataRefGood.");
+        LuaIsRunning = false;
+        return 0;
+    }
+    XPLMDataRef ref = lua_touserdata(L, 1);
+    lua_pushboolean(L, (ref != nullptr && XPLMIsDataRefGood(ref) != 0) ? 1 : 0);
+    return 1;
+}
+
+static int LuaXPLMGetDatai(lua_State* L)
+{
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMGetDatai");
+    if (!ref) return 0;
+    if ((XPLMGetDataRefTypes(ref) & xplmType_Int) == 0)
+    {
+        lua_pushnumber(L, 0);
+        return 1;
+    }
+    lua_pushnumber(L, XPLMGetDatai(ref));
     return 1;
 }
 
 static int LuaXPLMGetDataf(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1))
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMGetDataf");
+    if (!ref) return 0;
+    if ((XPLMGetDataRefTypes(ref) & xplmType_Float) == 0)
     {
-        lua_pushnumber(L, XPLMGetDataf(lua_touserdata(L, 1)));
-    } else
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMGetDataf.");
-        LuaIsRunning = false;
-        return 0;
+        lua_pushnumber(L, 0.0);
+        return 1;
     }
+    lua_pushnumber(L, XPLMGetDataf(ref));
     return 1;
 }
 
 static int LuaXPLMGetDatad(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1))
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMGetDatad");
+    if (!ref) return 0;
+    if ((XPLMGetDataRefTypes(ref) & xplmType_Double) == 0)
     {
-        lua_pushnumber(L, XPLMGetDatad(lua_touserdata(L, 1)));
-    } else
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMGetDatad.");
-        LuaIsRunning = false;
-        return 0;
+        lua_pushnumber(L, 0.0);
+        return 1;
     }
+    lua_pushnumber(L, XPLMGetDatad(ref));
     return 1;
 }
 
 static int LuaXPLMGetDatavf(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1) && lua_isnumber(L, 2) && lua_isnumber(L, 3))
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMGetDatavf");
+    if (!ref) return 0;
+
+    // 1-argument form: query total array size (mirrors XPLMGetDatavf(ref, NULL, 0, 0))
+    if (lua_gettop(L) == 1)
     {
-        float SpaceForValues[100] = {0};
-        auto inMax                = static_cast<int>(lua_tointeger(L, 3));
-        auto StartFrom            = static_cast<int>(lua_tointeger(L, 2));
-        if (inMax > 100)
+        if ((XPLMGetDataRefTypes(ref) & xplmType_FloatArray) == 0)
         {
-            logMsg(logToDevCon, "FlyWithLua Error: Can't handle more than 100 values in function XPLMGetDatavf.");
-            LuaIsRunning = false;
-            return 0;
+            lua_pushinteger(L, 0);
+            return 1;
         }
-        lua_createtable(L, inMax, 1);
-        XPLMGetDatavf(lua_touserdata(L, 1), SpaceForValues, StartFrom, inMax);
-        for (int i = 0; i < inMax; i++)
-        {
-            lua_pushnumber(L, StartFrom + i);
-            lua_pushnumber(L, SpaceForValues[i]);
-            lua_settable(L, -3);
-        }
+        int totalLen = XPLMGetDatavf(ref, nullptr, 0, 0);
+        lua_pushinteger(L, totalLen > 0 ? totalLen : 0);
         return 1;
-    } else
+    }
+
+    if (!(lua_isnumber(L, 2) && lua_isnumber(L, 3)))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMGetDatavf.");
         LuaIsRunning = false;
         return 0;
     }
+
+    const int StartFrom = static_cast<int>(lua_tointeger(L, 2));
+    const int inMax     = static_cast<int>(lua_tointeger(L, 3));
+    const bool oneBased = (lua_gettop(L) >= 4 && !lua_isnil(L, 4) && lua_toboolean(L, 4) != 0);
+    if (StartFrom < 0 || inMax < 0 || inMax > kMaxXplmArraySlice)
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Invalid offset or count in function XPLMGetDatavf.");
+        LuaIsRunning = false;
+        return 0;
+    }
+
+    if (inMax == 0 || (XPLMGetDataRefTypes(ref) & xplmType_FloatArray) == 0)
+    {
+        lua_createtable(L, 0, 0);
+        return 1;
+    }
+
+    const int totalLen = XPLMGetDatavf(ref, nullptr, 0, 0);
+    int toRead = inMax;
+    if (totalLen >= 0)
+    {
+        if (StartFrom >= totalLen)
+        {
+            lua_createtable(L, 0, 0);
+            return 1;
+        }
+        const int avail = totalLen - StartFrom;
+        if (toRead > avail) toRead = avail;
+    }
+
+    std::vector<float> buf(static_cast<size_t>(toRead), 0.0f);
+    int got = XPLMGetDatavf(ref, buf.data(), StartFrom, toRead);
+    if (got < 0) got = 0;
+    if (got > toRead) got = toRead;
+
+    lua_createtable(L, got, oneBased ? 0 : 1);
+    for (int i = 0; i < got; i++)
+    {
+        lua_pushnumber(L, oneBased ? (1 + i) : (StartFrom + i));
+        lua_pushnumber(L, buf[static_cast<size_t>(i)]);
+        lua_settable(L, -3);
+    }
+    return 1;
 }
 
 static int LuaXPLMGetDatavi(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1) && lua_isnumber(L, 2) && lua_isnumber(L, 3))
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMGetDatavi");
+    if (!ref) return 0;
+
+    // 1-argument form: query total array size (mirrors XPLMGetDatavi(ref, NULL, 0, 0))
+    if (lua_gettop(L) == 1)
     {
-        int SpaceForValues[100] = {0};
-        auto inMax              = static_cast<int>(lua_tointeger(L, 3));
-        auto StartFrom          = static_cast<int>(lua_tointeger(L, 2));
-        if (inMax > 100)
+        if ((XPLMGetDataRefTypes(ref) & xplmType_IntArray) == 0)
         {
-            logMsg(logToDevCon, "FlyWithLua Error: Can't handle more than 100 values in function XPLMGetDatavi.");
-            LuaIsRunning = false;
-            return 0;
+            lua_pushinteger(L, 0);
+            return 1;
         }
-        lua_createtable(L, inMax, 1);
-        XPLMGetDatavi(lua_touserdata(L, 1), SpaceForValues, StartFrom, inMax);
-        for (int i = 0; i < inMax; i++)
-        {
-            lua_pushnumber(L, StartFrom + i);
-            lua_pushnumber(L, SpaceForValues[i]);
-            lua_settable(L, -3);
-        }
+        int totalLen = XPLMGetDatavi(ref, nullptr, 0, 0);
+        lua_pushinteger(L, totalLen > 0 ? totalLen : 0);
         return 1;
-    } else
+    }
+
+    if (!(lua_isnumber(L, 2) && lua_isnumber(L, 3)))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMGetDatavi.");
         LuaIsRunning = false;
         return 0;
     }
+
+    const int StartFrom = static_cast<int>(lua_tointeger(L, 2));
+    const int inMax     = static_cast<int>(lua_tointeger(L, 3));
+    const bool oneBased = (lua_gettop(L) >= 4 && !lua_isnil(L, 4) && lua_toboolean(L, 4) != 0);
+    if (StartFrom < 0 || inMax < 0 || inMax > kMaxXplmArraySlice)
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Invalid offset or count in function XPLMGetDatavi.");
+        LuaIsRunning = false;
+        return 0;
+    }
+
+    if (inMax == 0 || (XPLMGetDataRefTypes(ref) & xplmType_IntArray) == 0)
+    {
+        lua_createtable(L, 0, 0);
+        return 1;
+    }
+
+    const int totalLen = XPLMGetDatavi(ref, nullptr, 0, 0);
+    int toRead = inMax;
+    if (totalLen >= 0)
+    {
+        if (StartFrom >= totalLen)
+        {
+            lua_createtable(L, 0, 0);
+            return 1;
+        }
+        const int avail = totalLen - StartFrom;
+        if (toRead > avail) toRead = avail;
+    }
+
+    std::vector<int> buf(static_cast<size_t>(toRead), 0);
+    int got = XPLMGetDatavi(ref, buf.data(), StartFrom, toRead);
+    if (got < 0) got = 0;
+    if (got > toRead) got = toRead;
+
+    lua_createtable(L, got, oneBased ? 0 : 1);
+    for (int i = 0; i < got; i++)
+    {
+        lua_pushnumber(L, oneBased ? (1 + i) : (StartFrom + i));
+        lua_pushnumber(L, buf[static_cast<size_t>(i)]);
+        lua_settable(L, -3);
+    }
+    return 1;
+}
+
+static int LuaXPLMGetDatab(lua_State* L)
+{
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMGetDatab");
+    if (!ref) return 0;
+
+    const int top = lua_gettop(L);
+    const bool hasDataType = ((XPLMGetDataRefTypes(ref) & xplmType_Data) != 0);
+
+    // 3/4-arg form with maxBytes == 0: query byte-array capacity
+    if (top >= 3 && lua_isnumber(L, 2) && lua_isnumber(L, 3) && lua_tointeger(L, 3) == 0)
+    {
+        if (!hasDataType)
+        {
+            lua_pushinteger(L, 0);
+            return 1;
+        }
+        int totalLen = XPLMGetDatab(ref, nullptr, 0, 0);
+        lua_pushinteger(L, totalLen > 0 ? totalLen : 0);
+        return 1;
+    }
+
+    int  offset   = 0;
+    int  maxBytes = -1; // -1 = full buffer
+    bool rawBytes = false;
+
+    if (top == 2)
+    {
+        if (lua_isboolean(L, 2))
+        {
+            rawBytes = (lua_toboolean(L, 2) != 0);
+        } else
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMGetDatab.");
+            LuaIsRunning = false;
+            return 0;
+        }
+    } else if (top >= 3)
+    {
+        if (!(lua_isnumber(L, 2) && lua_isnumber(L, 3)))
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMGetDatab.");
+            LuaIsRunning = false;
+            return 0;
+        }
+        offset   = static_cast<int>(lua_tointeger(L, 2));
+        maxBytes = static_cast<int>(lua_tointeger(L, 3));
+        if (top >= 4 && !lua_isnil(L, 4))
+        {
+            rawBytes = (lua_toboolean(L, 4) != 0);
+        }
+        if (offset < 0 || maxBytes < 0 || maxBytes > kMaxXplmArraySlice)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: Invalid offset or maxBytes in function XPLMGetDatab.");
+            LuaIsRunning = false;
+            return 0;
+        }
+    }
+
+    if (!hasDataType)
+    {
+        lua_pushlstring(L, "", 0);
+        lua_pushinteger(L, 0);
+        return 2;
+    }
+
+    const int totalLen = XPLMGetDatab(ref, nullptr, 0, 0);
+    if (totalLen <= 0 || offset >= totalLen)
+    {
+        lua_pushlstring(L, "", 0);
+        lua_pushinteger(L, 0);
+        return 2;
+    }
+
+    int toRead = totalLen - offset;
+    if (maxBytes > 0 && toRead > maxBytes) toRead = maxBytes;
+    if (toRead > kMaxXplmArraySlice) toRead = kMaxXplmArraySlice;
+
+    std::vector<char> buf(static_cast<size_t>(toRead), '\0');
+    int got = XPLMGetDatab(ref, buf.data(), offset, toRead);
+    if (got < 0) got = 0;
+    if (got > toRead) got = toRead;
+
+    size_t outLen = static_cast<size_t>(got);
+    if (!rawBytes && outLen > 0)
+    {
+        outLen = strnlen(buf.data(), outLen);
+    }
+    lua_pushlstring(L, buf.data(), outLen);
+    lua_pushinteger(L, got);
+    return 2;
 }
 
 static int LuaXPLMSetDatai(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1) && lua_isnumber(L, 2))
-    {
-        XPLMSetDatai(lua_touserdata(L, 1), static_cast<int>(lua_tointeger(L, 2)));
-        update_Lua_dataref_variables(lua_touserdata(L, 1), 0, static_cast<float>(lua_tonumber(L, 2)));
-    } else
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMSetDatai");
+    if (!ref) return 0;
+    if (!lua_isnumber(L, 2))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMSetDatai.");
         LuaIsRunning = false;
+        return 0;
+    }
+    if (XPLMCanWriteDataRef(ref) && (XPLMGetDataRefTypes(ref) & xplmType_Int) != 0)
+    {
+        XPLMSetDatai(ref, static_cast<int>(lua_tointeger(L, 2)));
+        update_Lua_dataref_variables(ref, 0, static_cast<float>(lua_tonumber(L, 2)));
     }
     return 0;
 }
 
 static int LuaXPLMSetDataf(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1) && lua_isnumber(L, 2))
-    {
-        XPLMSetDataf(lua_touserdata(L, 1), static_cast<float>(lua_tonumber(L, 2)));
-        update_Lua_dataref_variables(lua_touserdata(L, 1), 0, static_cast<float>(lua_tonumber(L, 2)));
-    } else
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMSetDataf");
+    if (!ref) return 0;
+    if (!lua_isnumber(L, 2))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMSetDataf.");
         LuaIsRunning = false;
+        return 0;
+    }
+    if (XPLMCanWriteDataRef(ref) && (XPLMGetDataRefTypes(ref) & xplmType_Float) != 0)
+    {
+        const float val = static_cast<float>(lua_tonumber(L, 2));
+        XPLMSetDataf(ref, val);
+        update_Lua_dataref_variables(ref, 0, val);
     }
     return 0;
 }
 
 static int LuaXPLMSetDatad(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1) && lua_isnumber(L, 2))
-    {
-        XPLMSetDatad(lua_touserdata(L, 1), lua_tonumber(L, 2));
-        update_Lua_dataref_variables(lua_touserdata(L, 1), 0, static_cast<float>(lua_tonumber(L, 2)));
-    } else
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMSetDatad");
+    if (!ref) return 0;
+    if (!lua_isnumber(L, 2))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMSetDatad.");
         LuaIsRunning = false;
+        return 0;
+    }
+    if (XPLMCanWriteDataRef(ref) && (XPLMGetDataRefTypes(ref) & xplmType_Double) != 0)
+    {
+        const double val = lua_tonumber(L, 2);
+        XPLMSetDatad(ref, val);
+        update_Lua_dataref_variables(ref, 0, static_cast<float>(val));
     }
     return 0;
 }
 
 static int LuaXPLMSetDatavi(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1) && lua_istable(L, 2) && lua_isnumber(L, 3) && lua_isnumber(L, 4))
-    {
-        int         SpaceForValues[100] = {0};
-        auto inMax                      = static_cast<int>(lua_tointeger(L, 4));
-        auto StartFrom                  = static_cast<int>(lua_tointeger(L, 3));
-        XPLMDataRef DataRefWanted       = lua_touserdata(L, 1);
-        if (inMax > 100)
-        {
-            logMsg(logToDevCon, "FlyWithLua Error: Can't handle more than 100 values in function XPLMSetDatavi.");
-            LuaIsRunning = false;
-            return 0;
-        }
-        lua_pushvalue(L, 2);
-        for (int i = 0; i < inMax; i++)
-        {
-            lua_pushnumber(L, StartFrom + i);
-            lua_gettable(L, -2);
-            SpaceForValues[i] = static_cast<int>(lua_tonumber(L, -1));
-            lua_pop(L, 1);
-            update_Lua_dataref_variables(DataRefWanted, StartFrom + i, (float) SpaceForValues[i]);
-        }
-        XPLMSetDatavi(DataRefWanted, SpaceForValues, StartFrom, inMax);
-        return 0;
-    } else
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMSetDatavi");
+    if (!ref) return 0;
+    if (!(lua_istable(L, 2) && lua_isnumber(L, 3) && lua_isnumber(L, 4)))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMSetDatavi.");
         LuaIsRunning = false;
         return 0;
     }
+
+    const int StartFrom = static_cast<int>(lua_tointeger(L, 3));
+    const int inMax     = static_cast<int>(lua_tointeger(L, 4));
+    const bool oneBased = (lua_gettop(L) >= 5 && !lua_isnil(L, 5) && lua_toboolean(L, 5) != 0);
+    if (StartFrom < 0 || inMax < 0 || inMax > kMaxXplmArraySlice)
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Invalid offset or count in function XPLMSetDatavi.");
+        LuaIsRunning = false;
+        return 0;
+    }
+    if (inMax == 0 || !XPLMCanWriteDataRef(ref) || (XPLMGetDataRefTypes(ref) & xplmType_IntArray) == 0)
+    {
+        return 0;
+    }
+
+    const int totalLen = XPLMGetDatavi(ref, nullptr, 0, 0);
+    int toWrite = inMax;
+    if (totalLen > 0)
+    {
+        if (StartFrom >= totalLen) return 0;
+        const int avail = totalLen - StartFrom;
+        if (toWrite > avail) toWrite = avail;
+    }
+
+    std::vector<int> buf(static_cast<size_t>(toWrite), 0);
+    lua_pushvalue(L, 2);
+    for (int i = 0; i < toWrite; i++)
+    {
+        lua_pushnumber(L, oneBased ? (1 + i) : (StartFrom + i));
+        lua_gettable(L, -2);
+        buf[static_cast<size_t>(i)] = static_cast<int>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+        update_Lua_dataref_variables(ref, StartFrom + i, static_cast<float>(buf[static_cast<size_t>(i)]));
+    }
+    lua_pop(L, 1);
+    XPLMSetDatavi(ref, buf.data(), StartFrom, toWrite);
+    return 0;
 }
 
 static int LuaXPLMSetDatavf(lua_State* L)
 {
-    if (lua_islightuserdata(L, 1) && lua_istable(L, 2) && lua_isnumber(L, 3) && lua_isnumber(L, 4))
-    {
-        float       SpaceForValues[100] = {0};
-        auto inMax                      = static_cast<int>(lua_tointeger(L, 4));
-        auto StartFrom                  = static_cast<int>(lua_tointeger(L, 3));
-        XPLMDataRef DataRefWanted       = lua_touserdata(L, 1);
-        if (inMax > 100)
-        {
-            logMsg(logToDevCon, "FlyWithLua Error: Can't handle more than 100 values in function XPLMSetDatavf.");
-            LuaIsRunning = false;
-            return 0;
-        }
-        lua_pushvalue(L, 2);
-        for (int i = 0; i < inMax; i++)
-        {
-            lua_pushnumber(L, StartFrom + i);
-            lua_gettable(L, -2);
-            SpaceForValues[i] = static_cast<float>(lua_tonumber(L, -1));
-            lua_pop(L, 1);
-            update_Lua_dataref_variables(DataRefWanted, StartFrom + i, SpaceForValues[i]);
-        }
-        XPLMSetDatavf(DataRefWanted, SpaceForValues, StartFrom, inMax);
-        return 0;
-    } else
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMSetDatavf");
+    if (!ref) return 0;
+    if (!(lua_istable(L, 2) && lua_isnumber(L, 3) && lua_isnumber(L, 4)))
     {
         logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMSetDatavf.");
         LuaIsRunning = false;
         return 0;
     }
+
+    const int StartFrom = static_cast<int>(lua_tointeger(L, 3));
+    const int inMax     = static_cast<int>(lua_tointeger(L, 4));
+    const bool oneBased = (lua_gettop(L) >= 5 && !lua_isnil(L, 5) && lua_toboolean(L, 5) != 0);
+    if (StartFrom < 0 || inMax < 0 || inMax > kMaxXplmArraySlice)
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Invalid offset or count in function XPLMSetDatavf.");
+        LuaIsRunning = false;
+        return 0;
+    }
+    if (inMax == 0 || !XPLMCanWriteDataRef(ref) || (XPLMGetDataRefTypes(ref) & xplmType_FloatArray) == 0)
+    {
+        return 0;
+    }
+
+    const int totalLen = XPLMGetDatavf(ref, nullptr, 0, 0);
+    int toWrite = inMax;
+    if (totalLen > 0)
+    {
+        if (StartFrom >= totalLen) return 0;
+        const int avail = totalLen - StartFrom;
+        if (toWrite > avail) toWrite = avail;
+    }
+
+    std::vector<float> buf(static_cast<size_t>(toWrite), 0.0f);
+    lua_pushvalue(L, 2);
+    for (int i = 0; i < toWrite; i++)
+    {
+        lua_pushnumber(L, oneBased ? (1 + i) : (StartFrom + i));
+        lua_gettable(L, -2);
+        buf[static_cast<size_t>(i)] = static_cast<float>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+        update_Lua_dataref_variables(ref, StartFrom + i, buf[static_cast<size_t>(i)]);
+    }
+    lua_pop(L, 1);
+    XPLMSetDatavf(ref, buf.data(), StartFrom, toWrite);
+    return 0;
+}
+
+static int LuaXPLMSetDatab(lua_State* L)
+{
+    XPLMDataRef ref = ExtractLuaDataRef(L, 1, "XPLMSetDatab");
+    if (!ref) return 0;
+    if (!lua_isstring(L, 2))
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Wrong arguments to function XPLMSetDatab.");
+        LuaIsRunning = false;
+        return 0;
+    }
+
+    size_t strLen = 0;
+    const char* src = lua_tolstring(L, 2, &strLen);
+    const int top = lua_gettop(L);
+    const int offset = (top >= 3 && lua_isnumber(L, 3)) ? static_cast<int>(lua_tointeger(L, 3)) : 0;
+    const bool hasExplicitCount = (top >= 4 && lua_isnumber(L, 4));
+    int count = hasExplicitCount ? static_cast<int>(lua_tointeger(L, 4)) : static_cast<int>(strLen);
+
+    if (offset < 0 || count < 0 || count > kMaxXplmArraySlice)
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Invalid offset or count in function XPLMSetDatab.");
+        LuaIsRunning = false;
+        return 0;
+    }
+    if (!XPLMCanWriteDataRef(ref) || (XPLMGetDataRefTypes(ref) & xplmType_Data) == 0)
+    {
+        return 0;
+    }
+
+    const int totalLen = XPLMGetDatab(ref, nullptr, 0, 0);
+    if (totalLen > 0 && offset >= totalLen) return 0;
+
+    // For simple string writes at offset 0 without an explicit byte count, include a trailing NUL
+    // so replacing a longer string with a shorter one cleanly terminates the C-string dataref.
+    if (offset == 0 && !hasExplicitCount && (totalLen <= 0 || count < totalLen))
+    {
+        count += 1;
+    }
+    if (totalLen > 0 && count > (totalLen - offset))
+    {
+        count = totalLen - offset;
+    }
+    if (count <= 0) return 0;
+
+    std::vector<char> buf(static_cast<size_t>(count) + 1u, '\0');
+    const size_t copyLen = std::min(strLen, static_cast<size_t>(count));
+    if (copyLen > 0 && src != nullptr)
+    {
+        std::memcpy(buf.data(), src, copyLen);
+    }
+    XPLMSetDatab(ref, buf.data(), offset, count);
+    if (offset == 0)
+    {
+        update_Lua_dataref_strings(ref, 0, buf.data());
+    }
+    return 0;
 }
 
 static int LuaXPLMGetDataRefTypes(lua_State* L)
 {
-    int ReferenceType = xplmType_Unknown;
-
-    if (lua_islightuserdata(L, 1))
-    {
-        ReferenceType = XPLMGetDataRefTypes(lua_touserdata(L, 1));
-        lua_pushnumber(L, ReferenceType);
-        return 1;
-    } else
+    if (!lua_islightuserdata(L, 1))
     {
         logMsg(logToDevCon,
                "FlyWithLua Error: Wrong argument to function XPLMGetDataRefTypes, expecting a single userdata as a reference.");
         LuaIsRunning = false;
         return 0;
     }
+    XPLMDataRef ref = lua_touserdata(L, 1);
+    const int ReferenceType = (ref != nullptr) ? XPLMGetDataRefTypes(ref) : xplmType_Unknown;
+    lua_pushnumber(L, ReferenceType);
+    return 1;
+}
+
+// Stateless XPLMPlugin read-only queries (XPLM 2.00 -- safe across XP11 & XP12)
+static int LuaXPLMCountPlugins(lua_State* L)
+{
+    lua_pushinteger(L, XPLMCountPlugins());
+    return 1;
+}
+
+static int LuaXPLMGetNthPlugin(lua_State* L)
+{
+    if (!lua_isnumber(L, 1))
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Wrong argument to function XPLMGetNthPlugin.");
+        LuaIsRunning = false;
+        return 0;
+    }
+    const int idx   = static_cast<int>(lua_tointeger(L, 1));
+    const int count = XPLMCountPlugins();
+    if (idx < 0 || idx >= count)
+    {
+        lua_pushinteger(L, XPLM_NO_PLUGIN_ID);
+        return 1;
+    }
+    lua_pushinteger(L, XPLMGetNthPlugin(idx));
+    return 1;
+}
+
+static int LuaXPLMFindPluginBySignature(lua_State* L)
+{
+    const char* sig = luaL_checkstring(L, 1);
+    lua_pushinteger(L, XPLMFindPluginBySignature(sig));
+    return 1;
+}
+
+static int LuaXPLMIsPluginEnabled(lua_State* L)
+{
+    if (!lua_isnumber(L, 1))
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Wrong argument to function XPLMIsPluginEnabled.");
+        LuaIsRunning = false;
+        return 0;
+    }
+    const XPLMPluginID id = static_cast<XPLMPluginID>(lua_tointeger(L, 1));
+    lua_pushboolean(L, (id >= 0 && XPLMIsPluginEnabled(id) != 0) ? 1 : 0);
+    return 1;
+}
+
+static int LuaXPLMGetPluginInfo(lua_State* L)
+{
+    if (!lua_isnumber(L, 1))
+    {
+        logMsg(logToDevCon, "FlyWithLua Error: Wrong argument to function XPLMGetPluginInfo.");
+        LuaIsRunning = false;
+        return 0;
+    }
+    const XPLMPluginID id = static_cast<XPLMPluginID>(lua_tointeger(L, 1));
+    if (id < 0)
+    {
+        lua_pushnil(L);
+        return 1;
+    }
+    char outName[256] = {};
+    char outFilePath[512] = {};
+    char outSignature[256] = {};
+    char outDescription[256] = {};
+    XPLMGetPluginInfo(id, outName, outFilePath, outSignature, outDescription);
+    outName[sizeof(outName) - 1]               = '\0';
+    outFilePath[sizeof(outFilePath) - 1]       = '\0';
+    outSignature[sizeof(outSignature) - 1]     = '\0';
+    outDescription[sizeof(outDescription) - 1] = '\0';
+    lua_pushstring(L, outName);
+    lua_pushstring(L, outFilePath);
+    lua_pushstring(L, outSignature);
+    lua_pushstring(L, outDescription);
+    return 4;
 }
 
 static int LuaXPLMGetMouseLocationGlobal(lua_State *L)
@@ -6593,28 +6976,49 @@ static int LuaCreateCommand(lua_State* L)
         LuaIsRunning = false;
         return 0;
     }
-    if (++CommandTableLastElement >= MAXCOMMANDS)
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: Too much functions create_command().");
-        LuaIsRunning = false;
-        return 0;
-    }
-    if (strncmp(lua_tostring(L, 1), "sim/", 4) == 0)
+    const char* cmdName = lua_tostring(L, 1);
+    if (strncmp(cmdName, "sim/", 4) == 0)
     {
         logMsg(logToDevCon, "FlyWithLua Error: Custom commands are prohibited to start with \"sim/\".");
         LuaIsRunning = false;
         return 0;
     }
-    CommandTable[CommandTableLastElement].Name            = lua_tostring(L, 1);
-    CommandTable[CommandTableLastElement].Description     = lua_tostring(L, 2);
-    CommandTable[CommandTableLastElement].BeginCommand    = lua_tostring(L, 3);
-    CommandTable[CommandTableLastElement].ContinueCommand = lua_tostring(L, 4);
-    CommandTable[CommandTableLastElement].EndCommand      = lua_tostring(L, 5);
-    CommandTable[CommandTableLastElement].Reference       = XPLMCreateCommand(
-            CommandTable[CommandTableLastElement].Name.c_str(),
-            CommandTable[CommandTableLastElement].Description.c_str());
-    XPLMRegisterCommandHandler(CommandTable[CommandTableLastElement].Reference, FWLCommandCallback, 1,
-                               (void*) "FlyWithLuaCommand");
+
+    int slot = -1;
+    for (int i = 0; i <= CommandTableLastElement; ++i)
+    {
+        if (CommandTable[i].Name == cmdName)
+        {
+            slot = i;
+            break;
+        }
+    }
+    const bool isNew = (slot < 0);
+    if (isNew)
+    {
+        if (++CommandTableLastElement >= MAXCOMMANDS)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: Too much functions create_command().");
+            CommandTableLastElement--;
+            LuaIsRunning = false;
+            return 0;
+        }
+        slot = CommandTableLastElement;
+    }
+
+    CommandTable[slot].Name            = cmdName;
+    CommandTable[slot].Description     = lua_tostring(L, 2);
+    CommandTable[slot].BeginCommand    = lua_tostring(L, 3);
+    CommandTable[slot].ContinueCommand = lua_tostring(L, 4);
+    CommandTable[slot].EndCommand      = lua_tostring(L, 5);
+    if (isNew)
+    {
+        CommandTable[slot].Reference = XPLMCreateCommand(
+                CommandTable[slot].Name.c_str(),
+                CommandTable[slot].Description.c_str());
+        XPLMRegisterCommandHandler(CommandTable[slot].Reference, FWLCommandCallback, 1,
+                                   (void*) "FlyWithLuaCommand");
+    }
 
     // If any previously registered 2-arg macro in MacroTable matches this command (e.g. script called
     // add_macro before create_command), upgrade that macro menu item to XPLMAppendMenuItemWithCommand:
@@ -7275,6 +7679,426 @@ static int LuaDevConLegacyEnterCodeNotice(lua_State* /*L*/)
     return 0;
 }
 
+static int LuaOpenConsoleWindow(lua_State* /*L*/)
+{
+    devcon::OpenWindow();
+    return 0;
+}
+
+static int LuaCloseConsoleWindow(lua_State* /*L*/)
+{
+    devcon::CloseWindow();
+    return 0;
+}
+
+static int LuaIsConsoleWindowOpen(lua_State* L)
+{
+    lua_pushboolean(L, devcon::IsWindowOpen() ? 1 : 0);
+    return 1;
+}
+
+static bool IsConsolePrintOptionsTable(lua_State* L, int idx)
+{
+    if (!lua_istable(L, idx))
+    {
+        return false;
+    }
+    if (idx < 0)
+    {
+        idx = lua_gettop(L) + 1 + idx;
+    }
+    bool hasAny = false;
+    lua_pushnil(L);
+    while (lua_next(L, idx) != 0)
+    {
+        if (lua_type(L, -2) != LUA_TSTRING)
+        {
+            lua_pop(L, 2);
+            return false;
+        }
+        const char* k = lua_tostring(L, -2);
+        if (k == nullptr ||
+            (std::strcmp(k, "log") != 0 &&
+             std::strcmp(k, "log_to_file") != 0 &&
+             std::strcmp(k, "open") != 0 &&
+             std::strcmp(k, "auto_open") != 0 &&
+             std::strcmp(k, "auto_open_console") != 0 &&
+             std::strcmp(k, "level") != 0 &&
+             std::strcmp(k, "severity") != 0 &&
+             std::strcmp(k, "styled") != 0 &&
+             std::strcmp(k, "rich") != 0))
+        {
+            lua_pop(L, 2);
+            return false;
+        }
+        hasAny = true;
+        lua_pop(L, 1);
+    }
+    return hasAny;
+}
+
+static int LuaConsolePrint(lua_State* L)
+{
+    int argc = lua_gettop(L);
+    bool alsoLog = false;
+    bool autoOpen = false;
+    bool styled = false;
+    devcon::ConsolePrintLevel level = devcon::ConsolePrintLevel::ConsoleIO;
+
+    if (argc >= 2 && IsConsolePrintOptionsTable(L, argc))
+    {
+        auto readOptBool = [&](const char* k1, const char* k2, const char* k3 = nullptr) -> bool {
+            const char* keys[3] = {k1, k2, k3};
+            for (const char* key : keys)
+            {
+                if (key == nullptr) continue;
+                lua_getfield(L, argc, key);
+                if (!lua_isnil(L, -1))
+                {
+                    bool v = (lua_toboolean(L, -1) != 0);
+                    lua_pop(L, 1);
+                    return v;
+                }
+                lua_pop(L, 1);
+            }
+            return false;
+        };
+        alsoLog = readOptBool("log", "log_to_file");
+        autoOpen = readOptBool("open", "auto_open", "auto_open_console");
+        styled = readOptBool("styled", "rich");
+
+        auto readOptStr = [&](const char* k1, const char* k2) -> std::string {
+            const char* keys[2] = {k1, k2};
+            for (const char* key : keys)
+            {
+                lua_getfield(L, argc, key);
+                if (lua_type(L, -1) == LUA_TSTRING)
+                {
+                    std::string v = lua_tostring(L, -1);
+                    lua_pop(L, 1);
+                    return v;
+                }
+                lua_pop(L, 1);
+            }
+            return {};
+        };
+        std::string lvlStr = readOptStr("level", "severity");
+        std::transform(lvlStr.begin(), lvlStr.end(), lvlStr.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (lvlStr == "info")
+        {
+            level = devcon::ConsolePrintLevel::Info;
+        }
+        else if (lvlStr == "warning" || lvlStr == "warn")
+        {
+            level = devcon::ConsolePrintLevel::Warning;
+        }
+        else if (lvlStr == "error" || lvlStr == "err")
+        {
+            level = devcon::ConsolePrintLevel::Error;
+        }
+        --argc;
+    }
+
+    std::string out;
+    lua_getglobal(L, "tostring");
+    const bool hasToString = lua_isfunction(L, -1);
+    for (int i = 1; i <= argc; ++i)
+    {
+        if (i > 1)
+        {
+            out.push_back('\t');
+        }
+        if (hasToString)
+        {
+            lua_pushvalue(L, -1);
+            lua_pushvalue(L, i);
+            if (lua_pcall(L, 1, 1, 0) == 0)
+            {
+                size_t len = 0;
+                const char* s = lua_tolstring(L, -1, &len);
+                if (s != nullptr)
+                {
+                    out.append(s, len);
+                }
+            }
+            lua_pop(L, 1);
+        }
+        else if (const char* s = lua_tostring(L, i))
+        {
+            out.append(s);
+        }
+    }
+    lua_pop(L, 1); // pop tostring
+
+    devcon::AppendConsoleMessage(out, level, styled);
+    if (alsoLog)
+    {
+        const std::string plainOut = styled ? devcon::StripStyledTags(out) : out;
+        std::string dbg = "FlyWithLua Console: " + plainOut + "\n";
+        XPLMDebugString(dbg.c_str());
+    }
+    if (autoOpen)
+    {
+        devcon::OpenWindow();
+    }
+    return 0;
+}
+
+static std::string FormatLoadedScriptRegistrationHint(const LoadedScriptRecord& rec)
+{
+    std::string out;
+    if (!rec.macros.empty())
+    {
+        out += (rec.macros.size() == 1 ? "macro <color=#fbbf24>\"" : "macros ");
+        for (size_t i = 0; i < rec.macros.size(); ++i)
+        {
+            if (i > 0) out += ", ";
+            if (rec.macros.size() > 1) out += "<color=#fbbf24>\"";
+            out += EscapeStyledConsoleText(rec.macros[i]);
+            out += "\"</color>";
+        }
+        out += " (open via <badge color=#2563eb>Macros</badge> above)";
+    }
+    if (!rec.commands.empty())
+    {
+        if (!out.empty()) out += " and ";
+        out += (rec.commands.size() == 1 ? "command " : "commands ");
+        const size_t showCount = std::min<size_t>(rec.commands.size(), 3);
+        for (size_t i = 0; i < showCount; ++i)
+        {
+            if (i > 0) out += ", ";
+            out += "<color=#38bdf8>" + EscapeStyledConsoleText(rec.commands[i]) + "</color>";
+        }
+        if (rec.commands.size() > showCount)
+        {
+            out += " (+" + std::to_string(rec.commands.size() - showCount) + " more)";
+        }
+    }
+    return out;
+}
+
+static bool RunScriptFileOnce(const std::string& resolvedPath,
+                              bool isSubfolder,
+                              bool force,
+                              bool reportToConsole,
+                              bool quiet,
+                              bool logToFile,
+                              std::string* outReason = nullptr,
+                              bool* outAlreadyLoaded = nullptr)
+{
+    if (outAlreadyLoaded) *outAlreadyLoaded = false;
+
+    const std::string canonKey = NormalizeLoadedScriptKey(resolvedPath);
+    const std::string shortName = std::filesystem::path(resolvedPath).filename().string();
+
+    auto existingIt = s_LoadedScripts.find(canonKey);
+    if (!force && existingIt != s_LoadedScripts.end())
+    {
+        if (outAlreadyLoaded) *outAlreadyLoaded = true;
+        if (outReason) *outReason = "already loaded";
+        if (logToFile)
+        {
+            logMsg(logToDevCon, "FlyWithLua Info: run_script() skipped already-loaded script: " + resolvedPath);
+        }
+        if (!quiet)
+        {
+            const std::string hint = reportToConsole ? FormatLoadedScriptRegistrationHint(existingIt->second) : std::string();
+            std::string msg = "<badge=warning>SKIPPED</badge> <color=#38bdf8>" + EscapeStyledConsoleText(shortName) + "</color> is already loaded in this session";
+            if (!hint.empty())
+            {
+                msg += " -- registered " + hint;
+            }
+            msg += ". (Pass <color=#fbbf24>true</color> as 2nd arg or click <badge color=#475569>Reload Scripts</badge> to force a re-run.)";
+            devcon::AppendConsoleMessage(msg, devcon::ConsolePrintLevel::Warning, /*styled=*/true);
+        }
+        return false;
+    }
+
+    if (logToFile)
+    {
+        logMsg(logToDevCon, "FlyWithLua Info: run_script() loading script file " + resolvedPath);
+    }
+
+    const int macroBefore = MacroTableLastElement;
+    const int cmdBefore   = CommandTableLastElement;
+    const int savedTop    = (FWLLua != nullptr) ? lua_gettop(FWLLua) : 0;
+
+    const bool ok = ReadScriptFile(resolvedPath.c_str(), isSubfolder);
+
+    std::string errText;
+    if (!ok && FWLLua != nullptr && lua_gettop(FWLLua) > savedTop && lua_isstring(FWLLua, -1))
+    {
+        const char* s = lua_tostring(FWLLua, -1);
+        if (s != nullptr) errText = s;
+    }
+    if (FWLLua != nullptr)
+    {
+        lua_settop(FWLLua, savedTop);
+    }
+
+    if (!ok || !LuaIsRunning)
+    {
+        if (outReason) *outReason = errText.empty() ? "script execution failed" : errText;
+        return false;
+    }
+
+    LoadedScriptRecord& rec = s_LoadedScripts[canonKey];
+    rec.displayName = shortName;
+    for (int i = macroBefore + 1; i <= MacroTableLastElement; ++i)
+    {
+        const std::string& m = MacroTable[i].MacroName;
+        if (!m.empty() && std::find(rec.macros.begin(), rec.macros.end(), m) == rec.macros.end())
+        {
+            rec.macros.push_back(m);
+        }
+    }
+    for (int i = cmdBefore + 1; i <= CommandTableLastElement; ++i)
+    {
+        const std::string& c = CommandTable[i].Name;
+        if (!c.empty() && std::find(rec.commands.begin(), rec.commands.end(), c) == rec.commands.end())
+        {
+            rec.commands.push_back(c);
+        }
+    }
+
+    if (logToFile)
+    {
+        logMsg(logToDevCon, "FlyWithLua Info: run_script() finished loading script file " + resolvedPath);
+    }
+    if (!quiet)
+    {
+        const std::string hint = reportToConsole ? FormatLoadedScriptRegistrationHint(rec) : std::string();
+        std::string msg = "Loaded <color=#38bdf8>" + EscapeStyledConsoleText(shortName) + "</color>";
+        if (!hint.empty())
+        {
+            msg += " -- registered " + hint + ".";
+        }
+        else
+        {
+            msg += ".";
+        }
+        devcon::AppendConsoleMessage(msg, devcon::ConsolePrintLevel::ConsoleIO, /*styled=*/true);
+    }
+    return true;
+}
+
+static int LuaRunScript(lua_State* L)
+{
+    if (!lua_isstring(L, 1))
+    {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "run_script(path [, force_or_opts]): expected string path as 1st argument");
+        return 2;
+    }
+    const char* rawCStr = lua_tostring(L, 1);
+    std::string rawPath(rawCStr ? rawCStr : "");
+    if (rawPath.empty())
+    {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "run_script(): empty path");
+        return 2;
+    }
+
+    bool force  = false;
+    bool report = true;
+    bool quiet  = false;
+    bool logIt  = true;
+    if (lua_gettop(L) >= 2)
+    {
+        if (lua_isboolean(L, 2))
+        {
+            force = (lua_toboolean(L, 2) != 0);
+        }
+        else if (lua_istable(L, 2))
+        {
+            auto readOptBool = [&](const char* key, bool defVal) -> bool {
+                lua_getfield(L, 2, key);
+                bool out = defVal;
+                if (!lua_isnil(L, -1))
+                {
+                    out = (lua_toboolean(L, -1) != 0);
+                }
+                lua_pop(L, 1);
+                return out;
+            };
+            force  = readOptBool("force", false);
+            report = readOptBool("report", true);
+            quiet  = readOptBool("quiet", false);
+            logIt  = readOptBool("log", true);
+        }
+    }
+
+    // Resolve path: accept absolute paths, paths relative to PLUGIN_MAIN_DIRECTORY (FlyWithLua/),
+    // or paths relative to SCRIPT_DIRECTORY (Scripts/).
+    std::error_code ec;
+    std::filesystem::path resolved;
+    std::filesystem::path pRaw(rawPath);
+    if (std::filesystem::exists(pRaw, ec) && std::filesystem::is_regular_file(pRaw, ec))
+    {
+        resolved = pRaw;
+    }
+    else if (!pRaw.is_absolute())
+    {
+        std::filesystem::path pMain = std::filesystem::path(pluginMainDir) / pRaw;
+        if (std::filesystem::exists(pMain, ec) && std::filesystem::is_regular_file(pMain, ec))
+        {
+            resolved = pMain;
+        }
+        else
+        {
+            std::filesystem::path pScr = std::filesystem::path(scriptDir) / pRaw;
+            if (std::filesystem::exists(pScr, ec) && std::filesystem::is_regular_file(pScr, ec))
+            {
+                resolved = pScr;
+            }
+        }
+    }
+
+    if (resolved.empty())
+    {
+        const std::string err = "run_script(): file not found: " + rawPath;
+        if (logIt)
+        {
+            logMsg(logToDevCon, "FlyWithLua Error: " + err);
+        }
+        else if (!quiet)
+        {
+            devcon::AppendConsoleMessage(err, devcon::ConsolePrintLevel::Error, false);
+        }
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, err.c_str());
+        return 2;
+    }
+
+    // Detect whether this file is a 1-level addon script inside Scripts/<Subfolder>/
+    bool isSubfolder = false;
+    {
+        std::error_code ecSub;
+        std::filesystem::path canonFile = std::filesystem::weakly_canonical(resolved, ecSub);
+        std::filesystem::path canonScripts = std::filesystem::weakly_canonical(std::filesystem::path(scriptDir), ecSub);
+        if (!ecSub && !canonFile.empty() && !canonScripts.empty())
+        {
+            if (canonFile.parent_path().parent_path() == canonScripts)
+            {
+                isSubfolder = true;
+            }
+        }
+    }
+
+    std::string reason;
+    bool alreadyLoaded = false;
+    const bool ok = RunScriptFileOnce(resolved.generic_string(), isSubfolder, force, report, quiet, logIt, &reason, &alreadyLoaded);
+    lua_pushboolean(L, ok ? 1 : 0);
+    if (!ok && !reason.empty())
+    {
+        lua_pushstring(L, reason.c_str());
+        return 2;
+    }
+    return 1;
+}
+
 void RegisterCoreCFunctionsToLua(lua_State* L)
 {
     // Wrap Lua's built-in dofile() so sub-scripts loaded from Scripts/<Subfolder>/...
@@ -7291,13 +8115,11 @@ void RegisterCoreCFunctionsToLua(lua_State* L)
     }
 
     lua_register(L, "_fwl_legacy_enter_code_notice", LuaDevConLegacyEnterCodeNotice);
-    lua_register(L, "XSBSpeakString", LuaXSBSpeakString);
-    lua_register(L, "XSBShowFlightplan", LuaXSBShowFlightplan);
-    lua_register(L, "XSBSendFlightplan", LuaXSBSendFlightplan);
-    lua_register(L, "XSBUserLogin", LuaXSBUserLogin);
-    lua_register(L, "XSBConnect", LuaXSBConnect);
-    lua_register(L, "XSBDisconnect", LuaXSBDisconnect);
-    lua_register(L, "XSBLookupATC", LuaXSBLookupATC);
+    lua_register(L, "open_console_window", LuaOpenConsoleWindow);
+    lua_register(L, "close_console_window", LuaCloseConsoleWindow);
+    lua_register(L, "is_console_window_open", LuaIsConsoleWindowOpen);
+    lua_register(L, "console_print", LuaConsolePrint);
+    lua_register(L, "run_script", LuaRunScript);
     lua_register(L, "logMsg", LualogMsg);
     lua_register(L, "XPLMSpeakString", LuaSpeakString);
     lua_register(L, "DataRef", LuaDataRef);
@@ -7316,8 +8138,6 @@ void RegisterCoreCFunctionsToLua(lua_State* L)
     lua_register(L, "create_negative_edge_decrement", LuaCreateNegativeEdgeDecrement);
     lua_register(L, "create_positive_edge_flip", LuaCreatePositiveEdgeFlip);
     lua_register(L, "create_negative_edge_flip", LuaCreateNegativeEdgeFlip);
-    lua_register(L, "do_on_new_metar", LuaDoEveryMETARCallback);
-    lua_register(L, "do_on_new_XSB_text", LuaDoOnNewXSBTextCallback);
     lua_register(L, "do_on_keystroke", LuaDoEveryKeystroke);
     lua_register(L, "do_on_mouse_click", LuaDoEveryMouseClick);
     lua_register(L, "do_on_mouse_wheel", LuaDoEveryMouseWheel);
@@ -7389,17 +8209,36 @@ void RegisterCoreCFunctionsToLua(lua_State* L)
     lua_register(L, "end_classic_mode", Luaend_classic_mode);
     lua_register(L, "XPLMFindDataRef", LuaXPLMFindDataRef);
     lua_register(L, "XPLMFindCommand", LuaXPLMFindCommand);
+    lua_register(L, "XPLMCanWriteDataRef", LuaXPLMCanWriteDataRef);
+    lua_register(L, "XPLMIsDataRefGood", LuaXPLMIsDataRefGood);
     lua_register(L, "XPLMGetDatai", LuaXPLMGetDatai);
     lua_register(L, "XPLMGetDataf", LuaXPLMGetDataf);
     lua_register(L, "XPLMGetDatad", LuaXPLMGetDatad);
     lua_register(L, "XPLMGetDatavi", LuaXPLMGetDatavi);
     lua_register(L, "XPLMGetDatavf", LuaXPLMGetDatavf);
+    lua_register(L, "XPLMGetDatab", LuaXPLMGetDatab);
     lua_register(L, "XPLMSetDatai", LuaXPLMSetDatai);
     lua_register(L, "XPLMSetDataf", LuaXPLMSetDataf);
     lua_register(L, "XPLMSetDatad", LuaXPLMSetDatad);
     lua_register(L, "XPLMSetDatavi", LuaXPLMSetDatavi);
     lua_register(L, "XPLMSetDatavf", LuaXPLMSetDatavf);
+    lua_register(L, "XPLMSetDatab", LuaXPLMSetDatab);
     lua_register(L, "XPLMGetDataRefTypes", LuaXPLMGetDataRefTypes);
+    lua_register(L, "XPLMCountPlugins", LuaXPLMCountPlugins);
+    lua_register(L, "XPLMGetNthPlugin", LuaXPLMGetNthPlugin);
+    lua_register(L, "XPLMFindPluginBySignature", LuaXPLMFindPluginBySignature);
+    lua_register(L, "XPLMIsPluginEnabled", LuaXPLMIsPluginEnabled);
+    lua_register(L, "XPLMGetPluginInfo", LuaXPLMGetPluginInfo);
+    lua_pushinteger(L, xplmType_Unknown);    lua_setglobal(L, "xplmType_Unknown");
+    lua_pushinteger(L, xplmType_Int);        lua_setglobal(L, "xplmType_Int");
+    lua_pushinteger(L, xplmType_Float);      lua_setglobal(L, "xplmType_Float");
+    lua_pushinteger(L, xplmType_Double);     lua_setglobal(L, "xplmType_Double");
+    lua_pushinteger(L, xplmType_FloatArray); lua_setglobal(L, "xplmType_FloatArray");
+    lua_pushinteger(L, xplmType_IntArray);   lua_setglobal(L, "xplmType_IntArray");
+    lua_pushinteger(L, xplmType_Data);       lua_setglobal(L, "xplmType_Data");
+    lua_pushinteger(L, XPLM_NO_PLUGIN_ID);   lua_setglobal(L, "XPLM_NO_PLUGIN_ID");
+    RegisterCustomMenuAPI(L, FlyWithLuaMenuItem);
+    RegisterModernXPLMAPI(L);
     lua_register(L, "create_command", LuaCreateCommand);
     lua_register(L, "directory_to_table", Luadirectory_to_table);
     lua_register(L, "peek", Luapeek);
@@ -7514,10 +8353,6 @@ void DebugLua()
     DebugFile << LuaMouseClickCommand;
     DebugFile << "\n\n*** Mouse wheel callback ***\n";
     DebugFile << LuaMouseWheelCommand;
-    DebugFile << "\n\n*** New METAR callback ***\n";
-    DebugFile << NewMetarCommand;
-    DebugFile << "\n\n*** New XSB Text callback ***\n";
-    DebugFile << NewXSBTextCommand;
     DebugFile << "\n\n*** command callbacks ***\n";
     if (CommandTableLastElement >= 0)
     {
@@ -7821,14 +8656,6 @@ void ResetLuaEngine()
         devcon::AppendReloadDivider(LuaResetCount + 1);
     }
 
-    // define some DataRefs
-    gXSBMetarStringXDataRef = XPLMFindDataRef(XSB_WEATHER_METAR);
-    gXSBTextMessageXDataRef = XPLMFindDataRef(XSB_TEXT_MESSAGE);
-    gXSBTextFromXDataRef    = XPLMFindDataRef(XSB_TEXT_FROM);
-    gXSBTextFreqsXDataRef   = XPLMFindDataRef(XSB_TEXT_FREQS);
-    gXSBTextUseXDataRef     = XPLMFindDataRef(XSB_TEXT_USE);
-
-
     // Run the exit script only when tearing down a previously initialized Lua state
     // (skip on cold start and right after XPluginDisable() -> XPluginEnable(), where
     // XPluginDisable() already ran FlyWithLua.exit and FWLLua is an empty state).
@@ -7872,9 +8699,17 @@ void ResetLuaEngine()
     // I think after this call fmod is not getting initalized.
     // fmodint::fmod_uninitialize();
 
-    // Destroy all Lua floating/LuiGee windows and flush their prefs BEFORE closing the old lua_State
-    // (prevents dangling sol2/LUA_REGISTRYINDEX refs from touching the next VM on Reload Scripts).
+    // Destroy all Lua floating/LuiGee windows and script-created XPLM menus BEFORE closing the old lua_State
+    // (prevents dangling sol2/LUA_REGISTRYINDEX refs or XPLMMenus callbacks from touching the next VM on Reload Scripts).
+    DeinitCustomMenus(FWLLua);
     flwnd::deinitFloatingWindowSupport();
+
+    // Release any AI/TCAS aircraft ownership (or pending XPLMAcquirePlanes waiter callback) acquired by
+    // Lua FFI scripts BEFORE closing the LuaJIT state, so X-Plane cannot later invoke a dead FFI trampoline.
+    if (hadInitializedLuaState)
+    {
+        XPLMReleasePlanes();
+    }
 
     // XPLMDataRef lua_alloc_ref = XPLMFindDataRef("sim/operation/prefs/misc/has_lua_alloc");
     lua_close(FWLLua);
@@ -7890,8 +8725,6 @@ void ResetLuaEngine()
 	do_every_frame_after_code.clear();	
     CallbackCommand.clear();
     LongTimeCallbackCommand.clear();
-    NewMetarCommand.clear();
-    NewXSBTextCommand.clear();
     KeyEventCommand.clear();
     LuaMouseClickCommand.clear();
     LuaMouseWheelCommand.clear();
@@ -7901,8 +8734,6 @@ void ResetLuaEngine()
     StoreLuaChunk(EveryFrameCallbackCommand, "DO_EVERY_FRAME_CHUNK");
     StoreLuaChunk(CallbackCommand, "DO_OFTEN_CHUNK");
     StoreLuaChunk(LongTimeCallbackCommand, "DO_SOMETIMES_CHUNK");
-    StoreLuaChunk(NewMetarCommand, "DO_ON_NEW_METAR_CHUNK");
-    StoreLuaChunk(NewXSBTextCommand, "DO_ON_NEW_XSB_TEXT_CHUNK");
     StoreLuaChunk(KeyEventCommand, "DO_ON_KEYSTROKE_CHUNK");
     StoreLuaChunk(LuaMouseClickCommand, "DO_ON_MOUSE_CLICK_CHUNK");
     StoreLuaChunk(LuaMouseWheelCommand, "DO_ON_MOUSE_WHEEL_CHUNK");
@@ -7910,27 +8741,6 @@ void ResetLuaEngine()
     // clean up HID connections
     CloseAllOpenHIDDevices();
     hid_exit();
-
-    // init the XSB connection
-    XSBPluginId             = XPLMFindPluginBySignature("vatsim.protodev.clients.xsquawkbox");
-    XSBInputUsrMsgXDataRef  = XPLMFindDataRef(XSB_INPUT_USER_MSG);
-    XSBInputStringXDataRef  = XPLMFindDataRef(XSB_INPUT_STRING);
-    XSBDestinationXDataRef  = XPLMFindDataRef(XSB_FP_ARRIVAL_AIRPORT);
-    XSBAlternativeXDataRef  = XPLMFindDataRef(XSB_FP_ALTERNATE_AIRPORT);
-    XSBStartAirportXDataRef = XPLMFindDataRef(XSB_FP_DEPARTURE_AIRPORT);
-    XSBATCFreqXDataRef      = XPLMFindDataRef(XSB_ATC_FREQ);
-    XSBATCCallsignXDataRef  = XPLMFindDataRef(XSB_ATC_CALLSIGN);
-    if (XSBPluginId != XPLM_NO_PLUGIN_ID)
-    {
-        WeHaveXSB = true;
-        XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_SUBSCRIBE, (void*) XSB_TEXT);
-        XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_SUBSCRIBE, (void*) XSB_WEATHER);
-        logMsg(logToAll, PLUGIN_NAME " V" PLUGIN_VERSION " successfully connected to XSquawkBox.");
-        logMsg(logToSqkBox, "Type in \">helpme\" to learn about using Lua code in XSB.");
-    } else
-    {
-        WeHaveXSB = false;
-    }
 
     UserWantsANewPlane         = false;
     UserWantsToLoadASituation  = false;
@@ -8432,13 +9242,6 @@ bool ReadAllScriptFiles()
     // reset DataRefTable (and MacroTable and SwitchTable)
     EraseDataRefTable();
 
-    // init the metar callback
-    if (luaL_dostring(FWLLua, "XSB_METAR = \"Sorry, no METAR\"\nfunction XSB_METAR_CALLBACK()\nreturn\nend\n"))
-    {
-        logMsg(logToDevCon, "FlyWithLua Error: Can't init the METAR callback.");
-        LuaIsRunning = false;
-    }
-
     // init some pre defined variables
     XPLMGetDatab(gPlaneICAO, PlaneICAO, 0, SHORTSRTING);
     lua_pushstring(FWLLua, PlaneICAO);
@@ -8460,7 +9263,7 @@ bool ReadAllScriptFiles()
 
     logMsg(logToDevCon, "FlyWithLua Info: FlyWithLua.ini full path ");
     logMsg(logToDevCon, IntPathAndName);
-    if (ReadScriptFile(IntPathAndName.c_str()))
+    if (RunScriptFileOnce(IntPathAndName, false, /*force=*/false, /*reportToConsole=*/false, /*quiet=*/true, /*logToFile=*/false))
     {
         logMsg(logToDevCon, "FlyWithLua Info: Load ini file.");
     } else
@@ -8552,7 +9355,7 @@ bool ReadAllScriptFiles()
 
         logMsg(logToDevCon, ("FlyWithLua Info: Start loading script file " + ScrPathAndName));
         // XPLMCheckMenuItemState(FlyWithLuaMenuId, DevModeCheckedPosition, &DevMode);
-        if (ReadScriptFile(ScrPathAndName.c_str(), isSubfolder))
+        if (RunScriptFileOnce(ScrPathAndName, isSubfolder, /*force=*/false, /*reportToConsole=*/false, /*quiet=*/true, /*logToFile=*/false))
         {
             logMsg(logToDevCon,
                    ("FlyWithLua Info: Finished loading script file " + ScrPathAndName));
@@ -8833,11 +9636,6 @@ PLUGIN_API int XPluginStart(
 //#endif
 
     // DataRefs we want to use
-    gXSBMetarStringXDataRef    = XPLMFindDataRef(XSB_WEATHER_METAR);
-    gXSBTextMessageXDataRef    = XPLMFindDataRef(XSB_TEXT_MESSAGE);
-    gXSBTextFromXDataRef       = XPLMFindDataRef(XSB_TEXT_FROM);
-    gXSBTextFreqsXDataRef      = XPLMFindDataRef(XSB_TEXT_FREQS);
-    gXSBTextUseXDataRef        = XPLMFindDataRef(XSB_TEXT_USE);
     gJoystickAxisAssignments   = XPLMFindDataRef("sim/joystick/joystick_axis_assignments");
     gJoystickButtonAssignments = XPLMFindDataRef("sim/joystick/joystick_button_assignments");
     gJoystickAxisReverse       = XPLMFindDataRef("sim/joystick/joystick_axis_reverse");
@@ -8890,6 +9688,7 @@ PLUGIN_API void XPluginStop(void)
 
 PLUGIN_API void XPluginDisable(void)
 {
+    DeinitCustomMenus(FWLLua);
     flwnd::deinitFloatingWindowSupport();
 
     // run through the exit script
@@ -8902,6 +9701,10 @@ PLUGIN_API void XPluginDisable(void)
     }
 
     // close Lua
+    if (gLuaStateInitialized)
+    {
+        XPLMReleasePlanes();
+    }
     LuaIsRunning = false;
     gLuaStateInitialized = false;
     gReloadNeedsNextFlightLoop = false;
@@ -8935,7 +9738,6 @@ PLUGIN_API void XPluginDisable(void)
     EveryFrameCallbackCommand.clear();
     CallbackCommand.clear();
     LongTimeCallbackCommand.clear();
-    NewMetarCommand.clear();
     KeyEventCommand.clear();
     LuaMouseClickCommand.clear();
     LuaMouseWheelCommand.clear();
@@ -8947,10 +9749,6 @@ PLUGIN_API void XPluginDisable(void)
     // release memory for Fmod buffers
     fmodint::deinitFmodSupport();
     fmodint::fmod_uninitialize();
-
-    // unsubscribe messages from/to XSquawkBox
-    XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_UNSUBSCRIBE, (void*) XSB_TEXT);
-    XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_UNSUBSCRIBE, (void*) XSB_WEATHER);
 
     // destroy the mouse event window
     XPLMDestroyWindow(FWLMouseEventWindowID);
@@ -8978,15 +9776,25 @@ PLUGIN_API void XPluginDisable(void)
     DevModeCheckedPosition     = -1;
     VerboseModeCheckedPosition = -1;
     DevConsoleCheckedPosition  = -1;
+    ReferenceManualCheckedPosition = -1;
     LuiGeeGuideCheckedPosition = -1;
+    ModernXplmGuideCheckedPosition = -1;
 
     // unregister callbacks
     XPLMUnregisterDrawCallback(FWLDrawWindowCallback, xplm_Phase_Window, 0, (void*) "FWLWindowDrawer");
     XPLMUnregisterKeySniffer(FWLKeySniffer, 0, (void*) "FWLKeySniffer");
     XPLMUnregisterCommandHandler(MyReloadScriptsCommand, MyReloadScriptsCommandHandler, 0, nullptr);
+    if (MyToggleReferenceManualCommand != nullptr)
+    {
+        XPLMUnregisterCommandHandler(MyToggleReferenceManualCommand, MyToggleReferenceManualCommandHandler, 0, nullptr);
+    }
     if (MyToggleLuiGeeGuideCommand != nullptr)
     {
         XPLMUnregisterCommandHandler(MyToggleLuiGeeGuideCommand, MyToggleLuiGeeGuideCommandHandler, 0, nullptr);
+    }
+    if (MyToggleModernXplmGuideCommand != nullptr)
+    {
+        XPLMUnregisterCommandHandler(MyToggleModernXplmGuideCommand, MyToggleModernXplmGuideCommandHandler, 0, nullptr);
     }
     if (MyToggleDevConsoleCommand != nullptr)
     {
@@ -9050,7 +9858,9 @@ PLUGIN_API int XPluginEnable(void)
 
     // The commands
     MyReloadScriptsCommand = XPLMCreateCommand("FlyWithLua/debugging/reload_scripts", "Reload all Lua script files.");
+    MyToggleReferenceManualCommand = XPLMCreateCommand("FlyWithLua/Docs/toggle_reference_manual", "Toggle FlyWithLua NG+ Reference Manual window.");
     MyToggleLuiGeeGuideCommand = XPLMCreateCommand("FlyWithLua/LuiGee/toggle_guide", "Toggle FlyWithLua LuiGee UX Guide window.");
+    MyToggleModernXplmGuideCommand = XPLMCreateCommand("FlyWithLua/Docs/toggle_modern_xplm_guide", "Toggle FlyWithLua Modern XPLM API Guide window.");
     MyToggleDevConsoleCommand = XPLMCreateCommand("FlyWithLua/dev_console/toggle", "Toggle FlyWithLua Developer Console window.");
     MyOpenDevConsolePromptCommand = XPLMCreateCommand("FlyWithLua/dev_console/open_prompt", "Open FlyWithLua Developer Console and focus Lua prompt.");
     MyToggleMacroBrowserCommand = XPLMCreateCommand("FlyWithLua/macros/browse", "Open searchable FlyWithLua Macros Browser window.");
@@ -9061,8 +9871,16 @@ PLUGIN_API int XPluginEnable(void)
                                MyReloadScriptsCommandHandler,     // in Handler
                                0,                                 // Receive input when plugin windows.
                                nullptr);                       // inRefcon.
+    XPLMRegisterCommandHandler(MyToggleReferenceManualCommand,
+                               MyToggleReferenceManualCommandHandler,
+                               0,
+                               nullptr);
     XPLMRegisterCommandHandler(MyToggleLuiGeeGuideCommand,
                                MyToggleLuiGeeGuideCommandHandler,
+                               0,
+                               nullptr);
+    XPLMRegisterCommandHandler(MyToggleModernXplmGuideCommand,
+                               MyToggleModernXplmGuideCommandHandler,
                                0,
                                nullptr);
     XPLMRegisterCommandHandler(MyToggleDevConsoleCommand,
@@ -9106,27 +9924,6 @@ PLUGIN_API int XPluginEnable(void)
     FlyWithLuaMenuId       = XPLMCreateMenu("FlyWithLua", XPLMFindPluginsMenu(), FlyWithLuaMenuItem,
                                             FlyWithLuaMenuHandler,
                                             nullptr);
-
-    // init the XSB connection
-    XSBPluginId             = XPLMFindPluginBySignature("vatsim.protodev.clients.xsquawkbox");
-    XSBInputUsrMsgXDataRef  = XPLMFindDataRef(XSB_INPUT_USER_MSG);
-    XSBInputStringXDataRef  = XPLMFindDataRef(XSB_INPUT_STRING);
-    XSBDestinationXDataRef  = XPLMFindDataRef(XSB_FP_ARRIVAL_AIRPORT);
-    XSBAlternativeXDataRef  = XPLMFindDataRef(XSB_FP_ALTERNATE_AIRPORT);
-    XSBStartAirportXDataRef = XPLMFindDataRef(XSB_FP_DEPARTURE_AIRPORT);
-    XSBATCFreqXDataRef      = XPLMFindDataRef(XSB_ATC_FREQ);
-    XSBATCCallsignXDataRef  = XPLMFindDataRef(XSB_ATC_CALLSIGN);
-    if (XSBPluginId != XPLM_NO_PLUGIN_ID)
-    {
-        WeHaveXSB = true;
-        XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_SUBSCRIBE, (void*) XSB_TEXT);
-        XPLMSendMessageToPlugin(XSBPluginId, XSB_CMD_SUBSCRIBE, (void*) XSB_WEATHER);
-        logMsg(logToAll, PLUGIN_NAME " V" PLUGIN_VERSION " successfully connected to XSquawkBox.");
-        logMsg(logToSqkBox, "Type in \">helpme\" to learn about using Lua code in XSB.");
-    } else
-    {
-        WeHaveXSB = false;
-    }
 
     // Initialize OpenAL sound
     init_openal_sound();
@@ -9214,96 +10011,12 @@ PLUGIN_API void XPluginReceiveMessage(
         }
     }
 
-    char        XSBString[500];
-    //char    ReadText[NORMALSTRING];
-    //char    ReadText2[NORMALSTRING];
-    //int     ReadInt;
-    //float   ReadFloat;
-    std::string StringToChange;
-    //bool    CanNotFindTheCommand;
-    //int     i;
-
-    /* switching the plane will force switching the airport too, we do not need to restart Lua twice
-     if ((inMessage == XPLM_MSG_PLANE_LOADED) and ((int) inParam == 0))
-     {
-     logMsg(logToDevCon, "FlyWithLua: User switched to a new plane. Script files have to be reloaded.");
-     ReadAllScriptFiles();
-     }
-     */
     if (inMessage == XPLM_MSG_AIRPORT_LOADED)
     {
         logMsg(logToDevCon,
                "FlyWithLua: User switched to a new airport (or changed the plane). Script files have to be reloaded.");
         ReadPrefFile();
         ReadAllScriptFiles();
-    }
-    if (inMessage == XSB_MSG_TEXT)
-    {
-        char ReadXSBString[LONGSTRING];
-        int  ReadXSBInteger;
-        if (LuaIsRunning)
-        {
-            XPLMGetDatab(gXSBTextMessageXDataRef, &ReadXSBString, 0, LONGSTRING);
-            lua_pushstring(FWLLua, ReadXSBString);
-            lua_setglobal(FWLLua, "XSB_TEXT_MESSAGE");
-
-            XPLMGetDatab(gXSBTextFromXDataRef, &ReadXSBString, 0, LONGSTRING);
-            lua_pushstring(FWLLua, ReadXSBString);
-            lua_setglobal(FWLLua, "XSB_TEXT_FROM");
-
-            XPLMGetDatavi(gXSBTextFreqsXDataRef, &ReadXSBInteger, 0, 1);
-            lua_pushnumber(FWLLua, ReadXSBInteger);
-            lua_setglobal(FWLLua, "XSB_TEXT_FREQ");
-
-            ReadXSBInteger = XPLMGetDatai(gXSBTextUseXDataRef);
-            lua_pushnumber(FWLLua, ReadXSBInteger);
-            lua_setglobal(FWLLua, "XSB_TEXT_USE");
-
-            RunLuaChunk("DO_ON_NEW_XSB_TEXT_CHUNK");
-
-            lua_getglobal(FWLLua, "XSB_TEXT_USE");
-            XPLMSetDatai(gXSBTextUseXDataRef, (int) lua_tonumber(FWLLua, -1));
-            lua_pop(FWLLua, 1);
-        }
-    }
-    if (inMessage == XSB_MSG_METAR)
-    {
-        char ReadMetar[LONGSTRING];
-        XPLMGetDatab(gXSBMetarStringXDataRef, ReadMetar, 0, LONGSTRING);
-        if (LuaIsRunning)
-        {
-            lua_pushstring(FWLLua, ReadMetar);
-            lua_setglobal(FWLLua, "XSB_METAR");
-        }
-        NewMetarCountdown = 0;
-    }
-    if (inMessage == XSB_MSG_USER_COMMAND)
-    {
-        XSBString[XPLMGetDatab(XSBInputStringXDataRef, XSBString, 0, sizeof(XSBString) - 1)] = 0;
-        std::string StringToChange(XSBString);
-        if (StringToChange == ">helpme")
-        {
-            logMsg(logToSqkBox,
-                   "---------8<------------------------------------------------------------------------------");
-            logMsg(logToSqkBox, "You can directly enter a Lua line of code, just by starting with \">\"");
-            logMsg(logToSqkBox, "(a greater than char followed by the Lua code).");
-            logMsg(logToSqkBox, "Example:");
-            logMsg(logToSqkBox, R"(>DataRef( "Strobe", "sim/cockpit/electrical/strobe_lights_on", "writable" ))");
-            logMsg(logToSqkBox, ">Strobe = 1");
-            logMsg(logToSqkBox,
-                   "-------------------------------------------------------------------->8-------------------");
-            XPLMSetDatab(XSBInputStringXDataRef, (void*) "", 0, 0);
-            return;
-        }
-        if (XSBString[0] == '>')
-        {
-            if (!StringToChange.empty())
-            {
-                RunLuaString(StringToChange.substr(1));
-                XPLMSetDatab(XSBInputStringXDataRef, (void*) "", 0, 0);
-            }
-            return;
-        }
     }
 }
 
@@ -9824,12 +10537,6 @@ float MyEveryFrameLoopCallback(
         gReloadNeedsNextFlightLoop = false;
     }
 
-    // do the new metar command string?
-    if ((NewMetarCountdown++ == 2) && LuaIsRunning)
-    {
-        RunLuaChunk("DO_ON_NEW_METAR_CHUNK");
-    }
-
     // store the joystick buttons for state analysis
     for (auto i = 0; i < MAXJOYSTICKBUTTONS; i++)
     {
@@ -9871,6 +10578,17 @@ int MyReloadScriptsCommandHandler(XPLMCommandRef /*inCommand*/,
     return 0; // we resume the command
 }
 
+int MyToggleReferenceManualCommandHandler(XPLMCommandRef /*inCommand*/,
+                                          XPLMCommandPhase inPhase,
+                                          void* /*inRefcon*/)
+{
+    if (inPhase == xplm_CommandBegin)
+    {
+        flwnd::ToggleBuiltInReferenceManual();
+    }
+    return 0;
+}
+
 int MyToggleLuiGeeGuideCommandHandler(XPLMCommandRef /*inCommand*/,
                                       XPLMCommandPhase inPhase,
                                       void* /*inRefcon*/)
@@ -9878,6 +10596,17 @@ int MyToggleLuiGeeGuideCommandHandler(XPLMCommandRef /*inCommand*/,
     if (inPhase == xplm_CommandBegin)
     {
         flwnd::ToggleBuiltInLuiGeeGuide();
+    }
+    return 0;
+}
+
+int MyToggleModernXplmGuideCommandHandler(XPLMCommandRef /*inCommand*/,
+                                          XPLMCommandPhase inPhase,
+                                          void* /*inRefcon*/)
+{
+    if (inPhase == xplm_CommandBegin)
+    {
+        flwnd::ToggleBuiltInModernXplmGuide();
     }
     return 0;
 }
@@ -10034,25 +10763,13 @@ void logMsg(ELogType logType, std::string message)
 
     std::string out = message + "\n";
 
-    //if XSquawkBox not connected / not installed fall back to DevCon
-    if (!WeHaveXSB && (logType & logToSqkBox) != 0)
-    {
-        logType = logToDevCon;
-    }
-
     // Mirror into the native C++ Developer Console ring buffer
     devcon::AppendLog(message);
 
-    //push message to DevCon
+    // Push message to Log.txt / X-Plane DevCon
     if (logType == logToAll || (logType & logToDevCon) != 0)
     {
         XPLMDebugString(const_cast<char*> (out.c_str()));
-    }
-
-    //push message to Speech
-    if (logType == logToAll || (logType & logToSqkBox) != 0)
-    {
-        XSBSpeakString(message);
     }
 }
 

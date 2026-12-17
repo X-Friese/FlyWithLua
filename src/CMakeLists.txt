@@ -160,7 +160,7 @@ endif ()
 list(APPEND FLYWITHLUA_SRCS ImgWindow/ImgWindow.cpp ImgWindow/ImgFontAtlas.cpp)
 set_source_files_properties(ImgWindow/ImgWindow.cpp FloatingWindows/FWLImGeeBindings.cpp FloatingWindows/FWLLuiGeeWindow.cpp FWLSkunkCrafts.cpp FWLDevConsole.cpp FWLMacroBrowser.cpp PROPERTIES COMPILE_FLAGS "-Wno-float-equal")
 # Shared ImgFontAtlas lifecycle: InitializeImGui() / TeardownImGui()
-list(APPEND FLYWITHLUA_SRCS FlyWithLuaImGui.cpp FWLSkunkCrafts.cpp FWLDevConsole.cpp FWLMacroBrowser.cpp)
+list(APPEND FLYWITHLUA_SRCS FlyWithLuaImGui.cpp FWLSkunkCrafts.cpp FWLDevConsole.cpp FWLMacroBrowser.cpp FWLCustomMenus.cpp FWLModernXPLM.cpp)
 list(APPEND FLYWITHLUA_SRCS imgui/imgui.cpp imgui/imgui_demo.cpp imgui/imgui_draw.cpp imgui/imgui_tables.cpp imgui/imgui_widgets.cpp imgui/imgui_lua_bindings.cpp)
 list(APPEND FLYWITHLUA_SRCS Fmod/FmodIntegration.cpp)
 if (WIN32)
@@ -173,6 +173,7 @@ endif ()
 
 add_library(FlyWithLua SHARED ${FLYWITHLUA_SRCS})
 
+target_compile_definitions(FlyWithLua PRIVATE IMGWINDOW_ENABLE_FONTAWESOME=1)
 target_compile_features(FlyWithLua PUBLIC cxx_std_11)
 
 # Link OpenGL and OpenAL related libraries.

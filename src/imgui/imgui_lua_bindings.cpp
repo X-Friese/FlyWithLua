@@ -1,7 +1,9 @@
 #include <stdio.h>
+#include <algorithm>
 #include <deque>
 #include <cstring>
 #include <cstdlib>
+#include <new>
 #include <vector>
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -91,8 +93,9 @@ const char * RunString(
 
 #define IMGUI_FUNCTION_DRAW_LIST(name) \
 static int impl_draw_list_##name(lua_State *L) { \
-  if (ImGui::GetCurrentContext() == nullptr || ImGui::GetCurrentContext()->CurrentWindow == nullptr) { \
-    return luaL_error(L, "imgui.DrawList_%s() called outside an active float_wnd imgui builder callback", #name); \
+  ImGuiContext* fwl_imgui_ctx = ImGui::GetCurrentContext(); \
+  if (fwl_imgui_ctx == nullptr || !fwl_imgui_ctx->WithinFrameScope || fwl_imgui_ctx->CurrentWindow == nullptr) { \
+    return luaL_error(L, "imgui.DrawList_%s() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console", #name); \
   } \
   int max_args = lua_gettop(L); \
   int arg = 1; \
@@ -100,8 +103,18 @@ static int impl_draw_list_##name(lua_State *L) { \
 
 #define IMGUI_FUNCTION(name) \
 static int impl_##name(lua_State *L) { \
+  ImGuiContext* fwl_imgui_ctx = ImGui::GetCurrentContext(); \
+  if (fwl_imgui_ctx == nullptr || !fwl_imgui_ctx->WithinFrameScope || fwl_imgui_ctx->CurrentWindow == nullptr) { \
+    return luaL_error(L, "imgui.%s() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console", #name); \
+  } \
+  int max_args = lua_gettop(L); \
+  int arg = 1; \
+  int stackval = 0;
+
+#define IMGUI_FUNCTION_CTX_ONLY(name) \
+static int impl_##name(lua_State *L) { \
   if (ImGui::GetCurrentContext() == nullptr) { \
-    return luaL_error(L, "imgui.%s() called with no active ImGui context (must be called inside a float_wnd imgui builder callback)", #name); \
+    return luaL_error(L, "imgui.%s() called with no active ImGui context", #name); \
   } \
   int max_args = lua_gettop(L); \
   int arg = 1; \
@@ -139,11 +152,30 @@ static int impl_##name(lua_State *L) { \
   const char * name = luaL_checklstring(L, arg++, &(i_##name##_size));
   
 #define LABEL_POINTER_ARG(name) \
-  size_t i_##name##_size; \
-  const char * content = luaL_checklstring(L, arg++, &(i_##name##_size)); \
-  size_t buf_size = luaL_checknumber(L, arg++); \
-  char * name = new char [buf_size]; \
-  std::strcpy(name, content);
+  size_t i_##name##_size = 0; \
+  const char * i_##name##_content = luaL_checklstring(L, arg++, &(i_##name##_size)); \
+  const lua_Number i_##name##_raw_buf = luaL_checknumber(L, arg++); \
+  const size_t i_##name##_max_buf = 16u * 1024u * 1024u; \
+  size_t buf_size = (i_##name##_raw_buf > 1.0) \
+      ? ((i_##name##_raw_buf >= static_cast<lua_Number>(i_##name##_max_buf)) \
+          ? i_##name##_max_buf \
+          : static_cast<size_t>(i_##name##_raw_buf)) \
+      : static_cast<size_t>(1); \
+  if (i_##name##_size >= buf_size) { \
+    const size_t i_##name##_grown = (i_##name##_size <= i_##name##_max_buf - 4096u) \
+        ? (i_##name##_size + 4096u) \
+        : i_##name##_max_buf; \
+    buf_size = std::max(buf_size, i_##name##_grown); \
+  } \
+  char * name = new (std::nothrow) char [buf_size]; \
+  if (name == NULL) { \
+    return luaL_error(L, "imgui text input buffer allocation failed (%zu bytes)", buf_size); \
+  } \
+  const size_t i_##name##_copy_len = std::min(i_##name##_size, buf_size - 1u); \
+  if (i_##name##_copy_len > 0u) { \
+    std::memcpy(name, i_##name##_content, i_##name##_copy_len); \
+  } \
+  name[i_##name##_copy_len] = '\0';
 
 #define END_LABEL_POINTER(name) \
   if (name != NULL) { \
@@ -362,6 +394,8 @@ static void ImEndStack(int type) { \
 static const struct luaL_Reg imguilib [] = {
 #undef IMGUI_FUNCTION
 #define IMGUI_FUNCTION(name) {#name, impl_##name},
+#undef IMGUI_FUNCTION_CTX_ONLY
+#define IMGUI_FUNCTION_CTX_ONLY(name) {#name, impl_##name},
 #undef IMGUI_FUNCTION_NO_CTX
 #define IMGUI_FUNCTION_NO_CTX(name) {#name, impl_##name},
 #undef IMGUI_FUNCTION_DRAW_LIST
@@ -493,6 +527,8 @@ static void PushImguiEnums(lua_State* lState, const char* tableName) {
 // we get only the enums.
 #undef IMGUI_FUNCTION
 #define IMGUI_FUNCTION(name)
+#undef IMGUI_FUNCTION_CTX_ONLY
+#define IMGUI_FUNCTION_CTX_ONLY(name)
 #undef IMGUI_FUNCTION_NO_CTX
 #define IMGUI_FUNCTION_NO_CTX(name)
 #undef IMGUI_FUNCTION_DRAW_LIST

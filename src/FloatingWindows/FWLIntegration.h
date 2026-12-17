@@ -8,6 +8,7 @@
 #define FLOATINGWINDOWS_FWLINTEGRATION_H_
 
 #include <memory>
+#include <string>
 #include "lua.hpp"
 
 // globals for imgui lua bindings
@@ -28,13 +29,27 @@ void RegisterManagedFloatingWindow(const std::shared_ptr<FloatingWindow>& wnd);
 float GetActiveLuaChromeTopRightInset();
 
 // Built-in native C++ documentation window(s) owned by FlyWithLua itself
+void OpenBuiltInReferenceManual();
+void ToggleBuiltInReferenceManual();
+bool IsBuiltInReferenceManualVisible();
 void OpenBuiltInLuiGeeGuide();
 void ToggleBuiltInLuiGeeGuide();
-void CloseBuiltInDocWindows();
 bool IsBuiltInLuiGeeGuideVisible();
+void OpenBuiltInModernXplmGuide();
+void ToggleBuiltInModernXplmGuide();
+bool IsBuiltInModernXplmGuideVisible();
+void OpenBuiltInFontGuide();
+void OpenBuiltInSubfoldersGuide();
+bool TryOpenBuiltInGuideForLink(const std::string& rawLink);
+void CloseBuiltInDocWindows();
 void SyncBuiltInDocMenuCheckmarks();
 void SaveAndCloseBuiltInDocWindowsForReload();
 void RestoreBuiltInDocWindowsAfterReload();
+
+// Passive 2D HUD overlay (ImgOverlayWindow) for modernized bubble() / big_bubble() / huge_bubble()
+void beginOverlayImmediateFrame();
+void commitOverlayImmediateFrame();
+void clearOverlayImmediate();
 
 }
 
