@@ -1817,12 +1817,12 @@ CALL_FUNCTION(IsRectVisible, bool, rect_min, rect_max)
 PUSH_BOOL(ret)
 END_IMGUI_FUNC
 //    IMGUI_API double        GetTime();                                                          // get global imgui time. incremented by io.DeltaTime every frame.
-IMGUI_FUNCTION(GetTime)
+IMGUI_FUNCTION_CTX_ONLY(GetTime)
 CALL_FUNCTION(GetTime, double)
 PUSH_NUMBER(ret)
 END_IMGUI_FUNC
 //    IMGUI_API int           GetFrameCount();                                                    // get global imgui frame count. incremented by 1 every frame.
-IMGUI_FUNCTION(GetFrameCount)
+IMGUI_FUNCTION_CTX_ONLY(GetFrameCount)
 CALL_FUNCTION(GetFrameCount, int)
 PUSH_NUMBER(ret)
 END_IMGUI_FUNC
@@ -2021,12 +2021,12 @@ BOOL_ARG(want_capture_mouse)
 CALL_FUNCTION_NO_RET(SetNextFrameWantCaptureMouse, want_capture_mouse)
 END_IMGUI_FUNC
 //    IMGUI_API const char*   GetClipboardText();
-IMGUI_FUNCTION(GetClipboardText)
+IMGUI_FUNCTION_CTX_ONLY(GetClipboardText)
 CALL_FUNCTION(GetClipboardText, const char*)
 PUSH_STRING(ret)
 END_IMGUI_FUNC
 //    IMGUI_API void          SetClipboardText(const char* text);
-IMGUI_FUNCTION(SetClipboardText)
+IMGUI_FUNCTION_CTX_ONLY(SetClipboardText)
 LABEL_ARG(text)
 CALL_FUNCTION_NO_RET(SetClipboardText, text)
 END_IMGUI_FUNC

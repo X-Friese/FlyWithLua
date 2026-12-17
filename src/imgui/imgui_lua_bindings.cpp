@@ -93,8 +93,9 @@ const char * RunString(
 
 #define IMGUI_FUNCTION_DRAW_LIST(name) \
 static int impl_draw_list_##name(lua_State *L) { \
-  if (ImGui::GetCurrentContext() == nullptr || ImGui::GetCurrentContext()->CurrentWindow == nullptr) { \
-    return luaL_error(L, "imgui.DrawList_%s() called outside an active float_wnd imgui builder callback", #name); \
+  ImGuiContext* fwl_imgui_ctx = ImGui::GetCurrentContext(); \
+  if (fwl_imgui_ctx == nullptr || !fwl_imgui_ctx->WithinFrameScope || fwl_imgui_ctx->CurrentWindow == nullptr) { \
+    return luaL_error(L, "imgui.DrawList_%s() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console", #name); \
   } \
   int max_args = lua_gettop(L); \
   int arg = 1; \
@@ -102,8 +103,18 @@ static int impl_draw_list_##name(lua_State *L) { \
 
 #define IMGUI_FUNCTION(name) \
 static int impl_##name(lua_State *L) { \
+  ImGuiContext* fwl_imgui_ctx = ImGui::GetCurrentContext(); \
+  if (fwl_imgui_ctx == nullptr || !fwl_imgui_ctx->WithinFrameScope || fwl_imgui_ctx->CurrentWindow == nullptr) { \
+    return luaL_error(L, "imgui.%s() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console", #name); \
+  } \
+  int max_args = lua_gettop(L); \
+  int arg = 1; \
+  int stackval = 0;
+
+#define IMGUI_FUNCTION_CTX_ONLY(name) \
+static int impl_##name(lua_State *L) { \
   if (ImGui::GetCurrentContext() == nullptr) { \
-    return luaL_error(L, "imgui.%s() called with no active ImGui context (must be called inside a float_wnd imgui builder callback)", #name); \
+    return luaL_error(L, "imgui.%s() called with no active ImGui context", #name); \
   } \
   int max_args = lua_gettop(L); \
   int arg = 1; \
@@ -383,6 +394,8 @@ static void ImEndStack(int type) { \
 static const struct luaL_Reg imguilib [] = {
 #undef IMGUI_FUNCTION
 #define IMGUI_FUNCTION(name) {#name, impl_##name},
+#undef IMGUI_FUNCTION_CTX_ONLY
+#define IMGUI_FUNCTION_CTX_ONLY(name) {#name, impl_##name},
 #undef IMGUI_FUNCTION_NO_CTX
 #define IMGUI_FUNCTION_NO_CTX(name) {#name, impl_##name},
 #undef IMGUI_FUNCTION_DRAW_LIST
@@ -514,6 +527,8 @@ static void PushImguiEnums(lua_State* lState, const char* tableName) {
 // we get only the enums.
 #undef IMGUI_FUNCTION
 #define IMGUI_FUNCTION(name)
+#undef IMGUI_FUNCTION_CTX_ONLY
+#define IMGUI_FUNCTION_CTX_ONLY(name)
 #undef IMGUI_FUNCTION_NO_CTX
 #define IMGUI_FUNCTION_NO_CTX(name)
 #undef IMGUI_FUNCTION_DRAW_LIST
