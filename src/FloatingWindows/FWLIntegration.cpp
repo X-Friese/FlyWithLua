@@ -838,6 +838,10 @@ int LuaSetFloatingWindowTitle(lua_State *L) {
 // Supports both named fonts (e.g. imgui.PushFont("Roboto-Regular-16") or imgui.PushFont("Roboto-Regular", 16))
 // and legacy 1-based indices (1..9) for 100% backward compatibility.
 int LuaImguiPushFont(lua_State *L) {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx == nullptr || !ctx->WithinFrameScope || ctx->CurrentWindow == nullptr) {
+        return luaL_error(L, "imgui.PushFont() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console");
+    }
     int num_args = lua_gettop(L);
     if (num_args < 1) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Warning: imgui.PushFont called without arguments, using default font.");
@@ -912,7 +916,10 @@ int LuaImguiPushFont(lua_State *L) {
 
 int LuaImguiPopFont(lua_State *L) {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
-    if (ctx != nullptr && ctx->FontStack.Size > 0) {
+    if (ctx == nullptr || !ctx->WithinFrameScope || ctx->CurrentWindow == nullptr) {
+        return luaL_error(L, "imgui.PopFont() must be called inside a window draw callback (on_build / float_wnd_set_imgui_builder) -- wrap it in create_luigee_window({ on_build = function() ... end }) to test in the console");
+    }
+    if (ctx->FontStack.Size > 0) {
         ImGui::PopFont();
     } else {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Warning: imgui.PopFont called with empty font stack.");
@@ -1483,6 +1490,10 @@ float GetActiveLuaChromeTopRightInset() {
 // Automatically hides Row 1 when popped out or in VR, and draws a top-right [Pop-In / Dock] button
 // in float_wnd_end_chrome_body() when popped out into an OS window.
 int LuaFloatingWindowBeginChromeBody(lua_State *L) {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx == nullptr || !ctx->WithinFrameScope || ctx->CurrentWindow == nullptr) {
+        return luaL_error(L, "float_wnd_begin_chrome_body() must be called inside a window draw callback (float_wnd_set_imgui_builder)");
+    }
     FloatingWindow *wnd = UnwrapFloatingWindowFromLua(L, 1);
     if (!wnd) {
         flywithlua::logMsg(logToDevCon, "FlyWithLua Error: Wrong parameters passed to float_wnd_begin_chrome_body");
@@ -1636,7 +1647,10 @@ int LuaFloatingWindowBeginChromeBody(lua_State *L) {
 }
 
 int LuaFloatingWindowEndChromeBody(lua_State *L) {
-    (void)L;
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx == nullptr || !ctx->WithinFrameScope || ctx->CurrentWindow == nullptr) {
+        return luaL_error(L, "float_wnd_end_chrome_body() must be called inside a window draw callback (float_wnd_set_imgui_builder)");
+    }
     if (!gActiveLuaChromeStack.empty()) {
         const ActiveLuaChromeFrame frame = gActiveLuaChromeStack.back();
         gActiveLuaChromeStack.pop_back();
